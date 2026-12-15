@@ -1,0 +1,57 @@
+fn dahlia(p:vec2f,time:f32,band:f32)->vec3f {
+    let t=time*0.61;
+    let q=turn(p,0.18*sin(0.72*t));
+    let xy=vec2f(q.x,q.y*(1.02+0.21*cos(t*0.58)))/(1.+0.134*q.y*sin(0.41*t));
+    let r=length(xy)+0.00001;
+    let a=atan2(xy.y,xy.x);
+    let pulse=0.5+0.5*cos(0.49*t+0.46*s.stereo.z);
+    let onion=0.19*cos(5.*a+0.34*t)+0.043*cos(10.*a-0.36*t);
+    let v=log(r);
+    let z=v*(1.11+0.18*pulse)-0.236*t+0.41*onion;
+    let f=0.5+0.5*sin(0.37*t+s.style.y);
+    let plum=mix(vec3f(0.067,0.014,0.46),vec3f(0.61,0.016,0.21),f);
+    let cool=mix(vec3f(0.024,1.13,1.57),vec3f(0.034,0.28,1.68),f);
+    let warm=mix(vec3f(1.53,0.019,0.23),vec3f(1.62,0.29,0.048),f);
+    let amber=vec3f(1.54,0.732,0.147);
+    var c=vec3f(0.);
+    var energy=0.;
+    for(var i=0;i<5;i++){
+        let j=f32(i);
+        let order=7.;
+        let spin=0.84*sin(t*0.34+0.84*j)+0.063*sin(z*1.53+0.42*t+0.4*j)+0.62*v;
+        let phase=(a+spin*0.52+0.069*t)*order;
+        let u=abs(fract(phase/TAU+0.5)-0.5)*2.;
+        let m=fract(z*0.42+0.2*j);
+        let y=m*2.-1.;
+        let flow=sin(5.42*y+j+0.32*t);
+        let shape=0.73+0.126*s.feeling.w-0.15*y+0.08*flow+0.071*s.chapter.w;
+        let edge=m*(1.-m)*4.;
+        let d=edge*shape-u;
+        let vein=abs(y-0.52)+0.14*u+0.051*flow;
+        let rib=0.5+0.5*cos(36.*y-16.*u+6.*flow+0.39*t);
+        let glossy=pow(satur(1.-abs(d-0.26-0.09*flow)),13.);
+        let light=0.5+0.5*cos(3.5*y+u*3.25+0.6*sin(0.64*t+j));
+        let film=0.5+0.5*sin(0.94*j+0.58*t+4.23*u+2.*y+1.5*r);
+        let shadow=1.-smoothstep(-0.27,0.01,d);
+        let mask=smoothstep(-0.011,0.011,d);
+        let glow=pin(d-0.021,0.013)+0.27*pin(d-0.076,0.008);
+        let string=pin(u,0.017)+0.56*pin(u-0.073*edge,0.009);
+        let barb=pow(rib,7.)*smoothstep(0.08,0.36,d);
+        let iridescence=mix(mix(plum,cool,smoothstep(0.02,0.67,film)),warm,smoothstep(0.58,0.93,film));
+        let shaft=mix(amber,cool,0.5+0.5*sin(0.61*j+0.41*t));
+        let paint=(0.037+0.87*glossy+0.32*light*light+0.29*barb)*iridescence;
+        let spine=shaft*(0.19*string+glow*(0.4+0.74*light)+0.17*barb);
+        let shimmer=pow(0.5+0.5*cos(147.*y+7.*sin(u*12.+j)),8.)*pin(d-0.133,0.023);
+        let petals=(paint+spine+shimmer*amber*0.73)*edge;
+        let gain=0.57+0.43*sq(cos(3.14*m+0.31*j+0.61*t));
+        c*=0.029+0.971*shadow;
+        c+=petals*gain*mask+0.071*pin(d,0.04)*shaft;
+    }
+    let disc=sin(5.*a-0.49*t+3.6*r);
+    let halo=(0.089+0.042*s.chapter.w)*(1.+0.098*disc);
+    let inner=(0.16+0.84*smoothstep(0.,0.52,r))*(1.-smoothstep(1.,1.78,r));
+    let eye=halo*(1.+0.26*sin(7.*a+1.37*t));
+    let sting=0.61*pin(r-eye*1.53,0.004)+0.31*pin(r-eye*1.8,0.005);
+    let corona=amber*(0.59*pin(r-halo,0.006)+0.83*pin(r,0.047))+sting*cool;
+    return c*inner*(0.71+0.4*band)+corona;
+}

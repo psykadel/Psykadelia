@@ -8,10 +8,12 @@ if [[ ! -x "$CARGO_HOME/bin/cargo" ]]; then ./script/bootstrap.sh; fi
 app="$PWD/dist/Psykadelia.app"
 if [[ "$mode" != --build ]]; then
   # Only close our own running bundle, via the app's normal termination path.
-  if pgrep -f "^$app/Contents/MacOS/Psykadelia( |$)" >/dev/null; then
-    pkill -TERM -f "^$app/Contents/MacOS/Psykadelia( |$)"
-    sleep 0.5
-  fi
+  while read -r pid; do
+    if [[ "$(ps -p "$pid" -o comm=)" == "$app/Contents/MacOS/Psykadelia" ]]; then
+      kill -TERM "$pid"
+      sleep 0.5
+    fi
+  done < <(pgrep -x Psykadelia || true)
 fi
 cargo_local build --release --locked --offline
 # Tell SwiftPM to relink even for an engine-only rebuild.
@@ -23,9 +25,17 @@ swift build -c release
 bin="$(swift build -c release --show-bin-path)/Psykadelia"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 install -m 755 "$bin" "$app/Contents/MacOS/Psykadelia"
+# Strip the local object paths from the distributable, keeping the SwiftPM
+# executable and dSYM available for debugging.
+if [[ "$mode" != --debug ]]; then
+  xcrun strip -S "$app/Contents/MacOS/Psykadelia"
+fi
 touch .tools/linked.a
 cp Resources/Info.plist "$app/Contents/"
 if [[ -e Resources/AppIcon.icns ]]; then cp Resources/AppIcon.icns "$app/Contents/Resources/"; fi
+cp LICENSE "$app/Contents/Resources/LICENSE.txt"
+cp THIRD_PARTY_NOTICES.txt "$app/Contents/Resources/"
+cp "$("$RUSTC" --print sysroot)/share/doc/rust/COPYRIGHT-library.html" "$app/Contents/Resources/Rust-Library.html"
 codesign --force --sign - --timestamp=none "$app"
 codesign --verify --strict "$app"
 echo "$app"

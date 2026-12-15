@@ -1,19 +1,60 @@
 // Spectral Tide. History is a 60 Hz ring, row zero is the live edge.
 struct Scene {
     view: vec4f, spectrum: vec4f, transport: vec4f, style: vec4f,
-    balance:vec4f, path:vec4f, timbre:vec4f, passage:vec4f
+    balance:vec4f, path:vec4f, timbre:vec4f, passage:vec4f,
+    rhythm:vec4f, rhythm2:vec4f, stereo:vec4f, orbit:vec4f,
+    chapter:vec4f, feeling:vec4f, rings:vec4f, weights:vec4f, form:vec4f,
+    lead:vec4f, diction:vec4f, gesture:vec4f, poise:vec4f,
+    chord:vec4f, tonality:vec4f, notes:array<vec4f,3>, inks:array<vec4f,7>,
+    marks:array<vec4f,6>, side:array<vec4f,3>, glint:vec4f,
+    pose:vec4f, tone:vec4f, kit:vec4f, sync:vec4f, dynamics:vec4f, melody:vec4f,
+    climate:vec4f, variant:vec4f, wheel:vec4f, clouds:vec4u, particles:vec4u
 }
 @group(0) @binding(0) var<uniform> s: Scene;
-@group(0) @binding(1) var<storage, read> bands: array<f32>;
+struct Atlas {
+    level: array<f32,30848>,
+    detail: array<u32,30848>,
+    pitch: array<vec4f,241>,
+}
+@group(0) @binding(1) var<storage, read> bands: Atlas;
 @group(0) @binding(2) var ink: texture_2d<f32>;
 @group(0) @binding(3) var linearClamp: sampler;
 @group(0) @binding(4) var glow: texture_2d<f32>;
+
+// Tetrahedral interpolation on a unit RGB cube extended along each ray.
+// The neutral component is independent of the saturated seams on the cube.
+fn pigment(rgb:vec3f)->vec3f {
+    let low=min(rgb.r,min(rgb.g,rgb.b));
+    let mid=max(min(rgb.r,rgb.g),min(rgb.b,max(rgb.r,rgb.g)));
+    let a=max(vec3f(0.),rgb-mid);
+    let b=max(vec3f(0.),mid-rgb);
+    let primary=s.inks[0].rgb*a.x+s.inks[1].rgb*a.y+s.inks[2].rgb*a.z;
+    let secondary=s.inks[3].rgb*b.x+s.inks[4].rgb*b.y+s.inks[5].rgb*b.z;
+    let dye=primary+secondary;
+    let light=max(dye.r,max(dye.g,dye.b));
+    let smoke=min(dye.r,min(dye.g,dye.b));
+    let value=max(rgb.r,max(rgb.g,rgb.b))-low;
+    let scale=clamp((0.44*value+0.63*light)/(0.00003+light-0.81*smoke),0.811,2.06);
+    return (dye-0.86*smoke)*scale+s.inks[6].rgb*low;
+}
 
 fn row(age: i32) -> i32 {
     return select(1 + (i32(s.transport.x) + 240 - age) % 240,0,age==0);
 }
 fn amplitude(i:i32, r:i32) -> f32 {
-    return bands[u32(r*128+clamp(i,0,127))];
+    return bands.level[u32(r*128+clamp(i,0,127))];
+}
+// R = pan, G = difference power, B = instant attack, A = broad spectral mass.
+fn sampleDetail(x:f32,r:i32)->vec4f {
+    let j=u32(clamp(x,0.,126.));
+    let i=u32(r*128)+j;
+    return mix(unpack4x8unorm(bands.detail[i]),unpack4x8unorm(bands.detail[i+1u]),satur(x-f32(j)));
+}
+fn detailHistory(u:f32,age:f32)->vec4f {
+    let x = u*127.;
+    if age<=0. {return sampleDetail(x,0);}
+    let t=clamp(age+1.-s.transport.y,0.,238.);
+    return mix(sampleDetail(x,row(i32(t))),sampleDetail(x,row(i32(t)+1)),fract(t));
 }
 fn height(x:f32, r:i32) -> f32 {
     let i=i32(floor(x));
@@ -37,17 +78,15 @@ fn sampleHistory(u:f32,age:f32)->f32{
 }
 const TAU = 6.28318530718;
 const PI = 3.14159265359;
-const SEA = 56u * 257u;
-const CIRCLES = 40u*385u;
-struct Point { pos:vec2f, width:f32, shimmer:f32, rgb:vec3f, pad:f32 }
+const ROW_WIDTH = STEPS+1u;
+const SEA = ROWS*ROW_WIDTH;
+const CIRCLES = ORBITS*ROW_WIDTH;
+struct Point { pos:vec2f, width:f32, shimmer:f32, rgb:vec3f, pad:f32, pigment:vec3f, depth:f32 }
 @group(0) @binding(5) var<storage, read_write> nodes: array<Point>;
 @group(0) @binding(6) var<storage, read> knots: array<Point>;
 
-
-fn center()->vec2f{
-    return vec2f(0.22*s.path.x+0.078*(s.balance.x-0.4),0.172+0.051*s.path.y);
-}
-fn gem(p:f32, refraction:f32) -> vec3f{
+fn center()->vec2f{return focus();}
+fn gem(p:f32, refraction:f32) -> vec3f {
     let l=0.5+0.5*sin(p+s.style.y);
     let amber=s.passage.y;
     let cyan=mix(vec3f(0.009,0.77,1.65),vec3f(0.035,1.42,0.95),amber);
@@ -58,156 +97,273 @@ fn gem(p:f32, refraction:f32) -> vec3f{
     let hot=mix(ruby,sun,smoothstep(0.69,1.,l)*smoothstep(0.35,1.,refraction));
     return mix(shadow,hot,smoothstep(0.42,0.75,l));
 }
-fn safeEdges(p:vec2f)->vec2f{
-    let excess=max(abs(p)-vec2f(0.858,0.747),vec2f(0.));
-    return p-sign(p)*(excess-excess/(1.+excess*vec2f(7.6,4.26)));
+
+// Native-resolution spectral arcs threaded through the procedural material.
+// The newest FFT displaces the first thread. Its neighbors look progressively
+// further back, so an audible attack leaves a moving line in the same shape.
+fn orbitPoint(id:u32, u:f32, k:f32, note:f32, scatter:f32)->vec2f {
+    let t=s.orbit.x;
+    let a=TAU*u;
+    let d=vec2f(cos(a),sin(a));
+    let pulse=s.chapter.w;
+    let travel=0.09*k+scatter;
+    let f=0.87+0.31*note;
+    let v=sin(7.*a+t*0.24);
+    switch id {
+        case 0u:{
+            let h=plumage();
+            let lens=0.731+0.391*k+0.139*note+scatter;
+            let anchor=h.axis.x+0.413*h.unison;
+            let slide=2.1*anchor*lens*d.x;
+            let rise=0.417*lens*h.height*sin(2.*a)+0.267*h.roll*d.x*d.x;
+            let scroll=vec2f(slide,rise+h.axis.y+0.101*sin(3.*a+t*0.53+3.*k));
+            let ring=d*(0.39+0.39*k+0.093*note+scatter+0.061*v);
+            return mix(scroll,ring*vec2f(1.19,0.93),h.unison);
+        }
+        case 1u:{
+            let r=0.199+0.946*k+0.107*note+scatter;
+            let phase=a+0.104*t+0.32*log(r)+0.247*sin(1.51*log(r)+0.29*t);
+            return d*r*(1.+0.14*cos(7.*phase)+0.043*sin(14.*phase));
+        }
+        case 2u:{
+            let tt=t*0.86;
+            let roll=0.38*sin(0.39*tt)+0.26;
+            let h=0.209+0.118*cos(0.43*tt)+0.041*s.feeling.z;
+            let r=(0.52+0.75*k+scatter)*(0.95+0.166*note);
+            let bend=smoothstep(0.,0.38,k);
+            let rim=0.317+0.073*cos(tt*0.36)+0.039*s.feeling.w;
+            let plane=d*mix(vec2f(rim+0.053*note+scatter),vec2f(r,h*r),bend);
+            return turn(plane,-roll);
+        }
+        case 3u:{
+            let tt=t*0.82;
+            let step=cos(a);
+            let depth=sin(a);
+            let pivot=vec2f(0.16*sin(tt*0.42),0.044+0.082*sin(tt*0.74)+0.026*pulse);
+            let span=0.65+0.15*(0.5+0.5*sin(1.65*tt+0.74*s.feeling.w))-0.066*pulse;
+            let brim=vec2f(step*span*(0.98+0.11*k+0.05*note),depth*0.143+0.033*v-0.048-0.096*note);
+            let flow=vec2f(0.051*sin(tt+4.*k),-k*(0.42+0.12*note));
+            return (pivot+turn(brim+flow,-0.11*sin(0.29*tt))+scatter*d)/1.094;
+        }
+        case 4u:{
+            let size=0.315+0.616*k+0.11*note+scatter;
+            let petals=0.18*cos(7.*a-0.36*t+4.2*k)+0.082*sin(14.*a+0.31*t);
+            return d*size*(0.97+petals+0.034*note);
+        }
+        case 6u:{
+            let tt=t*0.374;
+            let x=d.x*1.89;
+            let wave=0.183*sin(2.8*x+0.81*tt)+0.071*sin(4.1*x-1.09*tt);
+            let y=wave+d.y*(0.08+0.41*k+0.068*note+scatter)+0.036*sin(14.*x+t*0.39);
+            return vec2f(x,y);
+        }
+        case 8u:{
+            return flightContour(u*2.-1.,0.071+0.86*k,0.17*note+0.36*scatter);
+        }
+        case 9u: {
+            return singFrom()+d*(0.51+0.41*k+0.097*note);
+        }
+        case 10u: {return atlasOrbit(u,k,note,scatter);}
+        case 11u: {return myceliumOrbit(u,k,note,scatter);}
+        case 12u: {return strixOrbit(u,k,note,scatter);}
+        case 13u: {return orreryOrbit(u,k,note,scatter);}
+        case 14u: {return koiOrbit(u,k,note,scatter);}
+        case 15u: {return vesperOrbit(u,k,note,scatter);}
+        case 16u: {return mercuryOrbit(u,k,note,scatter);}
+        case 17u: {return breakerOrbit(u,k,note,scatter);}
+        case 18u: {return galaxyOrbit(u,k,note,scatter);}
+        case 19u: {return lunaOrbit(u,k,note,scatter);}
+        case 20u: {return stillpointOrbit(u,k,note,scatter);}
+        case 21u: {return juliaOrbit(u,k,note,scatter);}
+        case 22u: {return neonOrbit(u,k,note,scatter);}
+        case 23u: {return dracoOrbit(u,k,note,scatter);}
+        case 24u: {return helixOrbit(u,k,note,scatter);}
+        case 25u: {return plumeOrbit(u,k,note,scatter);}
+        case 26u: {return divinerOrbit(u,k,note,scatter);}
+        case 27u: {return facetOrbit(u,k,note,scatter);}
+        case 28u: {return mirageOrbit(u,k,note,scatter);}
+        case 29u: {return labyrinthOrbit(u,k,note,scatter);}
+        case 30u: {return majesticOrbit(u,k,note,scatter);}
+        case 31u: {return leviathanOrbit(u,k,note,scatter);}
+        case 35u: {return balletOrbit(u,k,note,scatter);}
+        case 42u: {return phoenixOrbit(u,k,note,scatter);}
+        case 32u: {return arborOrbit(u,k,note,scatter);}
+        case 33u: {return citadelOrbit(u,k,note,scatter);}
+        case 34u: {return coronaOrbit(u,k,note,scatter);}
+        case 36u: {return synapseOrbit(u,k,note,scatter);}
+        case 37u: {return opalOrbit(u,k,note,scatter);}
+        case 38u: {return mirrorOrbit(u,k,note,scatter);}
+        case 39u: {return pumaOrbit(u,k,note,scatter);}
+        case 40u: {return chladniOrbit(u,k,note,scatter);}
+        case 41u: {return grottoOrbit(u,k,note,scatter);}
+        default:{
+            let tt=t*0.57;
+            let lid=0.57+0.061*sin(0.78*tt)-0.052*s.feeling.w-0.025*s.chapter.w;
+            let x=cos(a)*sqrt(max(0.,0.84*0.84-lid*lid));
+            let h=sqrt(max(0.,0.84*0.84-x*x))-lid;
+            let y=sign(d.y)*h-0.031*sin(abs(x)*4.-0.41*tt);
+            let contour=vec2f(x,y)*(1.04+0.83*k+0.143*note+scatter);
+            return turn(contour+vec2f(0.,0.042),-0.15*sin(0.39*tt));
+        }
+    }
 }
-fn ribbon(u:f32,z:f32) -> Point {
-    let t=s.view.z;
-    let aspect=s.view.x/s.view.y;
-    let x=u*2.-1.;
-    let side=abs(x);
-    let a=sampleHistory(u,z*232.*s.style.w);
-    let ends=smoothstep(0.,0.06,u)*smoothstep(0.,0.06,1.-u);
-    let gate=s.style.x*s.path.z;
-    let crest=s.path.w*s.style.x;
-    let wing=s.passage.x*s.style.x;
-    let onset=s.passage.z;
-    let open=smoothstep(0.041,0.468,z);
-    let distance=z*2.7/(1.+1.7*z);
-    let edge=select(0.,1.,z==0.);
-    let arch=sin(PI*z);
-    let fullness=s.balance.w;
-    let rhythm=sin(4.1*x-5.3*z+0.38*t);
-    let wave=0.062*rhythm+0.041*sin(9.23*x-8.*z-t*0.28);
-    let lift=s.view.w*a*ends*(0.56-0.29*distance);
-    let pleat=cos(3.*PI*x+0.6*sin(t*0.15)+4.8*z);
-    let ruffle=0.57*cos(2.*PI*x+0.81*sin(t*0.32)+1.57*z)+0.43*pleat;
-    let edgeRoll=arch*crest*side*side;
-    let spread=0.944-0.45*distance+0.25*arch*crest;
-    let base=vec2f(x*spread+0.12*arch*rhythm,
-        -0.72+0.93*distance+lift+wave+0.11*x*x);
-    let drape=vec2f(-edgeRoll*0.16*sin(5.*x+3.6*z),edgeRoll*0.45+arch*crest*(0.176+0.33*ruffle));
-    let wingPhase=5.15*side-4.97*z+0.25*t;
-    let flare=sin(PI*side)*arch;
-    let delta=vec2f(0.30*x*cos(wingPhase)*arch-0.09*x*arch,0.185*flare*pleat+0.148*arch*sin(6.1*x+2.14*z+0.29*t));
-    let fan=vec2f(x*(0.81-0.46*distance+0.38*arch),
-        -0.72+0.81*distance+0.69*flare*(0.86+0.32*cos(wingPhase))+0.215*side+lift*(1.-0.48*arch)+wave);
-    let land=mix(base+drape,fan+delta,wing*smoothstep(0.,0.36,z));
-    let sweep=(0.5+0.5*cos(0.57*t+2.98+1.8*s.timbre.y))*crest;
-    let scallop=3.34*x-5.1*z+0.57*t;
-    let ribbonFlow=vec2f(-0.38*x+0.42*cos(scallop+PI*z),0.4*sin(scallop+0.67*x)-0.11*side);
-    let sea=land+sweep*arch*(1.-0.74*wing)*ribbonFlow;
-
-    // Portal. At full curl each edge of the ribbon arrives at the same point.
-    let q=clamp((z-0.17)/0.83,0.,1.);
-    let spin=0.34*sin(t*0.29)+0.085*t+0.36*s.timbre.z;
-    let phase=PI*x;
-    let section=7.*phase+9.4*q+0.31*t+1.17*s.timbre.y;
-    let flute=cos(11.*phase-6.2*q-0.29*t);
-    let rib=mix(cos(section),flute,0.79*s.timbre.z);
-    let shell=sin(5.*phase+4.7*q+0.21*t);
-    let lobe=mix(sin(4.*phase-5.1*q-0.19*t),shell,s.timbre.x);
-    let twist=1.91*q+0.21*sin(4.1*q+0.28*t)+0.11*lobe;
-
-    let angle=phase+spin+twist+0.058*rib;
-    let rim=1.-0.21*max(0.,cos(angle));
-    let radius=0.045+1.01*(1.-q)*rim*(1.+0.176*rib+0.116*lobe+0.155*a*ends);
-    let width=1.32+0.23*sin(2.2*q+0.19*t);
-    let ring=vec2f(sin(angle)*width/aspect,-cos(angle))*radius*min(1.,aspect*0.76);
-    // A second, braided fold appears as the polar face rotates away.
-    let theta=angle+0.21*sin(4.7*q+0.28*t);
-    let braid=vec2f(1.48*sin(theta)/aspect,0.74*sin(theta*2.+0.47*q)+0.11*cos(3.*theta-q));
-    let arc=center()+mix(ring,braid*radius*min(1.,aspect*0.76),s.passage.w);
-    // The outside bands close toward one periodic polar coordinate
-    // before the middle completes its turn. Each endpoint arrives by
-    // itself, so there is never a chord across the open end.
-    let progress=gate*open;
-    let join=smoothstep(0.57,1.,side);
-    let roll=smoothstep(0.38,0.818,progress);
-    let bend=mix(progress,max(progress,roll),join);
-    let xy=safeEdges(mix(sea,arc,bend));
-
-    // Moving ridges of specular light are anchored to each fold.
-    let depth=0.5+0.5*sin(1.38*phase-6.*z+0.4*t);
-    let ridge=0.5+0.5*cos(3.*phase+6.*q+0.33*t);
-    let facing=mix(0.19+0.74*depth,0.4+0.34*rib+0.25*ridge,bend);
-    let glancing=sin(11.3*z+phase*(1.22-0.22*bend)+0.59*t+0.49*pleat);
-    let spec=pow(max(0.,glancing),12.)*(0.09+0.91*fullness);
-    let shimmer=pow(max(0.,1.-abs(0.5*pleat+0.44*rhythm-0.06)),5.);
-    let brilliance=(0.120+0.32*facing+0.46*a*ends+0.22*spec)*(0.41+0.58*fullness);
-    let visible=mix(1.-smoothstep(0.47,0.95,z),1.-smoothstep(0.86,1.05,z),gate);
-    let longitude=4.21+3.2*u+1.66*z+1.27*s.path.y+1.1*wing;
-    let radial=1.28*sin(phase*3.+q*5.+0.18*t)+1.28*sin(twist+spin)+6.5*q;
-    let contour=pow(max(0.,sin(17.*phase+q*34.+2.1*sin(4.*phase+3.6*q)+0.62*t)),8.);
-    let pearl=pow(max(0.,cos(12.*phase+6.2*q+0.36*t)),6.);
-    let nacre=pearl*(0.16+0.84*contour);
-    let albedo=mix(gem(longitude+0.33*rhythm,depth),gem(radial,ridge),bend);
-    let thread=pow(max(0.,sin(20.1*z+7.4*x+1.56*ruffle+0.93*t)),18.);
-    let lace=0.095*thread*smoothstep(0.35,0.91,fullness)*mix(1.,1.34,bend);
-    let glow=0.64*nacre*bend*vec3f(0.86,1.03,1.22);
-    let echo=sin(TAU*u*6.+6.*z+0.43*t);
-    let silk=pow(max(0.,cos(15.6*z-4.1*echo+0.61*t)),14.);
-    let inlay=glow+silk*vec3f(0.92,0.51,0.65)*0.21*crest*(1.-bend);
-    let prismatic=vec3f(0.41,0.59,0.83)*(spec*0.67+0.17*shimmer*fullness)+lace*albedo.gbr+inlay;
-    let strike=a*a*(0.18+0.25*onset);
-    let lit=albedo*(brilliance+edge*1.37)+prismatic+edge*(0.30+strike);
-    let softness=0.505+0.155*spec+0.1*a*ends+edge*1.15;
-    let vortex=1.-0.34*bend*s.passage.w*max(0.,1.-abs(sin(theta))*2.);
-    let shade=1.-smoothstep(0.12,0.34,z)*(1.-smoothstep(0.35,0.6,z))*bend*0.32;
-    let seal=smoothstep(0.884,1.,bend);
-    let tapered=mix(0.008+0.992*smoothstep(0.,0.215,1.-side),1.,max(edge,seal));
-    let attenuation=(1.-0.26*bend*smoothstep(0.69,1.,z))*
-        (1.-0.16*bend*(1.-smoothstep(-0.36,0.08,xy.y)));
-    let rgb=lit*visible*tapered*vortex*shade*attenuation;
-    return Point(xy,softness,shimmer,rgb,a*ends);
+fn orbit(u:f32,row:u32)->Point {
+    let x=f32(row)/f32(ORBITS-1u);
+    let q=x*x;
+    let k=0.61*q+0.39*x;
+    let angle=TAU*u;
+    let pitch=0.5-0.49*cos(3.*angle+0.38*sin(s.orbit.x*0.49)+2.1*k);
+    let age=s.style.w*x*48.;
+    let note=sampleHistory(pitch,age);
+    let phase=0.41*s.orbit.x+10.7*k+angle*3.;
+    let voice=0.5+0.5*cos(phase);
+    let emphasis=smoothstep(0.05,0.93,note);
+    let motion=s.transport.w;
+    let draw=note*(0.19+0.68*motion);
+    let ripple=0.016*sin(phase*2.+1.38*sin(angle*7.));
+    let a=orbitPoint(u32(s.chapter.x),u,k,draw,ripple);
+    var point=a;
+    if s.chapter.x!=s.chapter.y {
+        let b=orbitPoint(u32(s.chapter.y),u,k,draw,ripple);
+        point=mix(a,b,smoothstep(0.07,0.86,s.chapter.z));
+    }
+    let lift=0.18*s.gesture.z*s.transport.w*s.poise.y;
+    let pt=center()+(turn(point,lean())+vec2f(0.,lift))*lensScale()*vec2f(s.view.y/s.view.x,1.);
+    let thickness=0.39+0.23*emphasis+0.21*pow(voice,8.);
+    let tint=gem(phase*0.57+s.feeling.y+note,emphasis);
+    let pearl=vec3f(1.42,0.93,0.54);
+    let flare=pow(voice,5.)*(0.17+0.83*emphasis);
+    let power=(0.12+0.88*s.orbit.z)*(0.75+0.25*s.rhythm.w);
+    let gain=(0.011+0.028*voice+0.15*emphasis+0.28*flare)*power;
+    let color=mix(tint,pearl,voice*0.42)*gain;
+    let bird = worldWeight(13.);
+    // Numerous trails end under the same shoulder. Shade them into the
+    // feathers so overlapping ends do not leave a bright triangular join.
+    let shoulder = mix(1.,smoothstep(0.128,0.37,abs(u*2.-1.)),bird);
+    let presence = (1. - sculptureWeight())*shoulder;
+    return Point(pt,thickness,voice,pigment(color)*presence,note*presence,vec3f(0.),0.);
 }
+
 @compute @workgroup_size(64)
 fn weave(@builtin(global_invocation_id) tid:vec3u) {
     let id=tid.x;
     if id<SEA {
-        nodes[id]=ribbon(f32(id%257u)/256.,0.415*f32(id/257u)/55.);
+        nodes[id]=tide(f32(id%ROW_WIDTH)/f32(STEPS),f32(id/ROW_WIDTH)/f32(ROWS-1u));
     } else if id<SEA+CIRCLES {
         let i=id-SEA;
-        nodes[id]=ribbon(f32(i%385u)/384.,0.415+0.585*f32(1u+i/385u)/40.);
+        nodes[id]=orbit(f32(i%ROW_WIDTH)/f32(STEPS),i/ROW_WIDTH);
     }
 }
-// Pearl film between neighboring strands. The Jacobian of the local
-// projection describes the grazing angle of the folded surface.
-struct Film { @builtin(position) pos:vec4f, @location(0) rgb:vec3f }
-fn at(rowId:u32,col:u32)->Point{
-    if rowId<56u {return knots[rowId*257u+col*2u];}
-    return knots[SEA+(rowId-56u)*385u+col*3u];
+// Caustics on the true three-dimensional spectrum. Adjacent nodes supply a
+// continuous normal at each vertex, including very thin grazing folds.
+struct Film {
+    @builtin(position) pos: vec4f,
+    @location(0) light: vec3f,
+    @location(1) opacity: f32,
+    @location(2) uv: vec2f,
+    @location(3) stone: vec4f
+}
+fn fabricAt(rowId:u32,col:u32)->vec3f {
+    let k=knots[rowId*ROW_WIDTH+col];
+    return vec3f(k.pos*vec2f(s.view.x/s.view.y,1.),k.depth);
 }
 @vertex fn membrane(@builtin(vertex_index) v:u32,@builtin(instance_index) r:u32)->Film{
-    let rowId=r+1u+(v&1u);
-    let col=v/2u;
-    let k=at(rowId,col);
-    let du=(at(rowId,min(128u,col+1u)).pos-at(rowId,max(1u,col)-1u).pos)*vec2f(1.7,1.);
-    let dz=at(min(95u,rowId+1u),col).pos-at(rowId-1u,col).pos;
-    let inv=inverseSqrt((dot(du,du)+0.000039)*(dot(dz,dz)+0.00018));
-    let caustic=1.-min(1.,abs(du.x*dz.y-du.y*dz.x)*inv);
-    let fresnel=caustic*caustic;
-    let p=f32(col)/128.;
-    let z=f32(rowId)/95.;
-    let t=s.view.z;
-    let a=0.5+0.5*sin(17.*p+11.*z+0.61*t+1.21*sin(27.*p-7.5*z+0.39*t));
-    let oils=mix(k.rgb.brg,k.rgb.gbr,a*a);
-    let pearl=mix(k.rgb,oils,0.36+0.14*caustic);
-    let flare=vec3f(0.74,0.82,1.25)*pow(a,7.)*fresnel*k.shimmer;
-    let amount=(0.16+0.84*s.balance.w)*smoothstep(0.,0.09,z);
-    let color=(pearl*(0.039+0.119*fresnel+0.048*a)+0.18*flare)*amount;
-    return Film(vec4f(k.pos,0.,1.),color);
+    let rowId = r + (v&1u);
+    let col = v/2u;
+    let k = knots[rowId*ROW_WIDTH+col];
+    let du = fabricAt(rowId,min(STEPS,col+1u))-fabricAt(rowId,max(1u,col)-1u);
+    let dz = fabricAt(min(ROWS-1u,rowId+1u),col)-fabricAt(max(1u,rowId)-1u,col);
+    let n = cross(du,dz);
+    let normal = n * inverseSqrt(max(dot(n,n),1e-11));
+    let z = f32(rowId)/f32(ROWS-1u);
+    let x = 2.*f32(col)/f32(STEPS)-1.;
+    let t = s.orbit.x;
+    let facing = abs(normal.z);
+    let rim = 1.-facing;
+    let tilt = dot(normal,vec3f(0.55,-0.73,0.4));
+    let a = 0.5+0.5*sin(7.83*x+11.63*z+0.61*t+1.81*sin(8.8*abs(x)-7.5*z+0.39*t));
+    let spec = pow(0.5+0.5*sin(2.91*tilt+0.18*t+4.3*z+2.53*abs(x)),9.);
+    let tone = mix(k.pigment,k.pigment.gbr,0.055+0.27*rim*a);
+    let energy = 0.29+0.37*k.pad+0.29*spec;
+    let weight = 0.18+0.63*rim*rim+0.31*a+0.51*spec;
+    let highlight = min(tone+vec3f(0.024*spec*k.pad),vec3f(1.1));
+    let atmospheric = highlight*weight*energy*(0.447+0.52*exp(-77.*z));
+    let hero = sculptureWeight();
+    let view = select(-normal,normal,normal.z>0.);
+    let luminous = max(0.,dot(view,vec3f(-0.45,0.31,0.828)));
+    let torch = pow(luminous,27.);
+    let sparks = pow(max(0.,dot(view,vec3f(0.41,0.80,0.428))),16.);
+    let reflection = k.pigment.bgr*(0.026+0.21*spec)+vec3f(1.29,1.06,0.92)*torch;
+    let facet = 0.5+0.5*cos(50.*z+5.*sin(x*TAU*3.+z*7.74+t*0.36));
+    let lit = (0.17+0.36*abs(tilt)+0.57*rim*rim+0.34*facet+0.36*spec);
+    let material = tone*lit*(0.55+0.55*k.pad+0.29*facet)+reflection*0.27+tone*sparks;
+    let depth = satur(0.65+0.35*k.depth);
+    let toEdge = 1.-smoothstep(0.96,1.,z);
+    let flux = 0.04+0.96*s.orbit.z;
+    let absorbed = hero*toEdge*flux*(0.051+0.21*depth+0.12*rim);
+    // A tightly wound shell can overlay itself many times. Filter the light
+    // transmitted through the glass without damping the newest spectrum.
+    let shell=worldWeight(9.);
+    let nave=worldWeight(12.);
+    let sail=worldWeight(8.)+worldWeight(11.);
+    let opacity=absorbed*(1.+0.38*shell+0.13*nave);
+    let bounce=(1.-0.164*shell-0.227*nave+0.104*sail);
+    let color = material*(0.21+0.236*depth)*toEdge*flux*bounce;
+    let under=k.pigment*toEdge*(0.424+0.645*depth)*(1.-0.213*shell-0.252*nave+0.11*sail);
+    return Film(vec4f(k.pos,0.,1.),mix(atmospheric,color,hero),opacity,vec2f(x,z),vec4f(under,k.pad));
 }
 @fragment fn thinfilm(w:Film)->@location(0) vec4f{
-    return vec4f(w.rgb,0.);
+    let hero = sculptureWeight();
+    let foot = fwidth(w.uv);
+    if hero < 0.002 {return vec4f(w.light,w.opacity);}
+    let detail = patina(w.uv,foot);
+    let bright = w.stone.w;
+    let edge = 0.22+0.79*bright;
+    let inked = mix(w.stone.rgb,w.stone.gbr,0.041*detail.prism);
+    let goldleaf = mix(vec3f(1.91,0.46,0.025),vec3f(1.63,1.13,0.266),detail.prism);
+    let counterlight = mix(inked.gbr,inked.brg,detail.prism);
+    let silica = 0.129*counterlight+0.091*goldleaf;
+    let veins = (0.36*silica+(0.52+edge)*inked)*detail.vein;
+    let pearls = (0.12+edge)*(0.55*counterlight+0.40*goldleaf)*satur(2.15*detail.pearl)*detail.pearl;
+    let falloff = (1.-smoothstep(0.91,1.,w.uv.y))*s.orbit.z;
+    let lacquer = 0.39*detail.dye+0.91*sq(smoothstep(0.39,1.27,detail.dye));
+    // An interference band follows the scale of the inlay. The derivative
+    // gate attenuates only detail that would shimmer in motion.
+    let u=w.uv.x;
+    let z=w.uv.y;
+    let phi=PI*u;
+    let theta=24.7*z+1.61*sin(6.*phi+0.46*s.orbit.x+7.3*z);
+    let curve=4.6*sin(theta+2.1*sin(8.*phi+z*9.1-0.31*s.orbit.x));
+    let angle=1.46*theta+11.*phi+curve;
+    let sampleFoot=foot.x*130.+foot.y*123.;
+    let v=cos(angle)*sin(7.*phi-2.*theta+0.24*s.orbit.x);
+    let glint=thread(v-0.24,0.067,sampleFoot);
+    let fine=thread(sin(3.*angle+sin(8.*theta)),0.141,sampleFoot*3.8);
+    let tendril=glint*(0.57+0.58*detail.vein)+0.22*fine;
+    let shine=(0.28*inked+0.11*goldleaf+0.54*counterlight)*tendril;
+    let carved = engraving(w.uv,foot,inked,detail.prism,bright);
+    let enamel=w.light*lacquer+(veins+pearls+shine)*falloff;
+    let nave=worldWeight(12.);
+    let shell=worldWeight(9.);
+    let entering=nave*(1.-nave);
+    let radiance=enamel*carved.a + carved.rgb*falloff;
+    let gray=min(radiance.r,min(radiance.g,radiance.b));
+    // Preserve the inlay colour on overlapping panels. The incoming spiral
+    // spans most of the picture before the previous surface has closed.
+    let light = (radiance-gray*(0.62*nave+0.37*shell))*(1.-1.18*entering);
+    let alpha = w.opacity+0.15*hero*falloff*(1.-satur(detail.vein+detail.pearl));
+    // The two wings share a mesh, but light must never pass across the
+    // interpolated strip that joins the left and right half at the root.
+    let wings=mix(1.,smoothstep(0.012,0.031,abs(u)),worldWeight(47.));
+    return vec4f(mix(w.light,light,hero),alpha)*wings;
 }
 
 struct Wire { @builtin(position) pos:vec4f, @location(0) rgb:vec3f, @location(1) offset:f32, @location(2) width:f32, @location(3) halo:f32 }
 // One triangle strip per strand gives adjacent segments the same end points.
 // The two mesh densities share 32 longitudinal paths between their rows.
 fn column(r:u32, c:u32)->u32{
-    return select(SEA+(r-56u)*385u+c*12u+6u,r*257u+c*8u+4u,r<56u);
+    let stride = STEPS / LONGITUDES;
+    return r*ROW_WIDTH+c*stride+stride/2u;
 }
 @vertex fn strand(@builtin(vertex_index) v:u32,@builtin(instance_index) instance:u32) -> Wire {
     let k=v>>1u;
@@ -215,19 +371,20 @@ fn column(r:u32, c:u32)->u32{
     var a:u32;
     var b:u32;
     var alpha=1.;
-    if instance<95u {
-        let rowId=95u-instance;
-        let count=select(256u,384u,rowId>=56u);
-        let start=select(rowId*257u,SEA+(rowId-56u)*385u,rowId>=56u);
+    let lines = ROWS + ORBITS - 1u;
+    if instance<lines {
+        let rowId=lines-instance;
+        let count=STEPS;
+        let start=rowId*ROW_WIDTH;
         i=start+k;
         a=start+max(1u,k)-1u;
         b=start+min(k+1u,count);
     } else {
-        let col=instance-95u;
+        let col=instance-lines;
         i=column(k,col);
         a=column(max(1u,k)-1u,col);
-        b=column(min(95u,k+1u),col);
-        alpha=mix(0.34,0.08+0.29*s.path.z*s.style.x,smoothstep(48.,65.,f32(k)));
+        b=column(min(ROWS-1u,k+1u),col);
+        alpha=0.39*(1.-smoothstep(10.,f32(ROWS),f32(k)));
     }
     let p=knots[i];
     let before=(p.pos-knots[a].pos)*s.view.xy;
@@ -245,27 +402,27 @@ fn column(r:u32, c:u32)->u32{
 // even at steep harmonic peaks. In-between vertices are spatial only.
 @vertex fn trace(@builtin(vertex_index) vertex:u32,@builtin(instance_index) layer:u32)->Wire{
     let sample=vertex>>1u;
-    let i=min(sample>>2u,255u);
+    let i=min(sample>>2u,STEPS-1u);
     let x=f32(sample-4u*i)*0.25;
     let p=knots[i];
     let q=knots[i+1u];
     let a=knots[max(1u,i)-1u].pos;
     let b=p.pos;
     let c=q.pos;
-    let d=knots[min(i+2u,256u)].pos;
+    let d=knots[min(i+2u,STEPS)].pos;
     let u=0.5*(c-a);
     let v=0.5*(2.*a-5.*b+4.*c-d);
     let w=0.5*(3.*(b-c)+d-a);
     let pos=b+x*(u+x*(v+x*w));
     let velocity=(u+x*(2.*v+3.*x*w))*s.view.xy;
-    let normal=normalize(vec2f(-velocity.y,velocity.x));
+    let normal=vec2f(-velocity.y,velocity.x)*inverseSqrt(max(0.000001,dot(velocity,velocity)));
     let width=mix(p.width,q.width,x)*clamp(s.view.y/1130.,0.79,2.1);
     // Draw all soft shadows before any of the core. At a sharp peak
     // the broad silhouettes can cross without cutting into the trace.
     let core=layer==1u;
     let off=select(-1.,1.,(vertex&1u)==1u)*select(6.3*width,width+0.81,core);
     let xy=pos+2.*off*normal/s.view.xy;
-    let color=select(vec3f(0.),mix(p.rgb,q.rgb,x),core);
+    let color=mix(p.rgb,q.rgb,x);
     return Wire(vec4f(xy,0.,1.),color,off,width,select(1.,0.,core));
 }
 
@@ -275,49 +432,188 @@ fn column(r:u32, c:u32)->u32{
     // Premultiplied core and soft ink outline for the direct spectrum.
     // The far lines are emitted first. Near strands absorb a little light.
     let shadow=w.halo*(1.-smoothstep(0.,w.width*6.23,d));
-    return vec4f(w.rgb*coverage,max(shadow,0.093*coverage));
+    let soft=0.114*shadow*shadow;
+    let glow=mix(coverage,soft,w.halo);
+    let color=w.rgb*glow;
+    let power=max(w.rgb.x,max(w.rgb.y,w.rgb.z));
+    let opacity=smoothstep(0.007,0.115,power);
+    return vec4f((1.-exp(-2.19*color)),max(shadow*0.115,0.025*coverage)*opacity);
 }
 struct Gem {
-    @builtin(position) pos:vec4f, @location(0) rgb:vec3f, @location(1) uv:vec2f
+    @builtin(position) pos:vec4f,
+    @location(0) @interpolate(flat) rgb:vec3f,
+    @location(1) @interpolate(linear) uv:vec2f,
+    @location(2) @interpolate(flat) core:f32
+}
+// Approximate the convolution of a Gaussian highlight with a
+// one-pixel box. The variance increases by 1/12 pixel squared.
+// Compensate for the wider core so a slow pan preserves energy.
+fn pointCore(area:f32)->f32 {
+    return max(0.23,area/(area+2.*19./12.));
+}
+fn cloudLight(v:u32,p:vec3f,hue:vec3f,r:f32,strength:f32)->Gem{
+    let tilt=lean();
+    let lift=0.18*s.gesture.z*s.poise.y*s.transport.w;
+    let ratio=vec2f(s.view.y/s.view.x,1.);
+    let point=center()+ratio*lensScale()*(turn(p.xy,tilt)+vec2f(0.,lift));
+    let uv=2.*vec2f(f32(v&1u),f32(v>>1u))-1.;
+    let size=r*clamp(s.view.y/1200.,0.617,2.19);
+    let edge=max(abs(point.x),abs(point.y));
+    let energy=strength*(1.-smoothstep(0.93,1.03,edge));
+    let frame=smoothstep(320.,1230.,s.view.y);
+    let dim=0.43+0.57*frame;
+    let rgb=pigment(hue)*energy*dim*s.orbit.z;
+    // Trim the part of a faint point that would round to zero on the
+    // 8-bit drawable. Scale the UV extent as well as the screen quad so
+    // the core keeps its original profile. Leave headroom for rounding.
+    let peak=max(max(rgb.x,rgb.y),rgb.z);
+    let cut=0.00099/max(0.000001,peak);
+    let reach=sqrt(1.-min(0.55,sqrt(max(0.,(cut-0.00021)/0.28))));
+    let offset=select(vec2f(0.),uv*reach,peak>0.00074);
+    return Gem(vec4f(point+2.*size*offset/s.view.xy,0.,1.),rgb,offset,pointCore(sq(size)));
 }
 fn random(index:u32)->f32{
     let x=index*747796405u+2891336453u;
     let v=((x>>((x>>28u)+4u))^x)*277803737u;
     return f32((v>>22u)^v)/4294967296.;
 }
-// Attach tiny highlights to specific spectral ridges. Every particle reads
-// the same row as the surface beneath it; no delayed feedback texture.
+// Four populations share one instanced quad draw. Peaks lift off from the
+// foreground, overtones follow their contour, and only real strikes launch
+// expanding rings. The depth projection runs from far to near in musical time.
 @vertex fn spark(@builtin(vertex_index) v:u32,@builtin(instance_index) id:u32)->Gem{
-    let a=random(id+17u);
-    let b=random(id+1031u);
-    let c=random(id+3001u);
-    let u=1u+u32(253.*b);
-    let z=select(u32(55.*a*a),u32(39.*a),id>=880u);
-    let index=select(z*257u+u,SEA+z*385u+u*3u/2u,id>=880u);
-    let p=knots[index];
-    let age=fract(c+s.view.z*(0.21+0.13*b));
-    let depth=sin(PI*age);
-    let power=smoothstep(0.02,0.58,p.pad);
-    let excitation=smoothstep(0.015,0.57,s.balance.w);
-    let far=0.5+0.5*sign(b-0.5)*s.balance.z;
-    let glint=(0.068+0.64*power+0.19*p.shimmer)*(0.86+0.34*far);
-    let gain=excitation*depth*depth*glint*(0.44+0.57*s.passage.z)*s.transport.w;
-    let span=age*age*s.transport.w*(0.69+0.26*s.timbre.w);
-    let offset=vec2f(0.051*sin(c*TAU+s.view.z+age*2.1),0.36+0.82*a)*span;
-    let radial=p.pos-center();
-    let rise=mix(offset,radial*0.91*span,s.path.z*s.style.x);
-    let centerPt=p.pos+rise;
-    let radius=(1.12+3.8*power+1.08*c)*clamp(s.view.y/1080.,0.82,2.);
+    if id>=4816u {
+        let n=id-4816u;
+        let second=n>=s.clouds.y;
+        let world=select(s.clouds.x,s.clouds.z,second);
+        let j=n-select(0u,s.clouds.y,second);
+        if world==9u{return nacreDust(v,j);}
+        if world==29u{return helixDust(v,j);}
+        if world==30u{return plumeDust(v,j);}
+        if world==32u{return facetDust(v,j);}
+        if world==37u{return arborDust(v,j);}
+        if world==39u{return coronaDust(v,j);}
+        if world==40u{return dancerDust(v,j);}
+        if world==41u{return axonDust(v,j);}
+        if world==45u{return nodalDust(v,j);}
+        if world==47u{return phoenixDust(v,j);}
+        return stardust(v,j);
+    }
+    let ring=id>=4048u;
+    let seed=select(id,(id-4048u)%192u+4048u,ring);
+    let a=random(seed+17u);
+    let b=random(seed+1031u);
+    let c=random(seed+3001u);
+    let d=random(seed+11071u);
+    let live=s.orbit.z;
+    let drift=s.transport.w;
+    let t=s.orbit.x;
+    let heat=s.rhythm2.y;
+    let ratio=vec2f(s.view.y/s.view.x,1.);
+    let white=vec3f(1.38,1.52,1.79);
+    var tint=vec3f(0.);
+    var point=vec2f(0.);
+    var radius=1.;
+    var streak=1.;
+    // A fixed lookup per note avoids crawling along the circumference.
+    if id<832u {
+        let age=fract(c+t*(0.16+0.13*b));
+        let p=knots[u32(f32(ROWS-1u)*a*a)*ROW_WIDTH+1u+u32(f32(STEPS-2u)*b)];
+        let amp=smoothstep(0.03,0.64,p.pad);
+        let lift=sq(sin(PI*age));
+        let height=age*age*(0.31+0.7*a);
+        point=p.pos+height*vec2f(0.12*sin(5.*age+c*6.28+t),0.84);
+        radius=1.15+3.9*amp+1.09*c;
+        tint=mix(p.rgb,white,0.34)*lift*(0.031+0.96*amp)*(0.69+0.67*s.rhythm.w);
+    } else if id<1472u {
+        // Pin a family of points to the syllable that was actually
+        // sounding at this row's time. Interpolate along the fold so
+        // pitch bends do not hop from one mesh vertex to the next.
+        let j=u32(floor(f32(ROWS-1u)*sq(a)));
+        let v=f32(j)/f32(ROWS-1u);
+        let offset=218.*v*(0.147+0.853*v)*s.style.w;
+        let ago=clamp(offset+1.-s.transport.y,0.,238.);
+        let note=bands.pitch[u32(row(i32(ago)))];
+        let last=bands.pitch[u32(row(i32(ago)+1))];
+        let follow=1.-smoothstep(0.024,0.071,abs(note.x-last.x));
+        let pitch=mix(note.x,last.x,follow*fract(ago));
+        let height=mix(note.y,last.y,fract(ago));
+        let band=select(0.,select(0.11039,0.17495,b>0.855),b>0.54);
+        let side=select(-1.,1.,d>0.5);
+        let column=satur(0.5+side*(pitch+band)*0.5)*f32(STEPS);
+        let k=min(u32(column),STEPS-1u)+j*ROW_WIDTH;
+        let core=mix(knots[k].pos,knots[k+1u].pos,fract(column));
+        let z=fract(c+t*(0.38+0.206*b));
+        let trail=vec2f(cos(61.*a+TAU*z),sin(53.*d+TAU*z));
+        let breath=s.diction.z*(1.-v);
+        let tail=s.melody.w*smoothstep(0.01,0.46,v);
+        let reach=(0.017+0.033*note.w+0.128*breath+0.073*v+0.147*tail)*z;
+        let arc=0.078*s.melody.y+0.119*tail;
+        point=core+(trail*reach+vec2f(0.,arc*z))*ratio;
+        let heard=smoothstep(0.08,0.76,height);
+        let gain=(0.239+0.33*note.w+0.32*knots[k].pad+0.23*s.melody.z+0.71*tail)*(1.-v);
+        tint=mix(songMetal(s.diction.x),white,b)*heard*gain*sq(sin(PI*z));
+        radius=1.31+3.13*c+1.71*note.w+1.91*breath;
+        streak=1.+1.44*breath+1.19*note.w;
+    } else if id<2400u {
+        let age=fract(c+t*(0.017+0.023*b));
+        let z=1.04-age*0.95;
+        let angle=TAU*a+0.047*t*(d-0.29)+0.33*age;
+        let ray=vec2f(cos(angle),sin(angle));
+        let dust=ray*(0.152+1.23*b*b)/z;
+        point=center()+dust*ratio;
+        let shine=sq(sin(t*0.74+37.*c));
+        let bright=pow(d,12.);
+        let power=(0.088+0.78*bright)*(0.422+0.71*shine+0.21*heat);
+        tint=mix(white,gem(7.1*b+0.21*t,0.74),0.44)*(power*sq(sin(PI*age)));
+        radius=(1.46+2.84*bright)*(0.85+0.62/(z+0.19));
+        streak=1.+0.37*age+0.61*heat;
+    } else if !ring {
+        let column=u32(f32(STEPS-1u)*b);
+        let row=u32((f32(ORBITS)-0.01)*a);
+        let surface = sculptureWeight();
+        let sample = u32(f32(ROWS-1u)*a*a)*ROW_WIDTH+column;
+        let orbit=knots[SEA+row*ROW_WIDTH+column];
+        let fold=knots[sample];
+        let start=mix(orbit.pos,fold.pos,surface);
+        let shine=mix(orbit.shimmer,fold.shimmer,surface);
+        let amp=mix(orbit.pad,fold.pad,surface);
+        let age=fract(c+t*(0.13+0.08*d));
+        let rise=0.81*age*age*age;
+        point=start+(start-center())*rise+ratio*(0.009+0.094*rise)*vec2f(cos(d*21.),sin(d*21.));
+        let power=smoothstep(0.031,0.62,amp);
+        let gleam=0.029+0.48*power+0.111*shine;
+        let sparkle=sq(sin(PI*age))*gleam*(0.41+1.29*heat);
+        tint=mix(white,gem(0.26*t+9.*d,0.69),0.692)*sparkle*(1.-0.31*surface);
+        radius=1.47+2.4*power+0.82*a;
+    } else {
+        let index=(id-4048u)/192u;
+        let age=s.rings[index];
+        let gain=s.weights[index];
+        let az=TAU*a+0.18*t+0.36*age;
+        let ray=vec2f(sin(az),cos(az));
+        let fall=1.-smoothstep(0.03,0.61,age);
+        let reach=(0.123+age*(1.13+1.24*d))*(1.+0.096*cos(7.*az-0.27*t));
+        point=center()+ray*reach*ratio;
+        radius=1.66+2.73*b*b;
+        streak=1.+2.47*d*fall;
+        let pulse=gain*fall*(0.21+0.83*gain)*smoothstep(0.,0.046,age);
+        tint=mix(gem(az+0.29*t,0.94),white,0.35)*pulse*(0.24+0.76*c);
+    }
     let uv=vec2f(f32(v&1u),f32(v>>1u))*2.-1.;
-    let xy=centerPt+2.*uv*radius/s.view.xy;
-    let fade=1.-smoothstep(0.89,0.988,max(abs(xy.x),abs(xy.y)));
-    let color=mix(p.rgb,vec3f(0.44,0.84,1.32),0.29)*gain*1.94*fade;
-    return Gem(vec4f(xy,0.,1.),color,uv);
+    let ray=point-center();
+    let axis=normalize(ray/ratio+vec2f(0.000001));
+    let perp=vec2f(-axis.y,axis.x);
+    let pixels=radius*clamp(s.view.y/1040.,0.78,2.14);
+    let offset=(axis*uv.x*streak+perp*uv.y)*pixels;
+    let pos=point+2.*offset/s.view.xy;
+    let fade=1.-smoothstep(0.89,1.02,max(abs(point.x),abs(point.y)));
+    return Gem(vec4f(pos,0.,1.),pigment(tint)*(fade*live*drift),uv,pointCore(sq(pixels)*streak));
 }
 @fragment fn point_light(p:Gem)->@location(0) vec4f{
     let r=dot(p.uv,p.uv);
     let a=max(0.,1.-r);
-    return vec4f(p.rgb*(a*a*0.29+exp(-23.*r)),0.);
+    let f=p.core;
+    return vec4f(1.-exp(-1.76*p.rgb*(a*a*0.28+f*exp(-19.*f*r))),0.);
 }
 struct Pixel { @builtin(position) pos:vec4f,@location(0) uv:vec2f }
 @vertex fn screen(@builtin(vertex_index) i:u32)->Pixel{
@@ -342,20 +638,21 @@ fn quad(uv:vec2f,d:vec2f)->vec3f {
     let near=quad(p.uv,e*1.36);
     let mid=quad(p.uv,e*vec2f(3.85,1.42))+quad(p.uv,e*vec2f(1.73,3.49));
     let far=quad(p.uv,e*vec2f(7.61,5.49))+quad(p.uv,e*vec2f(4.49,7.85));
-    let glowColor=near*0.51+mid*0.216+far*0.085;
+    let glowColor=near*0.136+mid*0.077+far*0.037;
     let xy=(p.uv-0.5)*vec2f(2.,-2.);
     let haze=exp(-dot(xy*xy,vec2f(1.6,1.83)));
     let point=xy-center();
     let aura=exp(-dot(point*point,vec2f(2.6,3.4)));
     let skylight=mix(vec3f(0.023,0.047,0.091),vec3f(0.072,0.025,0.039),s.passage.y);
-    let sky=vec3f(0.007,0.005,0.026)+vec3f(0.032,0.016,0.092)*haze+
-            skylight*(aura*s.balance.w*0.79);
+    let sky=vec3f(0.003,0.003,0.013)+vec3f(0.011,0.004,0.046)*haze+
+            skylight*(aura*s.balance.w*0.322);
     return vec4f(glowColor*s.style.z+sky,1.);
 }
 @fragment fn finish(p:Pixel)->@location(0) vec4f {
-    let wire=textureLoad(ink,vec2i(p.pos.xy),0).rgb;
+    let wire=textureSample(ink,linearClamp,p.uv).rgb;
     let light=textureSample(glow,linearClamp,p.uv).rgb;
     let veil=textureSample(mist,linearClamp,p.uv).rgb;
-    let output=1.-exp(-(1.53*wire+0.626*light*s.style.z+veil));
+    let color=max(vec3f(0.),wire*1.96+0.235*light*s.style.z+veil);
+    let output=1.-exp(-pigment(color));
     return vec4f(output,1.);
 }

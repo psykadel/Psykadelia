@@ -1,0 +1,359 @@
+// The current spectrum and its history form one continuous, two-sided surface.
+// x sweeps from high frequencies through the bass to high frequencies again.
+// z runs away from the live rim through roughly four seconds of audio.
+// Coordinates here are in the same space as the luminous material.
+struct Fold {
+    xy: vec2f,
+    depth: f32,
+    hue: f32,
+}
+
+// A tight projection can hide the attack of a very quiet new note.
+// Open the first part of its travel, keeping the exact zero and a
+// limited displacement on strong sustained tones.
+fn flexNote(pressure:f32)->f32 {
+    return pressure+0.042*pressure/(0.031+max(pressure,0.));
+}
+
+fn foldShape(id: u32, x: f32, z: f32, pressure: f32) -> Fold {
+    let t = s.orbit.x;
+    let u = abs(x);
+    let side = sign(x);
+    let beat = s.chapter.w;
+    let breath = s.feeling.w;
+    let radiant = s.style.x;
+    let swell = sin(PI*z);
+    let drag = 1.-z;
+    let free = sin(PI*u);
+    let theta = PI*x;
+    let pulse = pressure*(0.83+0.21*drag);
+    switch id {
+        case 0u: {return seraphFold(x,z,pulse);}
+        case 1u: {
+            // Spiral corolla threading the enamel tunnel.
+            let rot = -0.086*t+0.27*sin(0.34*t)+1.28*z;
+            let flair = cos(7.*theta+3.*z+0.39*t);
+            let radius = (0.82-0.61*z)*(1.+(0.12+0.115*radiant)*flair);
+            let r = radius+0.063*beat+pulse*(0.84-0.32*z);
+            let phi = theta+rot+0.18*sin(3.*theta+0.31*t)*swell;
+            let xy = vec2f(cos(phi), sin(phi))*r;
+            return Fold(xy,0.61+0.39*flair,1.36+2.3*u-3.8*z+0.41*flair);
+        }
+        case 2u: {
+            // Accretion ring. A note lifts gas out of the tilted lens plane.
+            let tt=t*0.86;
+            let tilt=0.38*sin(0.39*tt)+0.26;
+            let h=0.209+0.118*cos(0.43*tt)+0.041*s.feeling.z;
+            let orbit = theta-1.19+0.42*sin(tt*0.33)+1.51*z;
+            let ray = vec2f(cos(orbit),sin(orbit));
+            let e = 1.49-1.01*z+0.086*sin(3.*orbit+0.33*t+0.42*z);
+            let lift = -ray.y;
+            let curve = 0.12*ray.x*sin(2.35*ray.x+0.61*t-2.7*z)*radiant;
+            let xy=ray*(e+0.62*pulse)*vec2f(1.,h)+vec2f(0.,curve+ray.y*(0.071+0.79*pulse));
+            let behind=smoothstep(-0.07,0.11,ray.y)*(1.-smoothstep(0.32,0.57,length(xy)));
+            return Fold(turn(xy,-tilt), (0.79+0.21*lift)*(1.-0.995*behind),-0.7+2.8*u+1.79*z);
+        }
+        case 3u: {
+            // The living rim of the central jellyfish fans into streaming silk.
+            let tt=t*0.82;
+            let origin=vec2f(0.16*sin(tt*0.42),0.044+0.082*sin(tt*0.74)+0.026*beat);
+            let span=0.65+0.15*(0.5+0.5*sin(1.65*tt+0.74*breath))-0.066*beat;
+            let arc = theta-1.57;
+            let lip = vec2f(cos(arc),sin(arc));
+            let flute = 0.034*sin(14.*arc+tt*0.51);
+            let spread = lip.x*(span+0.176*pulse+0.12*z);
+            let motion = sin(tt*1.16-5.3*z+2.21*lip.x)*z;
+            let y = lip.y*(0.14+0.26*z)-0.064+flute-1.09*z+0.105*swell*sin(7.*arc);
+            let edge = y-pulse*(0.64-0.32*lip.y);
+            let silk = vec2f(spread+0.19*motion+0.12*lip.y*motion*radiant,edge);
+            let xy=(origin+turn(silk,-0.11*sin(0.29*tt)))/1.094;
+            return Fold(xy,0.61-0.37*lip.y,0.44+2.2*u+0.27*lip.y+1.9*z);
+        }
+        case 4u: {
+            // A whorl of seven sepals, opening from an off-axis knot.
+            let rot = 0.052*t-0.74*z;
+            let loom = cos(7.*theta+0.24*sin(t*0.63)+0.77*z);
+            let vein = sin(14.*theta-0.19*t+1.84*z);
+            let shape = (0.26+0.08*radiant)*loom+0.074*vein;
+            let phi = theta+rot+0.09*sin(7.*theta+0.47*t)*swell;
+            let r = (0.72+shape)*(1.-0.77*z)+pulse*0.71+0.052*breath;
+            return Fold(vec2f(cos(phi),sin(phi))*r,0.72+0.27*loom,3.*u+0.72*loom+1.7*z-1.09);
+        }
+        case 5u: {
+            // The upper and lower lids of a dreaming eye.
+            let tt=t*0.57;
+            let lens=0.57+0.061*sin(0.78*tt)-0.052*breath-0.025*beat;
+            let sideweight=sin(theta-PI*0.5);
+            let axis=cos(theta-PI*0.5);
+            let edge=axis*sqrt(max(0.,0.84*0.84-lens*lens));
+            let rim=sqrt(max(0.,0.84*0.84-edge*edge))-lens;
+            let flap=1.26+0.91*z+0.12*radiant*swell*cos(4.*theta+0.24*t);
+            let dx=edge*flap;
+            let dy=sign(sideweight)*rim*(flap+0.68*z)-0.031*sin(abs(dx)*4.-0.41*tt);
+            let xy=vec2f(dx,dy)+vec2f(axis,sideweight)*pulse*0.67;
+            return Fold(turn(xy+vec2f(0.,0.042),-0.15*sin(0.39*tt)),0.73+0.27*sideweight,3.5*u-0.49+1.8*z);
+        }
+        case 13u: {
+            let shape=flightContour(x,z,pulse);
+            let fade = (0.069+0.159*smoothstep(0.046,0.129,u))*(1.-smoothstep(0.,0.11,z))+0.79*smoothstep(0.117,0.241,u);
+            let depth=(0.51+0.27*free+0.159*curlWing(u))*fade;
+            return Fold(shape,depth,1.36+3.4*u+1.14*z+0.71*side);
+        }
+        case 15u: {return atlasFold(x,z,pulse);}
+        case 16u: {return myceliumFold(x,z,pulse);}
+        case 17u: {return strixFold(x,z,pulse);}
+        case 18u: {return orreryFold(x,z,pulse);}
+        case 19u: {return koiFold(x,z,pulse);}
+        case 20u: {return vesperFold(x,z,pulse);}
+        case 21u: {return mercuryFold(x,z,pulse);}
+        case 22u: {return breakerFold(x,z,pulse);}
+        case 23u: {return galaxyFold(x,z,pulse);}
+        case 24u: {return lunaFold(x,z,pulse);}
+        case 25u: {return stillpointFold(x,z,pulse);}
+        case 26u: {return juliaFold(x,z,pulse);}
+        case 27u: {return neonFold(x,z,pulse);}
+        case 28u: {return dracoFold(x,z,pulse);}
+        case 29u: {return helixFold(x,z,pulse);}
+        case 30u: {return plumeFold(x,z,pulse);}
+        case 31u: {return divinerFold(x,z,pulse);}
+        case 32u: {return facetFold(x,z,pulse);}
+        case 33u: {return mirageFold(x,z,pulse);}
+        case 34u: {return labyrinthFold(x,z,pulse);}
+        case 35u: {return majesticFold(x,z,pulse);}
+        case 36u: {return leviathanFold(x,z,pulse);}
+        case 37u: {return arborFold(x,z,flexNote(pulse));}
+        case 38u: {return citadelFold(x,z,flexNote(pulse));}
+        case 39u: {return coronaFold(x,z,pulse);}
+        case 41u: {return synapseFold(x,z,flexNote(pulse));}
+        case 42u: {return opalFold(x,z,flexNote(pulse));}
+        case 43u: {return mirrorFold(x,z,pulse);}
+        case 44u: {return pumaFold(x,z,flexNote(pulse));}
+        case 45u: {return chladniFold(x,z,pulse);}
+        case 46u: {return grottoFold(x,z,flexNote(pulse));}
+        default: {
+            // Flow through the pigment with a tilted double curl.
+            let tt=t*0.374;
+            let x1=x*1.89;
+            let rise=0.183*sin(2.8*x1+0.81*tt)+0.071*sin(4.1*x1-1.09*tt);
+            let angle=1.01*tt+3.27*x1+3.72*z;
+            let spiral=vec2f(cos(angle),sin(angle));
+            let p=vec2f(x1,rise+0.29*cos(2.77*x-0.71*tt));
+            let xy=p+spiral*((0.22+0.1*radiant)*free+0.42*z+pulse);
+            return Fold(xy,0.7+0.295*spiral.y,2.71*x-0.24+2.2*z);
+        }
+    }
+}
+
+// The voice leaves a concentrated highlight in the actual bands occupied
+// by its fundamental and upper partials. Evaluate each timestamp before
+// interpolation so an octave leap does not invent a swept intermediate note.
+fn sing(note:vec4f,q:f32,level:f32)->vec2f {
+    let x=q-note.x;
+    let widen=1.+0.41*abs(note.z)+0.38*note.w;
+    let root=pin(x,0.014*widen);
+    let over=0.81*pin(x-0.11039,0.012*widen)+0.72*pin(x-0.17495,0.011*widen)
+            +0.46*pin(x-0.22078,0.009*widen)+0.32*pin(x-0.25632,0.008*widen);
+    let pulse=smoothstep(0.082,0.73,note.y)*(0.71+0.34*note.y);
+    let sounded=smoothstep(0.015,0.64,level);
+    return pulse*vec2f(root*(0.36+0.64*sounded),over*sounded)*(0.83+0.54*note.w);
+}
+
+fn singing(q:f32,age:f32,level:f32)->vec2f {
+    if age<=0. {return sing(bands.pitch[0],q,level);}
+    let t=clamp(age+1.-s.transport.y,0.,238.);
+    let a=sing(bands.pitch[u32(row(i32(t)))],q,level);
+    let b=sing(bands.pitch[u32(row(i32(t)+1))],q,level);
+    return mix(a,b,fract(t));
+}
+
+fn songMetal(brilliance:f32)->vec3f {
+    return mix(vec3f(1.94,0.57,0.124),vec3f(0.41,1.55,1.83),satur(brilliance));
+}
+
+// Map the physical centre frequency of this FFT slice onto the folded
+// pitch profile. The degree is continuous across B/C and across octaves.
+fn degree(u:f32)->f32 {
+    let pitch=23.623683+109.62851*(u*127.+0.5)/128.;
+    let index=u32(pitch)%12u;
+    let next=(index+1u)%12u;
+    let first=s.notes[index/4u][index%4u];
+    let second=s.notes[next/4u][next%4u];
+    return mix(first,second,smoothstep(0.13,0.87,fract(pitch)));
+}
+// Real impacts travel across the fabric in two dimensions. Each of the
+// lanes can sustain four overlapping waves, with a lifetime just below
+// four times its minimum inter-onset interval. A new stroke never cuts
+// off the tail of the previous one.
+fn front(i:u32,d:vec4f,width:f32,span:f32,side:f32)->f32 {
+    let age=s.marks[i]/span;
+    let phase=(age-d)/width;
+    let wave=max(vec4f(0.),1.-phase*phase);
+    let fall=1.-smoothstep(vec4f(0.136),vec4f(1.),age);
+    // The line already moves at the first hop. Roll the broader secondary
+    // wash onto the glass over two frames, particularly on overlapping coils.
+    let onset=select(0.19,0.53,i==4u);
+    let opening=onset+(1.-onset)*smoothstep(vec4f(0.),vec4f(0.042),s.marks[i]);
+    let loud=s.marks[i+1u]*(1.+s.side[i/2u]*side)*opening;
+    return dot(loud*fall,wave*wave);
+}
+fn strokes(x:f32,z:f32)->vec3f {
+    let q=abs(x);
+    let side=0.73*sign(x)*smoothstep(0.,0.073,q)*(1.-smoothstep(0.94,1.,q));
+    let root=0.091+0.077*s.tone.x;
+    let thump=length(vec2f(0.81*(q-root),0.89*z));
+    let crack=abs(q-0.61)*1.28+0.73*z;
+    // A high strike splits into two fronts around its own measured
+    // frequency. Starting at the mesh seam hides the initial impact.
+    let glint=abs(s.glint-q)*2.24+1.13*z;
+    let a=front(0u,vec4f(thump),0.31,0.407,side);
+    let b=front(2u,vec4f(crack),0.181,0.318,side);
+    let c=front(4u,glint,0.244,0.221,side);
+    return vec3f(a,b,c)*s.transport.w;
+}
+// The live FFT itself forms a temporary hinge between two instruments.
+// Each hinge keeps all frequencies in order on both stereo wings.
+fn crossingShape(x:f32,z:f32,pressure:f32,t:f32,phase:f32)->vec2f {
+    let angle=s.variant.w;
+    let family=u32(s.variant.z);
+    let u=PI*x;
+    let sweep=0.94*(phase-0.5);
+    let angle2=sign(angle)*sweep;
+    let bright=pressure*(1.16-0.18*z);
+    let taper=1.-0.63*z;
+    let a=u+angle2-0.94*z;
+    let d=vec2f(cos(a),sin(a));
+    var path=vec2f(0.);
+    if family==0u {
+        let petals=select(5.,7.,abs(angle)>0.54);
+        let rib=cos(petals*(a-angle)-t*0.39);
+        let ray=0.55+0.17*rib+0.07*cos(2.*petals*(a-angle)+0.24*t);
+        path=d*(ray+bright+sweep*0.48)*taper;
+    }else if family==1u {
+        let q=sin(0.5*u);
+        let arch=cos(0.5*u);
+        let p=1.58*q*(1.-0.47*z);
+        let wave=0.187*sin(3.6*p+t*0.77)+0.071*sin(8.7*p-0.39*t);
+        path=turn(vec2f(p,-0.61*wave+arch*(bright+0.28*cos(3.61*p+3.3*z+0.47*t)+0.29*s.melody.x)-0.45*z),-angle*0.52);
+    }else if family==2u {
+        let spiral=sin(3.*u-0.55*t+4.1*z);
+        let ray=0.651+0.182*spiral+bright;
+        let theta=a+sign(angle)*(1.4*spiral+z+0.22*t);
+        path=vec2f(1.27*cos(theta),sin(theta))*ray*taper;
+    }else if family==3u {
+        let reach=0.74+bright;
+        let oct=sin(u);
+        let v=vec2f(sweep*0.87+0.57*sin(2.*u+3.5*z+0.46*t)*reach,1.24*oct*reach);
+        path=turn(v,-angle*0.81)*taper;
+    }else if family==4u {
+        let diamond=0.19*abs(cos(4.*a-1.64*z));
+        path=d*taper*(0.568+diamond+bright+0.41*sweep);
+    }else{
+        let star=0.91+0.116*sin(4.*a+0.217*t)+bright-0.27*sweep;
+        path=turn(vec2f(1.17*sin(a),0.585*sin(2.*a)),0.41*angle-z)*star*taper;
+    }
+    return path;
+}
+
+fn tide(u:f32,z:f32) -> Point {
+    let x = u*2.-1.;
+    let age = 218.*z*(0.147+0.853*z)*s.style.w;
+    let q = abs(x);
+    let tonal = sampleHistory(q,age);
+    let info = detailHistory(q,age);
+    let pan = (info.x*2.-1.)*sign(x)*smoothstep(0.,0.08,q)*(1.-smoothstep(0.966,1.,q));
+    let stereo = 1.+0.41*pan;
+    let attack = info.z;
+    let level = clamp(tonal*stereo,0.,1.28);
+    let song = singing(q,age,level);
+    let held = degree(q)*smoothstep(0.031,0.421,level)*s.tonality.z;
+    let lead = song.x+song.y;
+    let edge = select(0.,1.,z==0.);
+    let live = s.orbit.z;
+    let flow = s.orbit.x;
+    let zeta = z*(1.58/(1.+0.58*z));
+    let hit=strokes(x,zeta);
+    let pulse=dot(hit,vec3f(0.152,0.071,0.032));
+    let curl = sin(TAU*(2.1*q-0.6*z)+0.27*flow);
+    let voicePressure=lead*(0.271+0.174*s.melody.z+0.107*s.diction.y);
+    let volume = mix(tonal,info.w,0.28)+0.092*attack+voicePressure+0.081*held+pulse;
+    let pressure = s.view.w*volume*stereo*(0.28+0.061*curl)*(1.-0.39*zeta);
+    let a = surface(u32(s.form.x),x,zeta,pressure,info);
+    var fold = a;
+    if s.form.x != s.form.y {
+        let b = surface(u32(s.form.y),x,zeta,pressure,info);
+        let blend = shapeBlend();
+        let inside = blend*(1.-blend);
+        let delta = b.pos.xy-a.pos.xy;
+        // Travel on arcs rather than reducing opposing curves to a point.
+        let curlPath = 0.91+0.22*cos(2.*PI*x-4.6*zeta+0.36*flow);
+        let direction = select(-1.,1.,s.form.x<s.form.y);
+        let arc = vec2f(-delta.y,delta.x)*direction*curlPath*inside;
+        let ribbon=mix(a.pos,b.pos,blend)+vec3f(arc,0.);
+        let bridge=crossingShape(x,zeta,pressure,flow,blend);
+        let knot=4.*inside;
+        let both=hasInlay(u32(s.form.x)) && hasInlay(u32(s.form.y));
+        let solid=select(0.,1.,both);
+        let shell=turn(bridge*vec2f(1.39,1.134),solid*(0.81*zeta-0.27));
+        let passage=mix(bridge,shell,solid);
+        let stretch=knot*knot*(0.858-0.146*zeta);
+        let hill=0.41*sin(PI*x*3.+4.61*zeta+0.59*flow);
+        let raw=mix(ribbon.xy,passage,stretch);
+        // Keep a tall or broad intermediate sculpture within the view.
+        // The immersive tunnel deliberately extends through the edges.
+        let limit=(1.-abs(center()))*vec2f(s.view.x/s.view.y,1.)/lensScale();
+        let local=raw/limit;
+        let d=sqrt(sqrt(dot(local*local,local*local)));
+        let excess=max(0.,d-0.689);
+        let margin=1.-excess*excess/(max(d,0.01)*(0.241+excess));
+        let tunnel=select(0.,1.,s.form.x==12. || s.form.y==12.);
+        let size=mix(1.,margin,knot*(1.-tunnel*smoothstep(0.04,0.74,zeta)));
+        let position=vec3f(raw*size,ribbon.z+solid*hill*knot);
+
+        var color = mix(a.color,b.color,blend);
+        if !hasInlay(u32(s.form.x)) {color=b.color;}
+        if !hasInlay(u32(s.form.y)) {color=a.color;}
+        let shadow=mix(vec3f(0.19,0.026,1.38),vec3f(1.41,0.38,0.037),0.5+hill);
+        color+=solid*knot*(0.17+0.11*tonal)*shadow;
+        let value = mix(a.value,b.value,blend)*(1.+knot*(0.31*solid-0.075));
+        fold = Surface(position,mix(a.hue,b.hue,blend),color,value);
+    }
+    let phrasing = s.transport.w*s.gesture.z;
+    let lift = 0.18*phrasing*s.poise.y;
+    let torque = sin(PI*x)*(0.061*hit.x-0.026*hit.y+0.139*s.pose.z*(1.-zeta)*s.transport.w);
+    let contour=pin(q-0.417,0.178)*(0.14*s.melody.x+0.069*s.melody.y);
+    let phraseLift=contour*s.transport.w*(1.-zeta)*(1.-worldWeight(13.)-worldWeight(14.));
+    let shape = turn(fold.pos.xy,lean()+torque)+vec2f(0.,lift+phraseLift);
+    let pt = center()+shape*lensScale()*vec2f(s.view.y/s.view.x,1.);
+    let hero = sculptureWeight();
+    // The two fish carry independent spectra. Fade both the thread and
+    // reflected accents across the hidden bridge between their mouths.
+    let fish=mix(1.,smoothstep(0.015,0.033,q),worldWeight(19.));
+    // The three whiskers meet at hidden roots. Suppress the segments
+    // on either side of a return, including the cubic filter footprint.
+    let step=fract(q*3.);
+    let bird=mix(1.,smoothstep(0.012,0.031,q),worldWeight(47.));
+    let connected=bird*fish*mix(1.,smoothstep(0.032,0.069,min(step,1.-step)),worldWeight(44.));
+    let presence = mix(1.-smoothstep(0.91,1.,q),1.,hero)*(0.17+0.83*live)*connected;
+    let flare = 0.5+0.5*cos(13.1*q-5.312*z+0.61*flow+1.07*curl);
+    let radiant = gem(fold.hue+0.132*flow+0.31*level+0.43*flare+0.48*info.y+0.26*pan,level+0.38*flare);
+    let pearl = vec3f(1.34,1.15,1.18);
+    let spec = pow(flare,6.);
+    let tint = mix(mix(radiant,fold.color,hero),pearl,0.018+0.13*spec+0.069*level+0.29*attack);
+    let metal = songMetal(0.66*s.diction.x+0.43*song.y-0.194*s.melody.x);
+    let wake=0.41*s.melody.w*pin(z-0.354,0.22);
+    let sheen = metal*(0.28*song.x+0.19*song.y)*(1.-z*z)*(0.91+0.59*s.melody.z+wake);
+    let body = (0.049+0.161*level+0.098*spec+0.13*attack)*(1.-smoothstep(0.05,1.,zeta));
+    let rim = 0.203+0.428*level+0.18*spec+0.41*attack;
+    let energy = mix(body,rim,edge)*presence*fold.value;
+    let fabric = mix(tint*energy,fold.color*(0.15+0.85*live)*fold.value,hero);
+    let width = 0.423+0.115*level+edge*(0.573+0.43*level+0.37*attack)+0.41*lead;
+    let light = mix(vec3f(0.071,0.851,1.13),vec3f(1.68,0.718,0.086),0.5+0.5*s.chord.x);
+    let accent = held*(0.088+0.163*s.chord.z+0.19*s.chord.w)*(1.-zeta);
+    let ember=vec3f(1.89,0.51,0.036)*hit.x+vec3f(0.38,1.29,1.69)*hit.y+vec3f(1.12,0.29,1.97)*hit.z;
+    let sheenKit=ember*(0.086+0.18*level+0.173*attack+0.18*spec)*(1.-z*z)*(1.-0.38*worldWeight(9.));
+    let shine = (sheen+light*accent+sheenKit)*presence;
+    let silver=hit.z*edge*connected*(0.32-0.14*live)*vec3f(0.91,0.81,1.73);
+    let wire = tint*energy+shine*(0.31+0.89*edge)+silver;
+    let cloth = fabric+shine*(1.36+0.44*s.lead.w);
+    return Point(pt,width+0.33*max(hit.x,hit.y),flare,pigment(wire),level,cloth,fold.pos.z);
+}

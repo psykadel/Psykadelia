@@ -1,12 +1,46 @@
 //! All timestamps are monotonic seconds. No device or window types cross this boundary.
+use crate::choreography::{Conductor, Journey};
+use crate::harmony::{HarmonicTracker, Harmony};
+use crate::partials::Partials;
+use crate::rhythm::{Listener, Rhythm};
+use crate::voice::{VocalTracker, Voice};
 use rustfft::{num_complex::Complex32 as C, Fft, FftPlanner};
 use std::f32::consts::TAU;
 use std::sync::Arc;
+
+#[path = "attack.rs"]
+mod attack;
 
 pub const BANDS: usize = 128;
 pub const ROWS: usize = 240;
 pub const HOP: usize = 256;
 const N: usize = 2048;
+
+/// Spatial and transient information for a single log-frequency interval.
+/// The level itself is kept at full precision in Music::spectrum.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Band {
+    /// Left to right, with zero in the middle.
+    pub pan: f32,
+    /// Energy in the difference signal. Zero is mono, one is inverse phase.
+    pub side: f32,
+    pub accent: f32,
+    pub broad: f32,
+}
+
+impl Band {
+    // The history is only needed at 60 Hz. Each sample consumes one word,
+    // decoded in the material shader using unpack4x8unorm.
+    fn pack(self) -> u32 {
+        let byte = |v: f32| (v * 255. + 0.5) as u8;
+        u32::from_le_bytes([
+            byte(self.pan * 0.5 + 0.5),
+            byte(self.side),
+            byte(self.accent),
+            byte(self.broad),
+        ])
+    }
+}
 
 #[derive(Clone, Copy, Default)]
 #[repr(C)]
@@ -26,9 +60,20 @@ pub struct Meter {
 #[derive(Clone)]
 pub struct Music {
     pub meter: Meter,
+    pub rhythm: Rhythm,
+    pub journey: Journey,
+    pub voice: Voice,
+    pub harmony: Harmony,
     pub waveform: [f32; HOP],
     pub spectrum: [f32; BANDS],
+    /// Full spectrum plus new energy that has not reached the main window yet.
+    pub edge: [f32; BANDS],
     pub history: Box<[[f32; BANDS]]>,
+    pub bands: [Band; BANDS],
+    pub detail: [u32; BANDS],
+    pub retained: Box<[[u32; BANDS]]>,
+    /// Row 0 is the current lead. Rows 1..=ROWS match the spectrum history.
+    pub pitch_track: Box<[[f32; 4]]>,
     pub next: usize,
     pub fraction: f32,
 }
@@ -37,20 +82,38 @@ impl Music {
     /// so publishing or reading a snapshot never allocates under the lock.
     pub fn update_from(&mut self, source: &Self) {
         self.meter = source.meter;
+        self.rhythm = source.rhythm;
+        self.journey = source.journey;
+        self.voice = source.voice;
+        self.harmony = source.harmony;
         self.spectrum = source.spectrum;
+        self.edge = source.edge;
+        self.bands = source.bands;
+        self.detail = source.detail;
         self.waveform = source.waveform;
         self.next = source.next;
         self.fraction = source.fraction;
         self.history.copy_from_slice(&source.history);
+        self.retained.copy_from_slice(&source.retained);
+        self.pitch_track.copy_from_slice(&source.pitch_track);
     }
 }
 impl Default for Music {
     fn default() -> Self {
         Self {
             meter: Meter::default(),
+            rhythm: Rhythm::default(),
+            journey: Journey::default(),
+            voice: Voice::default(),
+            harmony: Harmony::default(),
             waveform: [0.; HOP],
             spectrum: [0.; BANDS],
+            edge: [0.; BANDS],
             history: vec![[0.; BANDS]; ROWS].into_boxed_slice(),
+            bands: [Band::default(); BANDS],
+            detail: [Band::default().pack(); BANDS],
+            pitch_track: vec![[0.; 4]; ROWS + 1].into_boxed_slice(),
+            retained: vec![[Band::default().pack(); BANDS]; ROWS].into_boxed_slice(),
             next: 0,
             fraction: 0.,
         }
@@ -58,6 +121,12 @@ impl Default for Music {
 }
 pub struct Analyzer {
     pub music: Music,
+    listener: Listener,
+    attack: Option<attack::Attack>,
+    conductor: Conductor,
+    partials: Partials,
+    voice: VocalTracker,
+    harmony: HarmonicTracker,
     fft: Arc<dyn Fft<f32>>,
     scratch: Vec<C>,
     samples: [C; N],
@@ -84,6 +153,13 @@ impl Analyzer {
         let fft = FftPlanner::new().plan_fft_forward(N);
         Self {
             music: Music::default(),
+            listener: Listener::new(rate),
+            // At quad rates the main transform already spans at most 16 ms.
+            attack: (rate <= 128000.).then(|| attack::Attack::new(rate)),
+            conductor: Conductor::default(),
+            partials: Partials::new(rate),
+            voice: VocalTracker::default(),
+            harmony: HarmonicTracker::default(),
             scratch: vec![C::default(); fft.get_inplace_scratch_len()],
             fft,
             samples: [C::default(); N],
@@ -110,6 +186,19 @@ impl Analyzer {
             }
         }
         changed
+    }
+
+    // X = FFT(left + i*right). Recombine a pair of mirrored bins to
+    // recover each channel. Do this only at the peak of each log band.
+    fn spatial(bins: &[C; N], k: usize) -> (f32, f32) {
+        let pos = bins[k];
+        let mirror = bins[N - k].conj();
+        let left = pos + mirror;
+        let right = (pos - mirror) * C::new(0., -1.);
+        let l = left.norm_sqr();
+        let r = right.norm_sqr();
+        let norm = 1. / (l + r + 0.0004);
+        ((r - l) * norm, (left - right).norm_sqr() * 0.5 * norm)
     }
     fn analyze(&mut self, stamp: f64) {
         let start = std::time::Instant::now();
@@ -139,6 +228,7 @@ impl Analyzer {
                 / N as f32;
         }
         let mut raw = [0.; BANDS];
+        let mut loudest = [0; BANDS];
         let mut peak = 0.025_f32;
         for (i, v) in raw.iter_mut().enumerate() {
             let lo = self.edges[i];
@@ -149,21 +239,34 @@ impl Analyzer {
             }
             let j = mid as usize;
             let mut value = self.power[j] + mid.fract() * (self.power[j + 1] - self.power[j]);
+            let mut bin = (mid.round() as usize).clamp(1, N / 2);
             for k in (lo.ceil() as usize)..=(hi as usize).min(N / 2) {
-                value = value.max(self.power[k]);
+                if self.power[k] > value {
+                    value = self.power[k];
+                    bin = k;
+                }
             }
+            loudest[i] = bin;
             *v = value * (1. + 3.5 * (i as f32 / BANDS as f32).powi(2));
             peak = peak.max(*v);
         }
         self.peak = smooth(self.peak, peak, dt, 0.015, 1.65);
         let mut flux = 0.;
         let mut groups = [0_f32; 3];
+        let side_blend = 1. - (-dt / 0.038).exp();
+        let tail = (-dt / 0.067).exp();
         for (i, &v) in raw.iter().enumerate() {
             let x = ((v - 0.00005).max(0.) / self.peak).min(1.4);
             let level = (1. + 7. * x).ln() / 8_f32.ln();
             flux += (level - self.previous[i]).max(0.);
             self.previous[i] = level;
             let b = &mut m.spectrum[i];
+            let detail = &mut m.bands[i];
+            let (pan, side) = Self::spatial(&self.bins, loudest[i].max(1));
+            let weight = (level * 9.).min(1.);
+            detail.pan += side_blend * (pan * weight - detail.pan);
+            detail.side += side_blend * (side * weight - detail.side);
+            detail.accent = (detail.accent * tail).max(((level - *b) * 2.15).min(1.));
             *b = smooth(*b, level, dt, 0.009, 0.128);
             let group = if i < 37 {
                 0
@@ -173,6 +276,24 @@ impl Analyzer {
                 2
             };
             groups[group] = groups[group].max(*b);
+        }
+        // Two box sums produce a broad triangular envelope. Clamp the ends
+        // so a sub-bass fundamental retains its weight nearest the seam.
+        let mut prefix = [0.; BANDS + 1];
+        for (i, &level) in m.spectrum.iter().enumerate() {
+            prefix[i + 1] = prefix[i] + level;
+        }
+        let mut averaged = [0.; BANDS + 1];
+        for i in 0..BANDS {
+            let lo = i.saturating_sub(3);
+            let hi = (i + 4).min(BANDS);
+            averaged[i + 1] = averaged[i] + (prefix[hi] - prefix[lo]) / (hi - lo) as f32;
+        }
+        for (i, band) in m.bands.iter_mut().enumerate() {
+            let lo = i.saturating_sub(3);
+            let hi = (i + 4).min(BANDS);
+            band.broad = (averaged[hi] - averaged[lo]) / (hi - lo) as f32;
+            m.detail[i] = band.pack();
         }
         [a.bass, a.mid, a.treble] = groups;
         self.since += dt;
@@ -195,11 +316,54 @@ impl Analyzer {
             0.11,
             0.48,
         );
+        // pos always lands on a HOP boundary, so this slice cannot straddle the wrap.
+        let end = if self.pos == 0 { N } else { self.pos };
+        self.listener.step(
+            &self.samples[end - HOP..end],
+            &m.spectrum,
+            &m.harmony,
+            dt,
+            &mut m.rhythm,
+        );
+        let block = &self.samples[end - HOP..end];
+        // High, diffuse consonant noise near a centered lead is distinct
+        // from a bright, hard-panned cymbal. Use the unsmoothed spectrum.
+        let mut hiss = 0.;
+        for (i, &bin) in self.previous.iter().enumerate().take(120).skip(93) {
+            let b = m.bands[i];
+            hiss += bin * (1. - b.side).max(0.) * (1. - b.pan.abs()).max(0.);
+        }
+        let air = (hiss / 3.1).min(1.) * (1. - 0.68 * m.rhythm.glitter);
+        self.partials.push(
+            block,
+            |tones, delta| {
+                self.voice.step(tones, air, delta, &mut m.voice);
+                m.pitch_track[0] = m.voice.contour();
+            },
+            |tones, delta| self.harmony.step(tones, delta, &mut m.harmony),
+        );
         m.fraction += dt * 60.;
         if m.fraction >= 1. {
             m.history[m.next] = m.spectrum;
+            m.retained[m.next] = m.detail;
+            m.pitch_track[m.next + 1] = m.pitch_track[0];
             m.next = (m.next + 1) % ROWS;
             m.fraction -= 1.;
+        }
+        self.conductor.step(
+            &m.rhythm,
+            &m.spectrum,
+            &m.voice,
+            &m.harmony,
+            dt,
+            &mut m.journey,
+        );
+        m.edge = m.spectrum;
+        if let Some(attack) = &mut self.attack {
+            let scale = self
+                .peak
+                .max(1.07 * ((rms.re + rms.im) / HOP as f32).sqrt());
+            attack.advance(&self.samples, self.pos, scale, &mut m.edge);
         }
         a.analysis_us = start.elapsed().as_secs_f32() * 1e6;
     }

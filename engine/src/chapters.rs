@@ -1,0 +1,97 @@
+//! Offline-only scene index for the stereo preview films.
+use super::{FPS, WORLDS};
+use std::io::{self, Write};
+
+const TITLES: [&str; WORLDS] = [
+    "Seraph",
+    "Enamel",
+    "Quasar",
+    "Medusa",
+    "Lotus",
+    "Oracle",
+    "Marble",
+    "Braid",
+    "Swallowtail",
+    "Nautilus",
+    "Magnolia",
+    "Skyward",
+    "Passage",
+    "Hummingbird",
+    "Canticle",
+    "Atlas",
+    "Mycelium",
+    "Strix",
+    "Orrery",
+    "Koi",
+    "Vesper",
+    "Mercury",
+    "Breaker",
+    "Andromeda",
+    "Luna",
+    "Stillpoint",
+    "Evergarden",
+    "Neon",
+    "Draco",
+    "Helix",
+    "Plume",
+    "Diviner",
+    "Polyphony",
+    "Mirage",
+    "Labyrinth",
+    "Majestic",
+    "Leviathan",
+    "Arbor",
+    "Citadel",
+    "Corona",
+    "Arabesque",
+    "Synapse",
+    "Opaline",
+    "Manyfold",
+    "Nightwatch",
+    "Resonance",
+    "Grotto",
+    "Firebird",
+];
+
+#[derive(Default)]
+pub(super) struct Chapters(Vec<(usize, usize)>);
+
+impl Chapters {
+    pub(super) fn observe(&mut self, frame: usize, id: usize) {
+        if self.0.last().map(|x| x.1) != Some(id) {
+            self.0.push((frame, id));
+        }
+    }
+
+    pub(super) fn write(&self, frames: usize, mut output: impl Write) -> io::Result<()> {
+        writeln!(output, ";FFMETADATA1")?;
+        for (i, &(start, id)) in self.0.iter().enumerate() {
+            let end = self.0.get(i + 1).map_or(frames, |x| x.0);
+            writeln!(
+                output,
+                "[CHAPTER]\nTIMEBASE=1/{FPS}\nSTART={start}\nEND={end}\ntitle={}",
+                TITLES[id]
+            )?;
+        }
+        Ok(())
+    }
+}
+
+#[test]
+fn index_keeps_reprises_and_ends_at_the_last_sample() {
+    let mut c = Chapters::default();
+    for (i, id) in [47, 47, 47, 9, 9, 47].into_iter().enumerate() {
+        c.observe(i, id);
+    }
+    let mut text = vec![];
+    c.write(6, &mut text).unwrap();
+    let file = String::from_utf8(text).unwrap();
+    assert_eq!(file.matches("[CHAPTER]").count(), 3);
+    for marker in [
+        "START=0\nEND=3\ntitle=Firebird",
+        "START=3\nEND=5\ntitle=Nautilus",
+        "START=5\nEND=6\ntitle=Firebird",
+    ] {
+        assert!(file.contains(marker));
+    }
+}

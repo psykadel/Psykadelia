@@ -1,6 +1,7 @@
 use crate::gpu::{self, Frame, SpectralTide, Style, Visual, FORMAT};
 use crate::{Input, Meter, Music};
 use std::ffi::c_void;
+use std::sync::mpsc::{self, Receiver, TryRecvError};
 use wgpu::*;
 
 pub struct Renderer {
@@ -11,9 +12,17 @@ pub struct Renderer {
     pub visual: SpectralTide,
     latest: Music,
 }
-impl Renderer {
-    // The host retains its CAMetalLayer until the renderer is destroyed.
-    pub unsafe fn new(layer: *mut c_void) -> Result<Self, String> {
+struct Target {
+    surface: Option<Surface<'static>>,
+    config: Option<SurfaceConfiguration>,
+    device: Device,
+    queue: Queue,
+}
+
+impl Target {
+    // Create and retain the surface only on the host thread. The host
+    // retains its CAMetalLayer until the renderer is destroyed.
+    unsafe fn open(layer: *mut c_void) -> Result<Self, String> {
         let instance = Instance::new(&InstanceDescriptor {
             backends: Backends::METAL,
             ..Default::default()
@@ -32,9 +41,16 @@ impl Renderer {
             ..Default::default()
         }))
         .ok_or("No Metal device")?;
+        let features = adapter.features() & Features::RG11B10UFLOAT_RENDERABLE;
+        #[cfg(test)]
+        let features = if std::env::var("PASS_TIMES").as_deref() == Ok("1") {
+            features | Features::TIMESTAMP_QUERY
+        } else {
+            features
+        };
         let (device, queue) = pollster::block_on(adapter.request_device(
             &DeviceDescriptor {
-                required_features: adapter.features() & Features::RG11B10UFLOAT_RENDERABLE,
+                required_features: features,
                 ..Default::default()
             },
             None,
@@ -43,16 +59,39 @@ impl Renderer {
         let config = surface
             .as_ref()
             .and_then(|s| s.get_default_config(&adapter, 1, 1));
-        let visual = SpectralTide::new(&device);
         Ok(Self {
             surface,
             config,
             device,
             queue,
-            visual,
-            latest: Music::default(),
         })
     }
+
+    fn attach(self, visual: SpectralTide) -> Renderer {
+        Renderer {
+            surface: self.surface,
+            config: self.config,
+            device: self.device,
+            queue: self.queue,
+            visual,
+            latest: Music::default(),
+        }
+    }
+}
+
+impl Renderer {
+    #[cfg(test)]
+    pub unsafe fn new(layer: *mut c_void) -> Result<Self, String> {
+        let target = Target::open(layer)?;
+        let visual = SpectralTide::new(&target.device, &target.queue);
+        Ok(target.attach(visual))
+    }
+    #[cfg(test)]
+    pub fn displayed_scenes(&self) -> [u32; 2] {
+        let j = &self.latest.journey;
+        [j.current, j.next]
+    }
+
     pub fn draw_latest(
         &mut self,
         input: &Input,
@@ -76,13 +115,24 @@ impl Renderer {
         )
     }
 
-    pub fn draw(&mut self, frame: Frame, snapshot: impl FnOnce(&mut Music)) -> Meter {
+    fn commands(&mut self, frame: &Frame, plan: <SpectralTide as Visual>::Plan) -> CommandBuffer {
         let mut encoder = self.device.create_command_encoder(&Default::default());
-        self.visual.encode(&self.device, &mut encoder, &frame);
-        let commands = encoder.finish();
-        // Acquire the newest complete analysis after building the command
-        // buffer. The lock is released before any WebGPU calls.
+        self.visual.encode(&self.device, &mut encoder, frame, plan);
+        encoder.finish()
+    }
+
+    pub fn draw(&mut self, frame: Frame, snapshot: impl FnOnce(&mut Music)) -> Meter {
+        // Predict only the pipelines. Take the live spectrum, pulse and
+        // animation state as late as possible, after building the commands.
+        let expected = SpectralTide::plan(&self.latest, frame.style);
+        let mut commands = self.commands(&frame, expected);
         snapshot(&mut self.latest);
+        let actual = SpectralTide::plan(&self.latest, frame.style);
+        if expected != actual {
+            // A transition opened or closed. Discard the unused commands
+            // and issue the correct ones on this same frame.
+            commands = self.commands(&frame, actual);
+        }
         self.visual.upload(&self.queue, &self.latest, &frame);
         self.queue.submit([commands]);
         self.latest.meter
@@ -160,28 +210,135 @@ impl Renderer {
         result
     }
 }
+// A cold Metal cache can take several seconds. Compilation never borrows
+// a surface, an AppKit view, or the audio engine. Closing a window while
+// this is pending simply drops the receiver, with no wait on the UI thread.
+enum Presentation {
+    Preparing(Target, Receiver<SpectralTide>),
+    Ready(Box<Renderer>),
+    Failed,
+}
+impl Presentation {
+    unsafe fn open(layer: *mut c_void) -> Result<Self, String> {
+        let target = Target::open(layer)?;
+        let (send, receive) = mpsc::sync_channel(1);
+        let device = target.device.clone();
+        let queue = target.queue.clone();
+        std::thread::Builder::new()
+            .name("Psykadelia.Metal".to_owned())
+            .spawn(move || {
+                let visual = SpectralTide::new(&device, &queue);
+                let _ = send.send(visual);
+            })
+            .map_err(|err| err.to_string())?;
+        Ok(Self::Preparing(target, receive))
+    }
+
+    fn ready(&mut self) -> i32 {
+        let result = match self {
+            Self::Ready(_) => return 1,
+            Self::Failed => return -1,
+            Self::Preparing(_, receive) => receive.try_recv(),
+        };
+        match result {
+            Ok(visual) => {
+                let Self::Preparing(target, _) = std::mem::replace(self, Self::Failed) else {
+                    unreachable!()
+                };
+                *self = Self::Ready(Box::new(target.attach(visual)));
+                1
+            }
+            Err(TryRecvError::Empty) => 0,
+            Err(TryRecvError::Disconnected) => {
+                *self = Self::Failed;
+                -1
+            }
+        }
+    }
+}
 #[no_mangle]
-pub unsafe extern "C" fn tide_renderer(layer: *mut c_void) -> *mut Renderer {
-    match std::panic::catch_unwind(|| Renderer::new(layer)) {
+unsafe extern "C" fn tide_renderer(layer: *mut c_void) -> *mut Presentation {
+    match std::panic::catch_unwind(|| Presentation::open(layer)) {
         Ok(Ok(r)) => Box::into_raw(Box::new(r)),
         _ => std::ptr::null_mut(),
     }
 }
 #[no_mangle]
-pub unsafe extern "C" fn tide_close(r: *mut Renderer) {
+extern "C" fn tide_ready(r: &mut Presentation) -> i32 {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| r.ready())).unwrap_or(-1)
+}
+#[no_mangle]
+unsafe extern "C" fn tide_close(r: *mut Presentation) {
     drop(Box::from_raw(r))
 }
 #[no_mangle]
-pub extern "C" fn tide_draw(
-    r: &mut Renderer,
+extern "C" fn tide_draw(
+    r: &mut Presentation,
     input: &Input,
     w: u32,
     h: u32,
     time: f32,
     style: Style,
 ) -> f64 {
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        r.present(input, w, h, time, style)
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match r {
+        Presentation::Ready(renderer) => renderer.present(input, w, h, time, style),
+        Presentation::Preparing(..) => 0.,
+        Presentation::Failed => -1.,
     }))
     .unwrap_or(-1.)
+}
+
+#[test]
+#[ignore = "Metal launch, nonblocking readiness and teardown on the host thread"]
+fn background_compilation() {
+    use std::time::{Duration, Instant};
+    let start = Instant::now();
+    let ptr = unsafe { tide_renderer(std::ptr::null_mut()) };
+    assert!(!ptr.is_null());
+    let returned = start.elapsed();
+    let r = unsafe { &mut *ptr };
+    let mut polls = 0;
+    let mut worst = Duration::ZERO;
+    loop {
+        let now = Instant::now();
+        let ready = tide_ready(r);
+        worst = worst.max(now.elapsed());
+        assert!(ready >= 0);
+        if ready > 0 {
+            break;
+        }
+        polls += 1;
+        assert!(start.elapsed() < Duration::from_secs(90));
+        std::thread::sleep(Duration::from_millis(4));
+    }
+    assert_eq!(tide_ready(r), 1);
+    let total = start.elapsed();
+    println!(
+        "returned_ms={:.3} preparation_ms={:.3} polls={} worst_poll_ms={:.3}",
+        returned.as_secs_f64() * 1000.,
+        total.as_secs_f64() * 1000.,
+        polls,
+        worst.as_secs_f64() * 1000.
+    );
+    unsafe { tide_close(ptr) };
+}
+
+#[test]
+#[ignore = "Metal cancellation before a worker returns"]
+fn cancel_startup() {
+    let target = unsafe { Target::open(std::ptr::null_mut()).unwrap() };
+    let (send, receive) = mpsc::sync_channel(1);
+    let mut app = Presentation::Preparing(target, receive);
+    assert_eq!(tide_ready(&mut app), 0);
+    drop(send);
+    assert_eq!(tide_ready(&mut app), -1);
+    assert_eq!(tide_ready(&mut app), -1);
+    // A host quit during startup does not wait or leak the layer.
+    let target = unsafe { Target::open(std::ptr::null_mut()).unwrap() };
+    let (send, receive) = mpsc::sync_channel(1);
+    let mut app = Presentation::Preparing(target, receive);
+    assert_eq!(tide_ready(&mut app), 0);
+    drop(app);
+    // No surface, receiver or input pointer is present on the building side.
+    drop(send);
 }

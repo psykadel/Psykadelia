@@ -72,11 +72,11 @@ final class Controls {
         row.alignment = .centerY
         bar.install(row, x: 22, y: 14)
 
-        let glyph = NSImageView(image: symbol("waveform.path", "Spectral Tide"))
+        let glyph = NSImageView(image: symbol("circle.hexagongrid", "Psykadelia"))
         glyph.symbolConfiguration = .init(pointSize: 32, weight: .medium)
         glyph.contentTintColor = .systemTeal
-        let title = label("Spectral Tide", size: 25, weight: .semibold)
-        let detail = label("Play music on this Mac to animate the waves.\nAllow system audio when macOS asks.\nYour audio stays in memory. No microphone needed.", size: 13, weight: .regular)
+        let title = label("Psykadelia", size: 25, weight: .semibold)
+        let detail = label("Play music on this Mac to bring the scenes to life.\nAllow system audio when macOS asks.\nYour audio stays in memory. No microphone needed.", size: 13, weight: .regular)
         detail.textColor = .secondaryLabelColor
         detail.alignment = .center
         detail.maximumNumberOfLines = 3

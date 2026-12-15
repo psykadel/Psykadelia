@@ -23,6 +23,10 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private lazy var session = Session(input)
     private let canvas = Canvas()
     private var renderer: OpaquePointer?
+    private var preparing = true
+    private var setupStart = 0.0
+    private var setupEnd = 0.0
+    private var overture: Overture?
     private var link: CADisplayLink?
     private var window: NSWindow!
     private var ui: Controls!
@@ -72,15 +76,17 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         window.makeKeyAndOrderFront(nil)
         window.makeFirstResponder(canvas)
         NSApp.activate(ignoringOtherApps: true)
+        setupStart = CACurrentMediaTime()
         guard let layer = canvas.layer as? CAMetalLayer,
               let r = tide_renderer(Unmanaged.passUnretained(layer).toOpaque()) else {
             let alert = NSAlert()
-            alert.messageText = "Spectral Tide needs Metal"
+            alert.messageText = "Psykadelia needs Metal"
             alert.informativeText = "The renderer couldn’t start. Please reopen Psykadelia on a Mac with Apple silicon."
             alert.runModal()
             NSApp.terminate(nil)
             return
         }
+        setupEnd = CACurrentMediaTime()
         renderer = r
         signal(SIGTERM, SIG_IGN)
         termination = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
@@ -212,11 +218,52 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         case .missing: ui.notice("Output disconnected. Choose another in System Audio.", actions: true)
         case .failed(let msg): ui.notice(msg, actions: true)
         case .running(let output):
+            if preparing, overture != nil {
+                ui.notice("Preparing visuals…")
+                return
+            }
             let idle = CACurrentMediaTime() - lastSound > 2
             ui.source.toolTip = "Listening on " + output.name
             ui.notice(idle ? "Waiting for audio on \(output.name)" : nil, actions: idle)
         }
     }
+    private func metalFailed() {
+        animationFailed = true
+        overture?.removeFromSuperview()
+        overture = nil
+        ui.welcome.isHidden = true
+        ui.source.isEnabled = false
+        ui.notice("Metal stopped. Reopen Psykadelia to restart.")
+        session.stop()
+    }
+
+    private func prepare(_ renderer: OpaquePointer, at now: Double, meter: Meter) -> Bool {
+        let status = tide_ready(renderer)
+        guard status >= 0 else { metalFailed(); return false }
+        if status == 0 {
+            // Most warm launches go straight to the live composition.
+            if now - setupEnd > 0.18, let root = canvas.superview {
+                if overture == nil {
+                    let emblem = Overture(frame: canvas.frame)
+                    root.addSubview(emblem, positioned: .above, relativeTo: canvas)
+                    overture = emblem
+                    if !fixture { updateStatus() }
+                }
+                overture?.advance(now, bass: Double(meter.bass), mid: Double(meter.mid),
+                                  treble: Double(meter.treble), reduced: reduced)
+            }
+            return false
+        }
+        preparing = false
+        if stats != nil {
+            print(String(format: "metal_setup_ms=%.2f metal_ready_ms=%.2f",
+                         (setupEnd - setupStart) * 1000, (now - setupStart) * 1000))
+            fflush(stdout)
+        }
+        if !fixture { updateStatus() }
+        return true
+    }
+
     @objc private func tick() {
         guard let renderer, !animationFailed, window.occlusionState.contains(.visible) else { return }
         let now = CACurrentMediaTime()
@@ -228,15 +275,19 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         ui.update(now, in: window)
         let size = canvas.convertToBacking(canvas.bounds).size
         guard size.width > 1, size.height > 1 else { return }
+        if preparing, !prepare(renderer, at: now, meter: meter) { return }
         let dt = min(0.1,now-lastDraw)
         lastDraw = now
         style.motion = reduced ? 0 : 1
         phase += dt * (reduced ? 0 : (0.23 + 0.96 * Double(meter.energy)))
         let stamp = tide_draw(renderer, input, UInt32(size.width), UInt32(size.height), Float(phase), style)
-        if stamp < 0 {
-            animationFailed = true
-            ui.notice("Metal stopped. Reopen Psykadelia to restart.")
-            session.stop()
+        guard stamp >= 0 else { metalFailed(); return }
+        if let emblem = overture {
+            overture = nil
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = reduced ? 0 : 0.24
+                emblem.animator().alphaValue = 0
+            } completionHandler: { emblem.removeFromSuperview() }
         }
         if let report = stats?.record(start: now, stamp: stamp, meter: meter, size: size, fullscreen: full) {
             ui.readout.stringValue = report

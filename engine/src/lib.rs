@@ -1,4 +1,10 @@
 mod analysis;
+mod choreography;
+mod color;
+mod harmony;
+mod partials;
+mod rhythm;
+mod voice;
 use analysis::{Analyzer, Meter, Music, HOP};
 use crossbeam_queue::ArrayQueue;
 use std::sync::{
@@ -174,3 +180,5 @@ pub mod renderer;
 
 #[cfg(test)]
 mod verification;
+#[cfg(test)]
+mod vocalise;

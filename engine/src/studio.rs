@@ -1,7 +1,15 @@
 //! Reproducible offline visual checks. This module only compiles in test builds.
 //! It never starts a tap, opens an audio file or uses the system audio output.
 use super::*;
+use crate::choreography::WORLDS;
 use std::{f32::consts::TAU, fs::File, io::Write, path::PathBuf};
+
+#[path = "chapters.rs"]
+mod chapters;
+#[path = "composition.rs"]
+mod composition;
+#[path = "response.rs"]
+mod response;
 
 const FPS: usize = 60;
 const PER_FRAME: usize = 48000 / FPS;
@@ -138,16 +146,45 @@ fn replay() {
     let dest = PathBuf::from(std::env::var("REPLAY_DIR").unwrap());
     let start = option("START_FRAME", 0);
     let cases = option("CASES", 0) != 0;
+    let composed = match option("SCORE", 0) {
+        0 => None,
+        1 => Some(composition::afterimage()),
+        2 => Some(composition::heliotrope::mix()),
+        3 => Some(composition::glasshouse::mix()),
+        _ => {
+            panic!("SCORE must be 0 (diagnostic), 1 (Afterimage), 2 (Heliotrope) or 3 (Glasshouse)")
+        }
+    };
     let end = option(
         "END_FRAME",
-        if cases {
+        if let Some(pcm) = &composed {
+            pcm.len() / PER_FRAME
+        } else if cases {
             CASES.len() * CASE_FRAMES
         } else {
             MARKS[MARKS.len() - 1] + 1
         },
     );
     let signal = if cases { variations } else { score };
+    if let Some(pcm) = &composed {
+        assert!(start < end && end <= pcm.len() / PER_FRAME);
+        if std::env::var_os("MOVIE_PIPE").is_some() {
+            let samples = &pcm[start * PER_FRAME..end * PER_FRAME];
+            std::fs::write(dest.join("score.f32"), bytemuck::cast_slice(samples)).unwrap();
+        }
+    }
     let stride = option("STRIDE", 0);
+    let gallery = option("GALLERY", 0);
+    let first = option("FIRST", 0);
+    let variants = option("VARIANTS", WORLDS).max(1);
+    let bridge = option("BRIDGE", 0).min(gallery);
+    if gallery > 0 {
+        assert!(first < WORLDS && variants <= WORLDS - first);
+    }
+    let mut chapters = chapters::Chapters::default();
+    let passage = option("PASSAGE", 6);
+    let edition = option("EDITION", 0) as u32;
+    let mut last_world = u32::MAX;
     let reduced = option("REDUCED", 0) != 0;
     let mut stream = std::env::var("MOVIE_PIPE")
         .ok()
@@ -165,13 +202,30 @@ fn replay() {
         trails: 1.,
     };
     for frame in 0..end {
-        let block: [_; PER_FRAME] = std::array::from_fn(|j| signal(frame * PER_FRAME + j));
+        let block: [_; PER_FRAME] = std::array::from_fn(|j| {
+            let index = frame * PER_FRAME + j;
+            composed
+                .as_ref()
+                .map_or_else(|| signal(index), |pcm| pcm[index])
+        });
         a.push(&block, (frame + 1) as f64 / FPS as f64);
         let m = &a.music;
+        if last_world != m.journey.next {
+            println!(
+                "world={} at {:.3} s, lock {:.2} bpm {:.1}",
+                m.journey.next,
+                frame as f32 / 60.,
+                m.rhythm.lock,
+                m.rhythm.bpm
+            );
+            last_world = m.journey.next;
+        }
         if !reduced {
             phase += (0.23 + 0.96 * m.meter.energy) / FPS as f32;
         }
-        let mark = if cases {
+        let mark = if composed.is_some() {
+            frame % 480 == 212
+        } else if cases {
             frame % CASE_FRAMES == CASE_FRAMES - 22
         } else {
             MARKS.contains(&frame)
@@ -194,7 +248,46 @@ fn replay() {
                 width: w,
                 height: h,
             },
-            |latest| latest.update_from(m),
+            |latest| {
+                latest.update_from(m);
+                if gallery != 0 {
+                    // Override only the snapshot. The conductor must remain a
+                    // pure function of the score under a study camera.
+                    let id = (first + (frame / gallery) % variants) as u32;
+                    latest.journey.current = id;
+                    latest.journey.appearance = [edition; 2];
+                    let family = if passage < 6 {
+                        passage
+                    } else {
+                        (frame / gallery) % 6
+                    };
+                    latest.journey.bridge =
+                        [family as f32, if family % 2 == 1 { -0.61 } else { 0.51 }];
+                    let segment = frame % gallery;
+                    let from = gallery - bridge;
+                    if bridge > 0 && segment >= from && frame - segment + gallery < end {
+                        latest.journey.next = (first + (frame / gallery + 1) % variants) as u32;
+                        latest.journey.mix = (segment - from) as f32 / bridge as f32;
+                    } else {
+                        latest.journey.next = id;
+                        latest.journey.mix = 0.;
+                    }
+                }
+                if stream.is_some() {
+                    // The guided tour starts chapters on each settled view.
+                    // In an unforced performance mark the visible midpoint
+                    // of the handoff rather than the preceding musical cue.
+                    let j = latest.journey;
+                    let id = if reduced {
+                        0
+                    } else if gallery > 0 || j.mix < 0.5 {
+                        j.current
+                    } else {
+                        j.next
+                    };
+                    chapters.observe(frame - start, id as usize);
+                }
+            },
         );
         let bytes = renderer.readback(&texture);
         if let Some(file) = stream.as_mut() {
@@ -206,31 +299,144 @@ fn replay() {
             if cases {
                 println!("{}", CASES[frame / CASE_FRAMES]);
             }
+            let v = m.voice;
+            println!("lead t={:.2} pitch={:.2} strength={:.2} voice={:.2} vowel={:.2} phrase={:.2} re-attack={:.2}",frame as f32/60.,v.hz,v.lead,v.presence,v.opening,v.phrase,v.articulation);
+            let r = m.rhythm;
+            println!("rhythm sub={:.3} kick={:.3} hat={:.3} lock={:.2} bpm={:.2} pattern={:.3} novelty={:.2} travel={:.2} phrase={:.2} depth={:.2}",r.sub,r.kick,r.glitter,r.lock,r.bpm,r.pattern,r.turn,r.travel,r.phrase,r.life);
             println!("f={frame} t={:.2} phase={phase:.3} rms={:.5} energy={:.3} low={:.2} mid={:.2} high={:.2} hit={:.2}",
                 (frame+1) as f32/60.,m.meter.left,m.meter.energy,m.meter.bass,m.meter.mid,m.meter.treble,m.meter.onset);
         }
     }
+    if stream.is_some() {
+        chapters
+            .write(
+                end - start,
+                File::create(dest.join("chapters.ffmeta")).unwrap(),
+            )
+            .unwrap();
+    }
 }
 
-// Find the peak of the luminous front line near one frequency. Summing
-// five adjacent columns reduces subpixel tie-breaking on steep crests.
-fn trace_height(bgra: &[u8], w: u32, h: u32, column: u32) -> i32 {
-    let score = |y: &u32| -> u32 {
-        let start = ((w * *y + column - 2) * 4) as usize;
-        bgra[start..start + 20]
-            .chunks_exact(4)
-            .map(|pixel| pixel[0] as u32 + pixel[1] as u32 + pixel[2] as u32)
-            .sum()
+// Incremental camera motion exposes aliasing on detail smaller than a pixel.
+// This is a diagnostic for comparing renders, not an estimate of frame rate.
+// A few scenes interpret stereo position themselves in addition to the pan.
+#[test]
+#[ignore = "Frozen score subpixel camera steps on Metal"]
+fn subpixel_walk() {
+    let (w, h) = (option("WIDTH", 1280) as u32, option("HEIGHT", 800) as u32);
+    let mut renderer = unsafe { Renderer::new(std::ptr::null_mut()).unwrap() };
+    let texture = renderer.offscreen(w, h);
+    let target = texture.create_view(&Default::default());
+    let style = Style {
+        motion: 1.,
+        curl: 1.,
+        hue: 0.,
+        bloom: 1.,
+        trails: 1.,
     };
-    (h / 6..h).max_by_key(score).unwrap() as i32
+    let mut analyzer = Analyzer::new(48000.);
+    for n in 0..674 {
+        let signal: [_; PER_FRAME] = std::array::from_fn(|j| score(j + n * PER_FRAME));
+        analyzer.push(&signal, (n + 1) as f64 / FPS as f64);
+    }
+    let mut m = analyzer.music;
+    m.journey.mix = 0.;
+    let first = option("FIRST", 0);
+    let variants = option("VARIANTS", WORLDS);
+    for id in first..first + variants {
+        m.journey.current = id as u32;
+        m.journey.next = id as u32;
+        let mut older: Vec<u8> = Vec::new();
+        let mut old: Vec<u8> = Vec::new();
+        let mut total = 0;
+        let mut ss = 0u64;
+        let mut sudden = 0;
+        let mut edges = 0;
+        let mut peak = [0; 3];
+        for step in 0..11 {
+            // focus() projects 0.067 * pan into clip space.
+            m.rhythm.pan = (step as f32 - 5.) * (0.25 * 2.) / (w as f32 * 0.067);
+            renderer.draw(
+                Frame {
+                    time: 11.233,
+                    style,
+                    target: &target,
+                    width: w,
+                    height: h,
+                },
+                |s| s.update_from(&m),
+            );
+            let pixels = renderer.readback(&texture);
+            if step > 1 {
+                for (index, c) in pixels.chunks_exact(4).enumerate() {
+                    let delta = (0..3)
+                        .map(|k| {
+                            let pos = index * 4 + k;
+                            (older[pos] as i32 - 2 * old[pos] as i32 + c[k] as i32).unsigned_abs()
+                        })
+                        .max()
+                        .unwrap();
+                    total += 1u64;
+                    sudden += u64::from(delta >= 48);
+                    if delta > peak[0] {
+                        peak = [delta, index as u32 % w, index as u32 / w];
+                    }
+                    ss += u64::from(delta) * u64::from(delta);
+                    edges += u64::from(c[1].abs_diff(old[index * 4 + 1]));
+                }
+            }
+            older = old;
+            old = pixels;
+        }
+        let rms = (ss as f64 / total as f64).sqrt() * 0.5;
+        let bright = sudden as f64 / total as f64 * 1e6;
+        println!("scene={id:2} {w}x{h} midpoint_residual_rms={rms:.3} over_24_ppm={bright:.2} delta_green={:.3} peak={peak:?}",edges as f64/total as f64);
+    }
+}
+
+// Indices on the real folded 3D contour within two log bands of a note.
+// The two halves carry the same frequency in opposite stereo directions.
+fn probe_indices(hz: f32, len: usize) -> impl Iterator<Item = usize> {
+    let index = (hz / 32.).ln() / (18000.0_f32 / 32.).ln() * 128. - 0.5;
+    (0..len).filter(move |i| {
+        let x = (2. * *i as f32 / (len - 1) as f32 - 1.).abs();
+        (127. * x - index).abs() <= 2.
+    })
+}
+
+fn pixel(coord: [f32; 3], w: u32, h: u32) -> (f32, f32) {
+    (
+        (coord[0] + 1.) * 0.5 * w as f32,
+        (1. - coord[1]) * 0.5 * h as f32,
+    )
+}
+
+// Look for a local contrast change in an 11x11 patch at the measured
+// position. A camera drift alone cannot pass the frozen-pose test.
+fn changed(quiet: &[u8], frame: &[u8], w: u32, h: u32, p: (f32, f32)) -> usize {
+    let x = p.0.round() as i32;
+    let y = p.1.round() as i32;
+    let mut count = 0;
+    for row in (y - 5).max(0)..(y + 6).min(h as i32) {
+        for col in (x - 5).max(0)..(x + 6).min(w as i32) {
+            let start = (row as usize * w as usize + col as usize) * 4;
+            let delta = (start..start + 3)
+                .map(|i| quiet[i].abs_diff(frame[i]))
+                .max()
+                .unwrap();
+            count += usize::from(delta >= 14);
+        }
+    }
+    count
 }
 
 #[test]
 #[ignore = "Metal readback at individual analysis hops"]
 fn onset_pixels() {
-    // Measure response in *input samples*. Holding presentation time fixed
-    // removes idle drift. Readbacks serialize execution intentionally, so
-    // this is not a throughput, display-scanout or speaker-latency test.
+    // Vary *only* the direct frequency data. Hold the camera, journey, beat,
+    // history, envelope and particle clocks still. This deliberately excludes
+    // any apparent response from the animation alone. Times are audio sample
+    // counts at the analysis boundary, never wall-clock or display latency.
     const RATE: f32 = 48000.;
     const HOPS: usize = 18;
     let (w, h) = (1440, 900);
@@ -244,56 +450,1217 @@ fn onset_pixels() {
         bloom: 1.,
         trails: 1.,
     };
-    for hz in [110.0_f32, 440., 8000.] {
+    let mut frozen = Music::default();
+    frozen.rhythm.life = 1.;
+    frozen.rhythm.travel = 10.31;
+    frozen.journey.pitch = 0.5;
+    let first = option("FIRST", 0);
+    let count = option("VARIANTS", WORLDS);
+    let mut bad = 0;
+    for hz in [44.0_f32, 110., 440., 8000.] {
         let mut analyzer = Analyzer::new(RATE);
-        let center = ((hz / 32.).ln() / (18000.0_f32 / 32.).ln()) * 128. - 0.5;
-        let x = ((0.5 + 0.944 * (center / 127. - 0.5)) * w as f32).round() as u32;
-        let mut position = |m: &Music| {
-            renderer.draw(
-                Frame {
-                    time: 0.,
-                    style,
-                    target: &target,
-                    width: w,
-                    height: h,
-                },
-                |latest| latest.update_from(m),
-            );
-            trace_height(&renderer.readback(&texture), w, h, x)
-        };
-        let preroll = 96 * HOP;
         for hop in 1..=96 {
             analyzer.push(&[[0.; 2]; HOP], (hop * HOP) as f64 / RATE as f64);
         }
-        let still = position(&analyzer.music);
-        assert_eq!(position(&analyzer.music), still);
-        let mut rise = Vec::new();
+        let mut samples = vec![(analyzer.music.edge, analyzer.music.detail)];
         let mut digest = 14695981039346656037_u64;
         for hop in 0..HOPS {
             let signal: [_; HOP] = std::array::from_fn(|j| {
                 [0.31 * (TAU * hz * (hop * HOP + j) as f32 / RATE).sin(); 2]
             });
-            analyzer.push(&signal, (preroll + (hop + 1) * HOP) as f64 / RATE as f64);
-            // Hash the exact FFT output to compare analysis across builds.
+            analyzer.push(&signal, ((97 + hop) * HOP) as f64 / RATE as f64);
+            samples.push((analyzer.music.edge, analyzer.music.detail));
             for level in analyzer.music.spectrum {
                 for byte in level.to_le_bytes() {
                     digest = (digest ^ u64::from(byte)).wrapping_mul(1099511628211);
                 }
             }
-            rise.push(still - position(&analyzer.music));
         }
-        let peak = *rise.iter().max().unwrap();
-        assert!(peak > 40, "No clear foreground response at {hz} Hz");
-        let elapsed = |px| {
-            let i = rise.iter().position(|d| *d >= px).unwrap() + 1;
-            1000. * (i * HOP) as f32 / RATE
-        };
-        println!(
-            "{hz} Hz spectrum_fnv64={digest:016x} x={x} y0={still} rise_px={rise:?} first_3px_ms={:.2} half_peak_ms={:.2}",
-            elapsed(3),
-            elapsed((peak + 1) / 2)
-        );
-        assert!(elapsed(3) <= 21.34);
-        assert!(elapsed((peak + 1) / 2) <= 48.);
+        println!("{hz} Hz spectrum_fnv64={digest:016x}");
+        for id in first..first + count {
+            frozen.journey.current = id as u32;
+            frozen.journey.next = id as u32;
+            let mut render = |hop: usize| {
+                frozen.edge = samples[hop].0;
+                frozen.detail = samples[hop].1;
+                renderer.draw(
+                    Frame {
+                        time: 0.,
+                        style,
+                        target: &target,
+                        width: w,
+                        height: h,
+                    },
+                    |m| m.update_from(&frozen),
+                );
+                let pos = renderer
+                    .visual
+                    .live_contour(&renderer.device, &renderer.queue);
+                (pos, renderer.readback(&texture))
+            };
+            let (reference, quiet) = render(0);
+            let (same, repeat) = render(0);
+            assert_eq!(same, reference);
+            assert!(quiet == repeat);
+            let mut rise = [0.0_f32; HOPS];
+            for hop in 1..=HOPS {
+                let (nodes, frame) = render(hop);
+                for i in probe_indices(hz, nodes.len()) {
+                    let p = pixel(nodes[i], w, h);
+                    let rest = pixel(reference[i], w, h);
+                    if changed(&quiet, &frame, w, h, p) >= 5 && nodes[i][2] > 0.02 {
+                        rise[hop - 1] = rise[hop - 1].max((p.0 - rest.0).hypot(p.1 - rest.1));
+                    }
+                }
+            }
+            let peak = rise.iter().copied().fold(0.0_f32, f32::max);
+            let elapsed = |px| {
+                rise.iter()
+                    .position(|d| *d >= px)
+                    .map_or(f32::INFINITY, |i| 1000. * ((i + 1) * HOP) as f32 / RATE)
+            };
+            let first = elapsed(3.);
+            let half = elapsed(0.5 * peak);
+            let pass = peak >= 9. && first <= 21.34 && half <= 48.01;
+            bad += usize::from(!pass);
+            println!("world={id} hz={hz} peak_px={peak:.1} first_3px_ms={first:.2} half_peak_ms={half:.2} pass={pass}");
+        }
     }
+    assert_eq!(bad, 0);
+}
+
+/// Real-time companion to onset_pixels. The onset advances by an odd sample
+/// count relative to both the 256-sample hop and the 800-sample frame clock.
+/// Capture the completion timestamp *before* copying the texture back to check
+/// the analyzed band and the visible patch at its true 3D location. The real
+/// renderer moves freely, so only onset_pixels isolates displacement. No
+/// playback device, compositor, scanout or speaker is in this loop.
+#[test]
+#[ignore = "Wall-clock latency with an independent producer and Metal readback"]
+fn event_to_frame() {
+    const RATE: usize = 48000;
+    const COUNT: usize = 48;
+    const INTERVAL: usize = 20123;
+    const FIRST: usize = RATE / 2;
+    const NOTES: [f32; 4] = [44., 440., 110., 8000.];
+    let (w, h) = (option("WIDTH", 3420) as u32, option("HEIGHT", 2146) as u32);
+    let input = Arc::new(unsafe { Box::from_raw(tide_input()) });
+    let mut renderer = unsafe { Renderer::new(std::ptr::null_mut()).unwrap() };
+    let texture = renderer.offscreen(w, h);
+    let target = texture.create_view(&Default::default());
+    let style = Style {
+        motion: 1.,
+        curl: 1.,
+        hue: 0.,
+        bloom: 1.,
+        trails: 1.,
+    };
+    let hz = |i: usize| NOTES[i % NOTES.len()];
+    let sender = input.clone();
+    let start = Instant::now();
+    let producer = thread::spawn(move || {
+        for pos in (0..FIRST + COUNT * INTERVAL).step_by(HOP) {
+            let block: [_; HOP] = std::array::from_fn(|i| {
+                let Some(index) = (pos + i).checked_sub(FIRST) else {
+                    return [0.; 2];
+                };
+                let t = (index % INTERVAL) as f32 / RATE as f32;
+                let fall = 1. - ramp(0.07, 0.1, t);
+                [0.31 * fall * (TAU * hz(index / INTERVAL) * t).sin(); 2]
+            });
+            let end = (pos + HOP) as f64 / RATE as f64;
+            thread::sleep(Duration::from_secs_f64(end).saturating_sub(start.elapsed()));
+            unsafe {
+                tide_push(&sender, block.as_ptr(), HOP, RATE as u32, end);
+            }
+        }
+    });
+    let mut measurements = Vec::with_capacity(COUNT);
+    let mut rest: Option<(Vec<[f32; 3]>, Vec<u8>)> = None;
+    let mut frame = 0;
+    while measurements.len() < COUNT {
+        let index = measurements.len();
+        let onset = (FIRST + index * INTERVAL) as f64 / RATE as f64;
+        let meter = renderer.draw_latest(&input, 0., style, &target, w, h);
+        renderer.device.poll(wgpu::Maintain::Wait);
+        let completed = start.elapsed().as_secs_f64();
+        let contour = || {
+            renderer
+                .visual
+                .live_contour(&renderer.device, &renderer.queue)
+        };
+        if rest.is_none() && (onset - 0.055..onset).contains(&meter.stamp) {
+            rest = Some((contour(), renderer.readback(&texture)));
+        } else if meter.stamp > onset {
+            let (base, quiet) = rest.as_ref().expect("missed pre-onset frame");
+            let nodes = contour();
+            // A pixel change alone could reflect ongoing motion. Check the
+            // level of the specific incoming frequency in the GPU strip too.
+            let lifted = |i: &usize| nodes[*i][2] > base[*i][2] + 0.075;
+            let mut patches = probe_indices(hz(index), nodes.len())
+                .filter(lifted)
+                .peekable();
+            let contrast = if patches.peek().is_some() {
+                let image = renderer.readback(&texture);
+                patches
+                    .map(|i| changed(quiet, &image, w, h, pixel(nodes[i], w, h)))
+                    .max()
+                    .unwrap_or(0)
+            } else {
+                0
+            };
+            if contrast >= 5 {
+                let latency = (completed - onset) * 1000.;
+                println!(
+                    "event={index} hz={} input_ms={:.2} completion_ms={latency:.2} changed_pixels={contrast}",
+                    hz(index),
+                    (meter.stamp - onset) * 1000.
+                );
+                measurements.push(latency);
+                rest = None;
+            }
+        }
+        assert!(completed < onset + 0.20, "missed note {index}");
+        frame += 1;
+        let deadline = Duration::from_secs_f64(frame as f64 / FPS as f64);
+        thread::sleep(deadline.saturating_sub(start.elapsed()));
+    }
+    producer.join().unwrap();
+    let dropped = tide_meter(&input).dropped;
+    println!(
+        "{w}x{h} events={COUNT} drops={dropped} onset_to_frame_ms median={:.2} p95={:.2} max={:.2}",
+        percentile(&mut measurements, 0.5),
+        percentile(&mut measurements, 0.95),
+        percentile(&mut measurements, 1.)
+    );
+    assert_eq!(dropped, 0);
+}
+
+fn full_groove(stamp: f64) -> bool {
+    (10.0..24.0).contains(&stamp) || (34.0..48.0).contains(&stamp) || (70.0..88.0).contains(&stamp)
+}
+
+#[test]
+#[ignore = "Offline evaluation of the entire original studio score"]
+fn afterimage_track() {
+    let pcm = composition::afterimage();
+    let mut a = Analyzer::new(48000.);
+    let mut power = 0.0;
+    let mut peak = 0.0f32;
+    let mut seen = [false; WORLDS];
+    let mut timed = 0;
+    let mut accurate = 0;
+    let mut locked = 0;
+    let mut step = 0;
+    let mut worst = 0.0f32;
+    let mut times = Vec::new();
+    for (index, chunk) in pcm.chunks_exact(HOP).enumerate() {
+        let stamp = ((index + 1) * HOP) as f64 / 48000.;
+        for s in chunk {
+            for x in s {
+                power += (*x as f64).powi(2);
+                peak = peak.max(x.abs());
+            }
+        }
+        a.push(chunk, stamp);
+        let r = a.music.rhythm;
+        let j = a.music.journey;
+        seen[j.current as usize] = true;
+        times.push(a.music.meter.analysis_us as f64);
+        worst = worst.max(a.music.meter.analysis_us);
+        if full_groove(stamp) {
+            timed += 1;
+            if r.lock > 0.5 {
+                locked += 1;
+                if (r.bpm - 120.).abs() < 3. {
+                    accurate += 1;
+                }
+            }
+        }
+        if stamp >= step as f64 {
+            println!("t={step:02} bpm={:5.1} lock={:.2} repeat={:.2} sub={:.2} snap={:.2} width={:.2} world={} -> {} blend={:.2}",r.bpm,r.lock,r.pattern,r.sub,r.snap,r.width,j.current,j.next,j.mix);
+            step += 2;
+        }
+    }
+    let rms = (power / (pcm.len() * 2) as f64).sqrt();
+    let count = seen.iter().filter(|v| **v).count();
+    println!("96s stereo rms={rms:.4} peak={peak:.4} distinct_worlds={count} in time {accurate} locked {locked} total full-groove hops {timed}");
+    println!(
+        "analysis microseconds median={:.2} p95={:.2} p99={:.2} max={worst:.2}",
+        percentile(&mut times, 0.5),
+        percentile(&mut times, 0.95),
+        percentile(&mut times, 0.99)
+    );
+    assert!(rms > 0.06 && peak <= 0.92);
+    // At musical pacing a 96 s track should play at least as many
+    // distinct scenes as it did before the expanded repertoire.
+    assert!(count >= 7);
+    assert!(accurate as f32 / timed as f32 > 0.85);
+}
+
+#[test]
+#[ignore = "Repeat the same piece with different mix levels and stereo relationships"]
+fn afterimage_dynamics() {
+    let pcm = composition::afterimage();
+    // Input gain is applied to the original PCM, before any analysis or
+    // normalization. No gain, BPM or arrangement metadata reaches the engine.
+    for (mode, db) in [
+        ("stereo", 0.),
+        ("stereo", -12.),
+        ("stereo", -24.),
+        ("stereo", -36.),
+        ("stereo", -48.),
+        ("mono", 0.),
+        ("antiphase", 0.),
+        ("limited", 0.),
+    ] {
+        let gain = 10f32.powf(db / 20.);
+        let mut analyzer = Analyzer::new(48000.);
+        let (mut hits, mut locked, mut count) = (0, 0, 0);
+        let mut seen = [false; WORLDS];
+        let mut life = 0.;
+        for (index, chunk) in pcm.chunks_exact(HOP).enumerate() {
+            let stamp = ((index + 1) * HOP) as f64 / 48000.;
+            let block: [_; HOP] = std::array::from_fn(|i| {
+                let [l, r] = chunk[i];
+                let mid = (l + r) * 0.5;
+                match mode {
+                    "mono" => [mid, mid],
+                    "antiphase" => [mid, -mid],
+                    "limited" => [(l * 5.).tanh() * 0.51, (r * 5.).tanh() * 0.51],
+                    _ => [l * gain, r * gain],
+                }
+            });
+            analyzer.push(&block, stamp);
+            let m = &analyzer.music;
+            seen[m.journey.current as usize] = true;
+            hits += i32::from(m.journey.ripples[0] == 0.);
+            if full_groove(stamp) {
+                count += 1;
+                life += m.rhythm.life;
+                locked += i32::from(m.rhythm.lock > 0.5 && (m.rhythm.bpm - 120.).abs() < 3.);
+            }
+        }
+        let fraction = locked as f32 / count as f32;
+        println!(
+            "{mode} gain_db={db} worlds={} launches={hits} life={:.3} on_grid={:.2}%",
+            seen.iter().filter(|v| **v).count(),
+            life / count as f32,
+            100. * fraction
+        );
+        assert!(fraction > 0.85);
+        if db >= -24. {
+            assert!(seen.iter().filter(|v| **v).count() >= 7);
+        }
+    }
+}
+
+/// Draw each directed pair once per bridge at its midpoint. Keep the note
+/// and time fixed. Rotate the bridge order so the first draw after changing
+/// pipelines is not always charged to the same bridge. Six samples can
+/// screen for expensive pairs, but are too few to estimate a tail per pair.
+fn screen_pairs(renderer: &mut Renderer, frame: Frame<'_>, snapshot: &Music) -> Vec<(u32, u32)> {
+    const BRIDGES: usize = 6;
+    let count = WORLDS * (WORLDS - 1);
+    let mut ranking = Vec::with_capacity(count);
+    let mut all = Vec::with_capacity(count * BRIDGES);
+    for step in 1..WORLDS {
+        for from in 0..WORLDS {
+            let to = (from + step) % WORLDS;
+            let pair = (from as u32, to as u32);
+            let mut times = [0.; BRIDGES];
+            for (i, ms) in times.iter_mut().enumerate() {
+                let bridge = (from + i) % BRIDGES;
+                let start = Instant::now();
+                renderer.draw(Frame { ..frame }, |m| {
+                    m.update_from(snapshot);
+                    let j = &mut m.journey;
+                    j.current = pair.0;
+                    j.next = pair.1;
+                    j.mix = 0.5;
+                    j.appearance = [pair.0 % 3, pair.1 % 3];
+                    j.bridge = [bridge as f32, if from < to { 0.71 } else { -0.63 }];
+                });
+                renderer.device.poll(wgpu::Maintain::Wait);
+                *ms = start.elapsed().as_secs_f64() * 1000.;
+                assert_eq!(renderer.displayed_scenes(), [pair.0, pair.1]);
+            }
+            all.extend_from_slice(&times);
+            times.sort_unstable_by(f64::total_cmp);
+            ranking.push(((times[2] + times[3]) / 2., pair));
+        }
+        if step % 8 == 0 {
+            println!("Midpoint sweep {}/{} pairs", ranking.len(), count);
+        }
+    }
+    assert_eq!(ranking.len(), count);
+    assert_eq!(all.len(), count * BRIDGES);
+    ranking.sort_unstable_by(|a, b| b.0.total_cmp(&a.0));
+    println!(
+        "{}x{} pairs={} bridges={} frames={} p50={:.3} p95={:.3} p99={:.3} max={:.3} ms over_budget={}",
+        frame.width, frame.height, count, BRIDGES, all.len(),
+        percentile(&mut all, 0.50), percentile(&mut all, 0.95),
+        percentile(&mut all, 0.99), percentile(&mut all, 1.),
+        all.iter().filter(|&&ms| ms > 1000. / 60.).count()
+    );
+    println!("Replaying the eight pairs with highest median costs on the moving score");
+    ranking.into_iter().take(8).map(|(_, pair)| pair).collect()
+}
+
+/// Unpaced pass-cost comparison. No file I/O or texture readback inside the run.
+#[test]
+#[ignore = "Metal profiling at fixed backing resolution"]
+fn scene_cost() {
+    let (w, h) = (option("WIDTH", 3420) as u32, option("HEIGHT", 2146) as u32);
+    let mut renderer = unsafe { Renderer::new(std::ptr::null_mut()).unwrap() };
+    let texture = renderer.offscreen(w, h);
+    let target = texture.create_view(&Default::default());
+    let style = Style {
+        motion: 1.,
+        curl: 1.,
+        hue: 0.,
+        bloom: 1.,
+        trails: 1.,
+    };
+    let mut a = Analyzer::new(48000.);
+    let length = option("COUNT", 72);
+    let mut i = 460800;
+    let mut t = 24.;
+    let first = option("FIRST", 0) as u32;
+    let worlds = option("VARIANTS", WORLDS).max(1) as u32;
+    // Exercise each shader against the same heavy passage. Analyze the
+    // preroll once. Neither synthesis nor readback belongs in these timings.
+    let exhaustive = option("COST_PAIRS", 0) == 1;
+    let common = if exhaustive || option("COST_SOURCE", 0) == 1 {
+        let mut take = Vec::new();
+        let mut listener = Analyzer::new(48000.);
+        let pcm = composition::afterimage();
+        let intro = 34 * FPS;
+        for (n, block) in pcm
+            .chunks_exact(PER_FRAME)
+            .take(intro + length.min(240) + 4)
+            .enumerate()
+        {
+            listener.push(block, (n + 1) as f64 / FPS as f64);
+            if n >= intro {
+                take.push(listener.music.clone());
+            }
+        }
+        println!(
+            "Shared 120 BPM full mix, {} cached analysis frames from t=34s",
+            take.len()
+        );
+        take
+    } else {
+        vec![]
+    };
+    let cases: Vec<_> = if exhaustive {
+        let attack = &common[2];
+        screen_pairs(
+            &mut renderer,
+            Frame {
+                time: attack.meter.stamp as f32,
+                style,
+                target: &target,
+                width: w,
+                height: h,
+            },
+            attack,
+        )
+    } else if let Ok(route) = std::env::var("COST_ROUTE") {
+        // Replay specific pairs seen in the paced test's slow-frame trace.
+        // Repeat an ID to measure the settled scene with no second backdrop.
+        let ids: Vec<u32> = route
+            .split(',')
+            .map(|s| {
+                s.trim()
+                    .parse()
+                    .expect("COST_ROUTE needs comma-separated scene IDs")
+            })
+            .collect();
+        assert!(ids.len() >= 2 && ids.iter().all(|&v| v < WORLDS as u32));
+        ids.windows(2).map(|p| (p[0], p[1])).collect()
+    } else {
+        (0..worlds * 2)
+            .map(|label| {
+                let current = first + label % worlds;
+                let next = if label < worlds {
+                    current
+                } else {
+                    first + (label + 1) % worlds
+                };
+                (current, next)
+            })
+            .collect()
+    };
+    for (current, next) in cases {
+        let mut times = Vec::with_capacity(length);
+        let mut spans = Vec::new();
+        for tick in 0..length + 4 {
+            let snapshot = if common.is_empty() {
+                let signal: [_; PER_FRAME] = std::array::from_fn(|j| score(j + i));
+                // The diagnostic score stops at 32s. Longer sweeps must
+                // keep feeding real samples to every scene and transition.
+                i += PER_FRAME;
+                if i >= 31 * 48000 {
+                    i = 10 * 48000;
+                }
+                t += 1. / 60.;
+                a.push(&signal, t as f64);
+                &a.music
+            } else {
+                let m = &common[tick % common.len()];
+                t = m.meter.stamp as f32;
+                m
+            };
+            let mix = if current == next {
+                0.
+            } else {
+                0.52 + 0.22 * (tick as f32 * 0.062).sin()
+            };
+            let start = Instant::now();
+            renderer.draw(
+                Frame {
+                    time: t,
+                    style,
+                    target: &target,
+                    width: w,
+                    height: h,
+                },
+                |m| {
+                    m.update_from(snapshot);
+                    m.journey.current = current;
+                    m.journey.next = next;
+                    m.journey.mix = mix;
+                },
+            );
+            renderer.device.poll(wgpu::Maintain::Wait);
+            if tick >= 4 {
+                times.push(start.elapsed().as_secs_f64() * 1000.);
+                if let Some(counters) = &renderer.visual.counters {
+                    spans.push(counters.times(&renderer.device, &renderer.queue));
+                }
+            }
+        }
+        if !spans.is_empty() {
+            print!("stage {current} {next}");
+            for i in 0..6 {
+                let mut sample: Vec<_> = spans.iter().map(|p| p[i]).collect();
+                print!(" {:.3}", percentile(&mut sample, 0.5));
+            }
+            println!();
+        }
+        println!(
+            "{} to {} at {w}x{h} ms median {:.2} p95 {:.2} p99 {:.2} max {:.2} over_budget={} over25={}",
+            current,
+            next,
+            percentile(&mut times, 0.5),
+            percentile(&mut times, 0.95),
+            percentile(&mut times, 0.99),
+            percentile(&mut times, 1.),
+            times.iter().filter(|&&ms| ms > 1000. / 60.).count(),
+            times.iter().filter(|&&ms| ms > 25.).count()
+        );
+    }
+}
+
+#[test]
+#[ignore = "Complete Heliotrope composition through the production analyzer"]
+fn song_phrases() {
+    let pcm = composition::heliotrope::mix();
+    let mut a = Analyzer::new(48000.);
+    let mut rms = 0.;
+    let mut peak = 0.0_f32;
+    let mut singing = Vec::new();
+    let mut instrumental = Vec::new();
+    let mut costs = Vec::new();
+    let mut at = 1;
+    let mut in_time = 0;
+    let mut count = 0;
+    for (i, chunk) in pcm.chunks_exact(HOP).enumerate() {
+        let t = ((i + 1) * HOP) as f64 / 48000.;
+        for &x in chunk.iter().flatten() {
+            rms += (x * x) as f64;
+            peak = peak.max(x.abs());
+        }
+        a.push(chunk, t);
+        let v = a.music.voice;
+        let r = a.music.rhythm;
+        costs.push(a.music.meter.analysis_us as f64);
+        if (25.0..39.0).contains(&t) {
+            instrumental.push(v.presence as f64);
+        }
+        if (1.0..21.0).contains(&t) || (41.0..87.0).contains(&t) {
+            singing.push(v.presence as f64);
+        }
+        if (30.0..40.0).contains(&t) || (68.0..85.0).contains(&t) {
+            count += 1;
+            if r.lock > 0.5 && (r.bpm - 90.).abs() < 3. {
+                in_time += 1;
+            }
+        }
+        if t >= at as f64 {
+            let j = a.music.journey;
+            println!("t={t:.1} lead_hz={:.1} voice={:.3} pitch={:.2} open={:.2} vib={:.2} bpm={:.2} lock={:.2} sub={:.2} scene={}->{}",v.hz,v.presence,v.register,v.opening,v.vibrato,r.bpm,r.lock,r.sub,j.current,j.next);
+            at += 1;
+        }
+    }
+    let vocal = singing.iter().sum::<f64>() / singing.len() as f64;
+    let plain = instrumental.iter().sum::<f64>() / instrumental.len() as f64;
+    let rms = (rms / (pcm.len() * 2) as f64).sqrt();
+    println!("Heliotrope: 96s RMS={rms:.4} peak={peak:.4} main voice={vocal:.4} instrumental={plain:.4} timed {in_time} of {count}");
+    println!(
+        "analysis_us median={:.2} p95={:.2} p99={:.2}",
+        percentile(&mut costs, 0.5),
+        percentile(&mut costs, 0.95),
+        percentile(&mut costs, 0.99)
+    );
+    assert!(rms > 0.067 && peak <= 0.91);
+    assert!(vocal > plain + 0.19 && plain < 0.21);
+    if let Ok(path) = std::env::var("STUDIO_MIX") {
+        std::fs::write(path, bytemuck::cast_slice(&pcm)).unwrap();
+    }
+}
+
+// Reproducible listening checks using different arrangements and changing
+// metres. The score and its annotations never enter the engine.
+const RETURNS: [(f64, f64); 4] = [(76., 60.), (92., 44.), (108., 76.), (124., 60.)];
+
+#[test]
+#[ignore = "Trace performance-level decisions through three complete compositions"]
+fn arrangement_lab() {
+    for (index, generate) in [
+        (1, composition::afterimage as fn() -> Vec<[f32; 2]>),
+        (2, composition::heliotrope::mix),
+        (3, composition::glasshouse::mix),
+    ] {
+        let pcm = generate();
+        let mut a = Analyzer::new(48000.);
+        let mut prev = 0;
+        let mut old = 0;
+        let mut seen = vec![0u32];
+        let mut ticks = 0;
+        let mut beat = 0;
+        let mut rounds = 0;
+        let mut entry = 0.;
+        let mut amps = 0.;
+        let mut peak = 0.0_f32;
+        let mut input = Vec::new();
+        let mut us = Vec::new();
+        let mut timing = BarStats::default();
+        let mut returns = Vec::new();
+        let mut previous = 0.;
+        let mut q = 0.;
+        for (i, block) in pcm.chunks_exact(HOP).enumerate() {
+            let t = ((i + 1) * HOP) as f64 / 48000.;
+            for &x in block.iter().flatten() {
+                amps += f64::from(x * x);
+                peak = peak.max(x.abs());
+            }
+            a.push(block, t);
+            let m = &a.music;
+            let r = m.rhythm;
+            let j = m.journey;
+            let h = m.harmony;
+            let v = m.voice;
+            let g = r.groove;
+            us.push(m.meter.analysis_us as f64);
+            assert!(j.current < WORLDS as u32 && j.next < WORLDS as u32);
+            assert!(j.mix >= 0. && j.mix <= 1.);
+            if g.boundary {
+                beat += 1;
+                if g.index == 0 {
+                    rounds += 1;
+                }
+            }
+            if let Some((scene, lag)) = j.recalled {
+                println!(
+                    "return at={t:.2} lag={lag:.2} from={} towards={scene}",
+                    j.current
+                );
+                returns.push((t, lag));
+            }
+            if j.next != prev {
+                let age = t - entry;
+                println!("go={index} t={t:.3} to={} from={} elapsed={age:.2} bpm={:.1} lock={:.2} beat={}/{} phase={:.3} cycle={:.2} change={:.2} drop={:.2} lead={:.2} sing={:.2} bridge={:.0}",j.next,j.current,r.bpm,r.lock,g.index,g.beats,r.phase,g.certainty,h.change,r.dynamics.drop,v.lead,v.presence,j.bridge[0]);
+                prev = j.next;
+                entry = t;
+            }
+            if j.current != old {
+                assert!(seen.iter().rev().take(2).all(|&k| k != j.current));
+                seen.push(j.current);
+                old = j.current;
+                assert!(j.mix < 0.02);
+                previous = 0.;
+            }
+            assert!(j.mix + 0.0001 >= previous);
+            previous = j.mix;
+            if index == 3 {
+                timing.observe(t, 1., r);
+            }
+            if t >= 0.25 * ticks as f64 {
+                let end = (i + 1) * HOP;
+                let slice = &pcm[end.saturating_sub(12000)..end];
+                let rms = (slice.iter().flatten().map(|x| x * x).sum::<f32>()
+                    / (slice.len() * 2) as f32)
+                    .sqrt();
+                q = 0.903 * q + 0.097 * h.quality;
+                println!("arr={index} t={t:.2} current={} next={} bpm={:.1} phase={:.3} lock={:.2} gp={} down={} cert={:.2} swing={:.2} sync={:.2} rms={:.3} power={:.2} level={:.2} swell={:.2} drop={:.2} low={:.2} body={:.2} air={:.2} kick={:.2} snare={:.2} hat={:.2} stereo={:.2} turn={:.2} tonal={:.2} quality={:.2} color={q:.2} tension={:.2} lead={:.2} voice={:.2} phrase={:.2} pitch={:.2} hue={:.2} drive={:.2} novelty={:.2} recall={:.2}",j.current,j.next,r.bpm,r.phase,r.lock,g.beats,g.index,g.certainty,g.swing,g.syncopation,rms,m.meter.energy,r.dynamics.level,r.dynamics.swell,r.dynamics.drop,r.sub,r.body,r.air,r.percussion[0],r.percussion[1],r.percussion[2],r.width,r.turn,h.tonal,h.quality,h.tension,v.lead,v.presence,v.phrase,j.pitch,j.climate[0],j.climate[1],j.climate[2],j.climate[3]);
+                ticks += 1;
+                if rms > 0.002 {
+                    input.push(rms);
+                }
+            }
+        }
+        let mut keys = seen.clone();
+        keys.sort_unstable();
+        keys.dedup();
+        let rms = (amps / (pcm.len() * 2) as f64).sqrt();
+        println!("score={index} sec={} rms={rms:.4} peak={peak:.4} voiced={} beats={beat} bars={rounds} {} unique={} program={seen:?} us50={:.2} us99={:.2}",pcm.len()/48000,input.len(),timing.summary(),keys.len(),percentile(&mut us,0.5),percentile(&mut us,0.99));
+        assert!(rms > 0.056 && peak <= 0.941);
+        if index == 3 {
+            assert!(timing.lock * 10 > timing.count * 9);
+            assert!(timing.aligned * 4 > timing.count * 3);
+            for (start, lag) in RETURNS {
+                assert!(
+                    returns.iter().any(|&(when, gap)| when > start
+                        && when < start + 5.2
+                        && (f64::from(gap) - lag).abs() < 0.2),
+                    "{returns:?}"
+                );
+            }
+            if let Ok(path) = std::env::var("GLASSHOUSE_MIX") {
+                std::fs::write(path, bytemuck::cast_slice(&pcm)).unwrap();
+            }
+        }
+    }
+}
+
+/// Known steady windows in the third composition. Both signatures last
+/// exactly two seconds per bar. Exclude the transitions from this count.
+#[derive(Default)]
+struct BarStats {
+    count: usize,
+    lock: usize,
+    grouped: usize,
+    reliable: usize,
+    aligned: usize,
+    position: usize,
+}
+impl BarStats {
+    fn observe(&mut self, t: f64, speed: f64, r: crate::rhythm::Rhythm) {
+        let trio = (20.0..31.).contains(&t) || (81.0..91.7).contains(&t);
+        let four = (52.0..63.74).contains(&t) || (97.0..107.8).contains(&t);
+        if !trio && !four {
+            return;
+        }
+        let beats = if trio { 3 } else { 4 };
+        let n = f64::from(beats);
+        let bpm = 30. * n * speed;
+        let g = r.groove;
+        let in_bar = t.rem_euclid(2.) * n / 2.;
+        let delta = f64::from(r.phase) + f64::from(g.index) - in_bar;
+        let error = ((delta + 0.5 * n).rem_euclid(n) - 0.5 * n).abs();
+        let good = g.beats == beats;
+        let trust = g.certainty > 0.38;
+        self.count += 1;
+        self.lock += usize::from(r.lock > 0.5 && (f64::from(r.bpm) - bpm).abs() < 3.);
+        self.grouped += usize::from(good && trust);
+        self.reliable += usize::from(trust);
+        self.aligned += usize::from(good && trust && error < 0.125);
+        self.position += usize::from(good && error < 0.125);
+    }
+    fn summary(&self) -> String {
+        if self.count == 0 {
+            return String::new();
+        }
+        format!(
+            "clock={}/{} grouped={}/{} aligned={}/{} onbar={}",
+            self.lock,
+            self.count,
+            self.grouped,
+            self.count,
+            self.aligned,
+            self.reliable,
+            self.position
+        )
+    }
+}
+
+#[test]
+#[ignore = "Resample a performance at different speeds and pitches, sample rates, offsets and levels"]
+fn tempo_changes() {
+    let pcm = composition::glasshouse::mix();
+    let mut all = BarStats::default();
+    let mut found = 0;
+    let mut unexpected = 0;
+    for (trial, speed) in [
+        0.819, 0.88, 0.929, 0.973, 1., 1.044, 1.079, 1.129, 1.207, 1.31,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let rate = [44100., 48000., 96000., 48000.][trial % 4];
+        let gain = 10f32.powf(-[0., 0.6, 1.2, 0.1, 1.8][trial % 5]);
+        let mut a = Analyzer::new(rate as f32);
+        let mut timing = BarStats::default();
+        let skip = (trial * 24313 + 317) % 207799;
+        let mut data = [[0f32; 2]; HOP];
+        let mut i = 0;
+        let mut hits = [false; RETURNS.len()];
+        while (i + HOP) as f64 * speed / rate + (skip + 2) as f64 / 48000.
+            < pcm.len() as f64 / 48000.
+        {
+            for sample in data.iter_mut() {
+                let pos = skip as f64 + i as f64 * (48000. * speed / rate);
+                let k = pos as usize;
+                let frac = pos.fract() as f32;
+                for (c, p) in sample.iter_mut().enumerate() {
+                    *p = gain * (pcm[k][c] * (1. - frac) + pcm[k + 1][c] * frac);
+                }
+                i += 1;
+            }
+            let t = i as f64 / rate;
+            a.push(&data, t);
+            let pos = t * speed + skip as f64 / 48000.;
+            if let Some((_, lag)) = a.music.journey.recalled {
+                let offset = speed * f64::from(lag);
+                let mut matched = false;
+                for (k, (when, gap)) in RETURNS.into_iter().enumerate() {
+                    if (offset - gap).abs() < 0.33 && pos >= when && pos < when + 6. && !hits[k] {
+                        matched = true;
+                        hits[k] = true;
+                    }
+                }
+                println!("theme speed={speed} pos={pos:.2} offset={offset:.2} match={matched}");
+                found += usize::from(matched);
+                unexpected += usize::from(!matched);
+            }
+            timing.observe(pos, speed, a.music.rhythm);
+            all.observe(pos, speed, a.music.rhythm);
+        }
+        assert!(timing.lock * 10 > timing.count * 9);
+        println!(
+            "speed={speed} rate={rate} gain={gain:.4} {}",
+            timing.summary()
+        );
+    }
+    println!(
+        "speed=combined {} themes={found}/40 others={unexpected}",
+        all.summary()
+    );
+    assert!(found >= 36 && unexpected <= 2);
+    assert!(all.aligned * 100 > all.count * 62);
+    assert!(all.aligned * 100 > all.reliable * 85);
+    assert!(all.position * 100 > all.count * 80);
+}
+
+#[test]
+#[ignore = "Measure initialization and the first completed offscreen Metal frame"]
+fn first_light() {
+    let start = Instant::now();
+    let mut r = unsafe { Renderer::new(std::ptr::null_mut()).unwrap() };
+    let pipelines = start.elapsed().as_secs_f64();
+    let (width, height) = (3420, 2146);
+    let texture = r.offscreen(width, height);
+    let target = texture.create_view(&Default::default());
+    let style = Style {
+        motion: 1.,
+        curl: 1.,
+        hue: 0.,
+        bloom: 1.,
+        trails: 1.,
+    };
+    r.draw(
+        Frame {
+            time: 0.,
+            style,
+            target: &target,
+            width,
+            height,
+        },
+        |_| {},
+    );
+    r.device.poll(wgpu::Maintain::Wait);
+    let complete = start.elapsed().as_secs_f64();
+    println!(
+        "engine_ms={:.3} first_frame_ms={:.3} total_ms={:.3}",
+        pipelines * 1000.,
+        (complete - pipelines) * 1000.,
+        complete * 1000.
+    );
+}
+
+#[test]
+#[ignore = "Metal continuity at whole, swung and bar clock cycle boundaries"]
+fn clock_seams() {
+    // Same held musical snapshot on either side of each clock boundary.
+    // A minute phase step must not jump to a completely different picture.
+    let mut analyzer = Analyzer::new(48000.);
+    for n in 0..674 {
+        let input: [_; PER_FRAME] = std::array::from_fn(|j| score(n * PER_FRAME + j));
+        analyzer.push(&input, (n + 1) as f64 / 60.);
+    }
+    let mut sample = analyzer.music;
+    sample.journey.mix = 0.;
+    let mut renderer = unsafe { Renderer::new(std::ptr::null_mut()).unwrap() };
+    let (width, height) = (704, 440);
+    let pixels = (width * height) as f64;
+    let texture = renderer.offscreen(width, height);
+    let target = texture.create_view(&Default::default());
+    let style = Style {
+        motion: 1.,
+        curl: 1.,
+        hue: 0.,
+        bloom: 1.,
+        trails: 1.,
+    };
+    let mut bad = vec![];
+    let start = option("FIRST", 0);
+    let count = option("VARIANTS", WORLDS - start);
+    for id in start..start + count {
+        sample.journey.current = id as u32;
+        sample.journey.next = id as u32;
+        let mut draw = |tick: f32| {
+            sample.journey.movement.wheel = [tick, tick, tick, 1.];
+            renderer.draw(
+                Frame {
+                    time: 11.233,
+                    style,
+                    target: &target,
+                    width,
+                    height,
+                },
+                |s| s.update_from(&sample),
+            );
+            renderer.readback(&texture)
+        };
+        let mut largest = 0.0_f64;
+        let mut worst = 0.0_f64;
+        let mut at = 0.;
+        for step in [2., 4., 6., 8., 12., 16., 24., 32., 48., 384.] {
+            let a = draw(step - 0.000032);
+            let b = draw(if step == 384. {
+                0.000032
+            } else {
+                step + 0.000032
+            });
+            let (mut sum, mut jumps) = (0_u64, 0_u64);
+            for (x, y) in a.chunks_exact(4).zip(b.chunks_exact(4)) {
+                let peak = (0..3).map(|i| x[i].abs_diff(y[i])).max().unwrap();
+                sum += peak as u64;
+                jumps += u64::from(peak > 24);
+            }
+            let delta = sum as f64 / pixels;
+            let rate = jumps as f64 / pixels;
+            largest = largest.max(delta);
+            if rate > worst {
+                worst = rate;
+                at = step;
+            }
+            if delta > 1. || rate > 0.004 {
+                bad.push((id, step, delta, rate));
+            }
+        }
+        println!(
+            "scene={id} largest_mean_channel_step={largest:.3} jumps_over_24={worst:.6} at={at}"
+        );
+    }
+    assert!(bad.is_empty(), "phase discontinuities {bad:?}");
+}
+
+#[path = "listening.rs"]
+mod listening;
+
+/// Remove one set of derived controls while keeping the sound's direct
+/// spectrum, history, camera clock, scene and all other players fixed. This
+/// tests whether a detected accent can actually reach pixels in every scene.
+/// It deliberately says nothing about auditory classification accuracy.
+#[test]
+#[ignore = "Controlled Metal comparisons across all 48 scenes"]
+fn musical_reach() {
+    const LABELS: [&str; 6] = ["lead", "sub", "kick", "snare", "metal", "harmony"];
+    let mut samples = LABELS.map(|_| (0_f32, 0, Music::default()));
+    let from = option("START_FRAME", 0);
+    let until = option("END_FRAME", usize::MAX);
+    let mut a = Analyzer::new(48000.);
+    let pcm = composition::heliotrope::mix();
+    for (i, block) in pcm.chunks_exact(PER_FRAME).enumerate() {
+        a.push(block, (i + 1) as f64 / 60.);
+        let m = &a.music;
+        let r = m.rhythm;
+        let v = m.voice;
+        let h = m.harmony;
+        if i < from || i >= until {
+            continue;
+        }
+        let scores = [
+            v.presence + v.phrase + 0.3 * v.inflection.emphasis,
+            r.sub + 0.4 * m.journey.movement.pose[2].abs(),
+            r.percussion[0] + 0.41 * r.kick,
+            r.percussion[1] + 0.24 * r.snap,
+            r.percussion[2] + 0.24 * r.glitter,
+            h.quality.abs() + 0.52 * h.tonal + 0.3 * h.release,
+        ];
+        for ((best, frame, frozen), strength) in samples.iter_mut().zip(scores) {
+            if strength > *best {
+                *best = strength;
+                *frame = i;
+                frozen.update_from(m);
+            }
+        }
+    }
+    let (width, height) = (960, 600);
+    let mut renderer = unsafe { Renderer::new(std::ptr::null_mut()).unwrap() };
+    let texture = renderer.offscreen(width, height);
+    let target = texture.create_view(&Default::default());
+    let style = Style {
+        motion: 1.,
+        curl: 1.,
+        hue: 0.,
+        bloom: 1.,
+        trails: 1.,
+    };
+    let mut draw = |frozen: &Music| {
+        renderer.draw(
+            Frame {
+                time: 11.3,
+                style,
+                target: &target,
+                width,
+                height,
+            },
+            |m| m.update_from(frozen),
+        );
+        renderer.readback(&texture)
+    };
+    for (family, (value, frame, mut live)) in samples.into_iter().enumerate() {
+        if (2..=4).contains(&family) {
+            let lane = family - 2;
+            println!(
+                "source life={:.3} age={:.4} velocity={:.4}",
+                live.rhythm.life,
+                live.journey.movement.marks[2 * lane][0],
+                live.rhythm.percussion[lane]
+            );
+        }
+        let mut mute = live.clone();
+        let j = &mut mute.journey;
+        let r = &mut mute.rhythm;
+        match family {
+            0 => {
+                mute.voice = Default::default();
+                mute.pitch_track.fill([0.; 4]);
+                j.poise = [0.; 4];
+            }
+            1 => {
+                r.sub = 0.;
+                j.movement.pose[2] = 0.;
+                j.movement.tone[..2].fill(0.);
+            }
+            2..=4 => {
+                let lane = family - 2;
+                r.percussion[lane] = 0.;
+                j.movement.marks[2 * lane] = [8.; 4];
+                j.movement.marks[2 * lane + 1] = [0.; 4];
+                j.movement.side[lane] = [0.; 4];
+                match lane {
+                    0 => r.kick = 0.,
+                    1 => r.snap = 0.,
+                    _ => r.glitter = 0.,
+                }
+            }
+            _ => {
+                mute.harmony = Default::default();
+                j.climate[0] = 0.;
+            }
+        }
+        let mut changed = Vec::new();
+        for id in 0..WORLDS {
+            for m in [&mut live, &mut mute] {
+                m.journey.current = id as u32;
+                m.journey.next = id as u32;
+                m.journey.mix = 0.;
+            }
+            let a = draw(&live);
+            let b = draw(&mute);
+            let pixels = a
+                .chunks_exact(4)
+                .zip(b.chunks_exact(4))
+                .filter(|(a, b)| (0..3).any(|i| a[i].abs_diff(b[i]) >= 8))
+                .count();
+            changed.push((pixels, id));
+        }
+        changed.sort_unstable();
+        let pct = |n: usize| changed[n].0 as f64 * 100. / (width * height) as f64;
+        println!(
+            "{} value={value:.3} frame={frame} min/median/max={:.3}/{:.3}/{:.3}% weakest={:?}",
+            LABELS[family],
+            pct(0),
+            pct(WORLDS / 2),
+            pct(WORLDS - 1),
+            &changed[..6]
+        );
+        assert!(value > 0.4 && changed[0].0 >= 100);
+    }
+}
+
+#[test]
+#[ignore = "Offline comparison of early pressure against the full spectrum"]
+fn attack_support() {
+    // Compare a short attack now to the maximum later rise in a 32 ms
+    // interval. Future samples are used only in this offline check.
+    for (name, generator) in [
+        (
+            "afterimage",
+            composition::afterimage as fn() -> Vec<[f32; 2]>,
+        ),
+        ("heliotrope", composition::heliotrope::mix),
+        ("glasshouse", composition::glasshouse::mix),
+    ] {
+        let mut a = Analyzer::new(48000.);
+        let pcm = generator();
+        let samples: Vec<_> = pcm
+            .chunks_exact(HOP)
+            .enumerate()
+            .map(|(i, block)| {
+                a.push(block, ((i + 1) * HOP) as f64 / 48000.);
+                (a.music.spectrum, a.music.edge)
+            })
+            .collect();
+        for region in [0..37, 37..95, 95..128] {
+            let mut selected = 0;
+            let mut supported = 0;
+            let mut near = 0;
+            let mut absolute = [0_f64; 2];
+            let mut squared = [0_f64; 2];
+            let mut edges = [0; 2];
+            let mut recovery = [0; 2];
+            for window in samples.windows(8) {
+                let m = &window[1];
+                for k in region.clone() {
+                    let burst = m.1[k] - m.0[k];
+                    if burst > 0.07 && window[0].1[k] - window[0].0[k] <= 0.07 {
+                        selected += 1;
+                        let rise = window[2..]
+                            .iter()
+                            .map(|x| x.0[k] - m.0[k])
+                            .fold(0_f32, f32::max);
+                        supported += i32::from(rise > 0.04);
+                        let hood = k.saturating_sub(2)..(k + 3).min(128);
+                        near += i32::from(
+                            hood.into_iter()
+                                .any(|i| window[2..].iter().any(|x| x.0[i] - m.0[i] > 0.04)),
+                        );
+                    }
+                    for (j, (u, v, w)) in [
+                        (window[0].0[k], m.0[k], window[2].0[k]),
+                        (window[0].1[k], m.1[k], window[2].1[k]),
+                    ]
+                    .into_iter()
+                    .enumerate()
+                    {
+                        let error = (v - window[3].0[k]).abs() as f64;
+                        absolute[j] += error;
+                        squared[j] += error * error;
+                        edges[j] += i32::from(v - u > 0.08);
+                        recovery[j] += i32::from(v - u > 0.08 && v - w > 0.04);
+                    }
+                }
+            }
+            // Compare the same onset definition to both paths. Reject a
+            // fast rim that shows a second peak or loses spectral identity.
+            assert!(recovery[1] * 500 <= edges[1].max(1));
+            if selected > 100 {
+                assert!(near * 10 >= selected * 8, "weak support {name} {region:?}");
+            }
+            println!("{name} {region:?} bursts={selected} confirmed={supported} near={near} mae_ratio={:.4} squared_ratio={:.4} edges={edges:?} immediate_reversals={recovery:?}",absolute[1]/absolute[0],squared[1]/squared[0]);
+        }
+    }
+}
+
+/// Sample both ends of each directed transition. Hold the audio, frame
+/// time and editions fixed. The new scene must meet the old one without
+/// a visible cut when the shader pair is opened or retired.
+#[test]
+#[ignore = "Metal comparison across directed pairs of worlds"]
+fn transition_endpoints() {
+    let mut a = Analyzer::new(48000.);
+    for n in 0..804 {
+        let input: [_; PER_FRAME] = std::array::from_fn(|i| score(n * PER_FRAME + i));
+        a.push(&input, (n + 1) as f64 / 60.);
+    }
+    let mut music = a.music;
+    let mut renderer = unsafe { Renderer::new(std::ptr::null_mut()).unwrap() };
+    let (width, height) = (option("WIDTH", 624) as u32, option("HEIGHT", 390) as u32);
+    let texture = renderer.offscreen(width, height);
+    let target = texture.create_view(&Default::default());
+    let style = Style {
+        motion: 1.,
+        curl: 1.,
+        hue: 0.,
+        bloom: 1.,
+        trails: 1.,
+    };
+    let mut draw = |from: usize, to: usize, mix: f32| {
+        let j = &mut music.journey;
+        j.current = from as u32;
+        j.next = to as u32;
+        j.mix = mix;
+        j.appearance = [from as u32 % 3, to as u32 % 3];
+        j.bridge = [
+            ((5 * from + to) % 6) as f32,
+            if from < to { 0.71 } else { -0.63 },
+        ];
+        renderer.draw(
+            Frame {
+                time: 12.079,
+                style,
+                width,
+                height,
+                target: &target,
+            },
+            |m| m.update_from(&music),
+        );
+        renderer.readback(&texture)
+    };
+    let reference: Vec<_> = (0..WORLDS).map(|id| draw(id, id, 0.)).collect();
+    let first = option("FIRST", 0);
+    let count = option("VARIANTS", WORLDS - first);
+    let mut worst = Vec::new();
+    let pairs = option("PAIRS", WORLDS - 1).min(WORLDS - 1);
+    for from in first..first + count {
+        for step in 1..=pairs {
+            let to = (from + step) % WORLDS;
+            for (id, phase) in [(from, 0.0001), (to, 0.9999)] {
+                let pixels = draw(from, to, phase);
+                let mut diff = 0_u64;
+                let mut strong = 0;
+                for (a, b) in reference[id].chunks_exact(4).zip(pixels.chunks_exact(4)) {
+                    let delta = [
+                        a[0].abs_diff(b[0]),
+                        a[1].abs_diff(b[1]),
+                        a[2].abs_diff(b[2]),
+                    ];
+                    diff += delta[0] as u64 + delta[1] as u64 + delta[2] as u64;
+                    strong += usize::from(delta.into_iter().max().unwrap() > 24);
+                }
+                let n = f64::from(width * height);
+                worst.push((diff as f64 / (n * 3.), strong as f64 / n, from, to, id));
+            }
+        }
+    }
+    assert!(!worst.is_empty());
+    worst.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let strongest = worst.iter().map(|v| v.1).fold(0., f64::max);
+    println!(
+        "{} endpoints at {width}x{height}, max mean {:.6} max area over 24 {:.6}",
+        worst.len(),
+        worst[0].0,
+        strongest
+    );
+    for &(mean, area, from, to, id) in worst.iter().take(12) {
+        println!("seam {from} to {to} near {id} mean={mean:.6} area={area:.7}");
+    }
+    assert!(worst[0].0 < 0.2 && strongest < 0.002);
 }

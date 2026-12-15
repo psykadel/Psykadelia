@@ -30,16 +30,16 @@ The initial system-audio request remained in AudioDeviceStart for several minute
 
 - The app listed five outputs. Pinning the built-in speakers showed waiting on that device. Switching back to Follow Mac Output identified the AirPods. System Profiler still showed the AirPods as the default, at 48 kHz. A later relaunch delivered device buffers without a second setup step. The final normal launch showed waiting on the AirPods without a diagnostic overlay.
 - The Full Screen button, double-click, Control–Command–F, Escape, auto-hide and keyboard reveal were exercised. The normal window's backing size was 2200 × 1400. The display link reported 3420 × 2146 in fullscreen. These are backing pixels at the current display scaling.
-- In the first active Spotify window intervals, rates were 59.98–60.03 fps. Median input timestamp age through submission ranged from 5.68 to 7.07 ms, with no dropped frames in the capture queue. The [live counter excerpts](live-counters.log) contain no raw audio or track metadata.
+- In the first active Spotify window intervals, rates were 59.98–60.03 fps. Median input timestamp age through submission ranged from 5.68 to 7.07 ms, with no dropped frames in the capture queue. The live counter excerpts contain no raw audio or track metadata.
 - The Spotify test entered fullscreen and showed nonzero levels. Its fullscreen diagnostic intervals included app switching, occlusion or transitions, so they do not establish a steady live fullscreen frame rate. The app skips drawing when occluded, and the next diagnostic interval can include the entire hidden duration. The follow-up tone after switching outputs did not produce a separate usable fullscreen interval. No listening test established gap-free sound at the ear. The measured signals and transport state are the playback evidence.
 
 ### Silent fullscreen run after the worker fix
 
-The [final AppKit run](fullscreen-synthetic.log) used a synthetic 48 kHz signal through the same queue and analysis worker. After a 44.74 fps startup interval, 12 consecutive two-second windows measured 59.90–60.05 fps. Their median frame intervals were 16.66–16.67 ms. The largest interval p95 was 16.72 ms. The median of the 12 input-age medians was 5.75 ms, and the highest age p95 was 9.87 ms. The capture queue reported zero dropped samples. A synthetic producer runs at frame boundaries in this mode.
+The final AppKit run used a synthetic 48 kHz signal through the same queue and analysis worker. After a 44.74 fps startup interval, 12 consecutive two-second windows measured 59.90–60.05 fps. Their median frame intervals were 16.66–16.67 ms. The largest interval p95 was 16.72 ms. The median of the 12 input-age medians was 5.75 ms, and the highest age p95 was 9.87 ms. The capture queue reported zero dropped samples. A synthetic producer runs at frame boundaries in this mode.
 
 ### 15-minute offscreen stability run
 
-This [timed run](metal-soak.log) used synthetic audio while live capture was unavailable. It completed 900.021 seconds without a crash. It did not play music or record the user's audio.
+This timed run used synthetic audio while live capture was unavailable. It completed 900.021 seconds without a crash. It did not play music or record the user's audio.
 
 | Measurement | Result |
 | --- | --- |
@@ -53,8 +53,6 @@ This [timed run](metal-soak.log) used synthetic audio while live capture was una
 | Sampled process RSS after warmup | 16,576–19,408 KiB, final sample 17,536 KiB |
 
 The absolute schedule catches up after stalls. The average works out to 60 fps, with occasional missed frame deadlines. The last ten minutes of RSS samples increased modestly from a low point and remained below the early peak. This single run cannot exclude a slow leak.
-
-[Early synthetic render](Spectral-Tide.png) · [Final GPU readback after 15 minutes](Spectral-Tide-15min.png) · [Automated test log](automated-tests.log)
 
 ### Still unverified
 

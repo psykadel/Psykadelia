@@ -24,6 +24,8 @@ OSStatus attachMeter(AudioObjectID, TapContext *, AudioDeviceIOProcID *);
 typedef struct Renderer Renderer;
 typedef struct { float motion, curl, hue, bloom, trails; } TideStyle;
 Renderer *tide_renderer(void *layer);
+// Nonblocking poll on the layer's thread. 0 preparing, 1 ready, -1 failed.
+int32_t tide_ready(Renderer *);
 double tide_draw(Renderer *, const Input *, uint32_t width, uint32_t height, float seconds, TideStyle);
 void tide_close(Renderer *);
 void tide_fixture(const Input *, uint64_t start, uint32_t frames, double end);

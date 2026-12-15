@@ -1,0 +1,301 @@
+//! Serial listening tests. The director only sees the effects of the samples
+//! on the analyzer. The fixture order, offsets and musical form stay here.
+use super::{composition, Analyzer, HOP, WORLDS};
+
+const RATE: usize = 48_000;
+const STEP: f64 = HOP as f64 / RATE as f64;
+
+#[derive(Default)]
+struct Show {
+    order: Vec<usize>,
+    starts: Vec<f64>,
+    gateways: [usize; 6],
+    timings: Vec<f64>,
+    grid: usize,
+    down: usize,
+    onsets: usize,
+    echoes: usize,
+}
+impl Show {
+    fn listen(&mut self, a: &Analyzer, song: usize, t: f64) {
+        let m = &a.music;
+        let j = m.journey;
+        let r = m.rhythm;
+        let g = r.groove;
+        let id = j.next as usize;
+        self.timings.push(m.meter.analysis_us as f64);
+        self.echoes += usize::from(j.recalled.is_some());
+        if self.order.last() == Some(&id) {
+            return;
+        }
+        let gate = j.bridge[0] as usize;
+        let near = self.order.iter().rev().position(|k| *k == id);
+        if !self.order.is_empty() {
+            self.gateways[gate] += 1;
+            let on = g.boundary && r.lock > 0.52;
+            let bar = on && g.certainty > 0.38 && g.index == 0;
+            self.grid += usize::from(on);
+            self.down += usize::from(bar);
+            self.onsets += usize::from(r.strikes.iter().any(|x| *x > 0.));
+            assert!(near.is_none_or(|k| k >= 2));
+            assert_eq!(
+                j.appearance[1] as usize,
+                self.order.iter().filter(|&&k| k == id).count()
+            );
+        }
+        self.starts.push(t);
+        self.order.push(id);
+        println!("play={} t={t:.3} id={id} pass={} gate={gate} ago={} recall={:.2} drive={:.2} sing={:.2} hue={:.2} space={:.2} low={:.2} bpm={:.1} beat={}/{} lock={:.2}",song+1,j.appearance[1],near.map_or(0, |n|n+1),j.climate[3],j.climate[1],m.voice.presence,j.climate[0],r.width,r.sub,r.bpm,g.index,g.beats,r.lock);
+    }
+    fn summary(mut self) {
+        let mut seen = [0; WORLDS];
+        let mut distinct = 0;
+        let mut coverage = 0;
+        for (i, &id) in self.order.iter().enumerate() {
+            seen[id] += 1;
+            if seen[id] == 1 {
+                distinct += 1;
+                if distinct == WORLDS {
+                    coverage = i + 1;
+                }
+            }
+            if [12, 24, 36, 48, 60, 72, 84, 96, 108].contains(&(i + 1)) {
+                println!(
+                    "after={} time_s={:.1} distinct={distinct} total={WORLDS}",
+                    i + 1,
+                    self.starts[i]
+                );
+            }
+        }
+        let mut windows = Vec::new();
+        let mut max_exposures = 0;
+        for (i, t) in self.starts.iter().enumerate() {
+            if t + 96. > *self.starts.last().unwrap() {
+                break;
+            }
+            let mut counts = [0; WORLDS];
+            for k in i..self.order.len() {
+                if self.starts[k] >= t + 96. {
+                    break;
+                }
+                counts[self.order[k]] += 1;
+            }
+            max_exposures = max_exposures.max(*counts.iter().max().unwrap());
+            windows.push(counts.iter().filter(|&&n| n > 0).count());
+        }
+        let mut spans: Vec<_> = self.starts.windows(2).map(|s| s[1] - s[0]).collect();
+        println!("cues={} total={distinct} covered_at={coverage} bar={} beat={} played={} recalls={} gates={:?} per96s_min={} max_repeats={} gap_s_p50={:.2} gap_s_p95={:.2} analysis_us_p99={:.1}", self.order.len(),self.down,self.grid,self.onsets,self.echoes,self.gateways,windows.iter().min().unwrap(),max_exposures, super::percentile(&mut spans,0.5),super::percentile(&mut spans,0.95),super::percentile(&mut self.timings,0.99));
+        println!("visits={seen:?}");
+        assert!(distinct == WORLDS && self.gateways.iter().all(|&n| n > 0));
+        assert!(max_exposures <= 2 && windows.iter().all(|&v| v >= 7));
+    }
+}
+
+fn pieces() -> [Vec<[f32; 2]>; 3] {
+    [
+        composition::afterimage(),
+        composition::heliotrope::mix(),
+        composition::glasshouse::mix(),
+    ]
+}
+
+#[test]
+#[ignore = "Sixteen minutes of uninterrupted score changes and pauses"]
+fn long_set() {
+    let pieces = pieces();
+    let mut player = Analyzer::new(RATE as f32);
+    let mut show = Show::default();
+    let mut ticks = 0;
+    // Only change the samples. Never restart analysis between tracks.
+    for (i, &song) in [0, 1, 2, 1, 0, 2, 2, 0, 1].iter().enumerate() {
+        let pcm = &pieces[song];
+        let speed = [1.0, 1.0, 1.0, 0.913, 1.13, 0.939, 1.121, 1., 1.][i];
+        let gain = [1.0, 1., 1., 0.117, 0.33, 0.57, 0.073, 0.79, 0.46][i];
+        let pause = if i == 2 || i == 6 { 6 * RATE } else { 0 };
+        let limit = (((pcm.len() - 2) as f64 / speed) as usize).saturating_sub(HOP);
+        for pos in (0..limit + pause).step_by(HOP) {
+            let block: [_; HOP] = std::array::from_fn(|k| {
+                if pos + k >= limit {
+                    return [0.; 2];
+                }
+                let x = (pos + k) as f64 * speed;
+                let a = pcm[x as usize];
+                let b = pcm[x as usize + 1];
+                std::array::from_fn(|c| {
+                    let j = if i > 5 { 1 - c } else { c };
+                    gain * (a[j] + (b[j] - a[j]) * x.fract() as f32)
+                })
+            });
+            ticks += 1;
+            let t = ticks as f64 * STEP;
+            player.push(&block, t);
+            show.listen(&player, song, t);
+        }
+    }
+    println!("duration={:.3}s", ticks as f64 * STEP);
+    show.summary();
+}
+
+#[test]
+#[ignore = "Open during sixty different passages"]
+fn sixty_starts() {
+    let mut distribution = [0u32; WORLDS];
+    let mut spans = Vec::new();
+    for (index, pcm) in pieces().into_iter().enumerate() {
+        let mut count = [0u32; WORLDS];
+        for take in 0..20 {
+            let skip = (pcm.len() - RATE * 8) * take / 19;
+            let mut a = Analyzer::new(RATE as f32);
+            for (i, block) in pcm[skip..].chunks_exact(HOP).enumerate() {
+                let t = (i + 1) as f64 * STEP;
+                a.push(block, t);
+                let j = a.music.journey;
+                if j.next != j.current {
+                    count[j.next as usize] += 1;
+                    distribution[j.next as usize] += 1;
+                    spans.push(t);
+                    break;
+                }
+            }
+        }
+        println!(
+            "score={} unique={} starts={count:?}",
+            index + 1,
+            count.iter().filter(|&&c| c > 0).count()
+        );
+    }
+    println!(
+        "openings={} unique={} top={} p50={:.2} p95={:.2} starts={distribution:?}",
+        spans.len(),
+        distribution.iter().filter(|&&c| c > 0).count(),
+        distribution.iter().max().unwrap(),
+        super::percentile(&mut spans, 0.5),
+        super::percentile(&mut spans, 0.95)
+    );
+    assert_eq!(spans.len(), 60);
+    assert!(distribution.iter().filter(|&&c| c > 0).count() >= 18);
+    assert!(*distribution.iter().max().unwrap() <= 12);
+}
+
+// Published hit positions in the three full arrangements. Exclude the
+// unmetered intros, suspensions and drum solos without a snare/tambourine.
+// The detector gets the whole mix, never these reference schedules.
+fn arrangement_grid(piece: usize) -> (Vec<(usize, usize)>, [Vec<usize>; 3]) {
+    let mut windows = Vec::new();
+    let mut marks: [Vec<usize>; 3] = Default::default();
+    let mut bar = |start: usize,
+                   sixteenth: usize,
+                   kick: &[usize],
+                   crack: &[usize],
+                   bright: &[usize],
+                   swing: usize| {
+        windows.push((start, start + sixteenth * 16));
+        for (lane, line) in [kick, crack, bright].into_iter().enumerate() {
+            for &pos in line {
+                let delay = if pos % 2 == 1 && lane == 2 { swing } else { 0 };
+                marks[lane].push(start + sixteenth * pos + delay);
+            }
+        }
+    };
+    for i in 0..48 {
+        let start = i * 2 * RATE;
+        match piece {
+            0 if matches!(i,4..=11|16..=31|34..=43) => {
+                let heavy = matches!(i,8..=11|16..=23|34..=43);
+                let half = (24..32).contains(&i);
+                let mut low = match (half, i % 2) {
+                    (true, 0) => vec![0, 7],
+                    (true, _) => vec![0, 6, 11],
+                    _ => vec![0, 4, 8, 12],
+                };
+                if i % 8 == 7 {
+                    low.push(14);
+                }
+                let snare: &[usize] = if half { &[8] } else { &[4, 12] };
+                let air: Vec<_> = (0..16)
+                    .filter(|n| n % 2 == 0 || (heavy && n % 8 != 3))
+                    .collect();
+                bar(start, 6000, &low, snare, &air, 430);
+            }
+            1 if matches!(i,6..=20|24..=31) => {
+                let heavy = matches!(i,10..=17|24..=31);
+                let low: &[usize] = if heavy {
+                    &[0, 4, 8, 12]
+                } else if i % 2 == 0 {
+                    &[0, 6, 10]
+                } else {
+                    &[0, 5, 8, 14]
+                };
+                let air: Vec<_> = (0..16)
+                    .filter(|n| n % 2 == 0 || heavy || *n == 11)
+                    .collect();
+                bar(i * 128000, 8000, low, &[4, 12], &air, 948);
+            }
+            2 if i < 8 => {
+                for section in [32, 48, 92, 108] {
+                    if i == 7 && section == 32 {
+                        continue;
+                    }
+                    let all = section == 48 || section == 92;
+                    let low: &[usize] = if all { &[0, 4, 8, 12] } else { &[0, 8] };
+                    let air: Vec<_> = (0..16).filter(|n| section != 32 || n % 2 == 0).collect();
+                    bar(section * RATE + start, 6000, low, &[4, 12], &air, 0);
+                }
+            }
+            _ => (),
+        }
+    }
+    for lane in &mut marks {
+        lane.sort_unstable();
+    }
+    (windows, marks)
+}
+
+#[test]
+#[ignore = "Verify hand-marked backbeats inside the full wordless mixes"]
+fn mixed_accents() {
+    for (piece, pcm) in pieces().into_iter().enumerate() {
+        let (windows, grid) = arrangement_grid(piece);
+        let mut stats: [Vec<usize>; 3] = Default::default();
+        let mut analyzer = Analyzer::new(RATE as f32);
+        for (i, chunk) in pcm.chunks_exact(HOP).enumerate() {
+            let sample = (i + 1) * HOP;
+            analyzer.push(chunk, sample as f64 / RATE as f64);
+            if !windows.iter().any(|&(a, b)| sample > a && sample <= b) {
+                continue;
+            }
+            for (out, strength) in stats.iter_mut().zip(analyzer.music.rhythm.strikes) {
+                if strength > 0. {
+                    out.push(sample);
+                }
+            }
+        }
+        for (lane, expected) in grid.iter().enumerate() {
+            let mut missed = Vec::new();
+            let mut timings = Vec::new();
+            let hits = &stats[lane];
+            for &at in expected {
+                if let Some(&sample) = hits.iter().find(|&&s| s > at && s - at <= RATE / 25) {
+                    timings.push((sample - at) as f64 * 1000. / RATE as f64);
+                } else {
+                    missed.push(at as f64 / RATE as f64);
+                }
+            }
+            let extra: Vec<_> = hits
+                .iter()
+                .filter(|&&s| !expected.iter().any(|&at| s > at && s - at <= RATE / 25))
+                .map(|&n| n as f64 / RATE as f64)
+                .collect();
+            let total = expected.len();
+            let found = timings.len();
+            assert!(!timings.is_empty());
+            println!("piece={} lane={lane} marked={total} matched={found} missed={} extra={} recall={:.3} precision={:.3} onset_samples_ms_p50={:.2} p95={:.2}",piece+1,missed.len(),extra.len(),found as f32/total as f32,found as f32/hits.len().max(1) as f32,super::percentile(&mut timings,0.5),super::percentile(&mut timings,0.95));
+            println!("misses={missed:.3?} extras={extra:.3?}");
+            // Low-frequency note attacks are intentional cues too. Only
+            // check timing and coverage against the marked kicks here.
+            assert!(found * 100 >= [89, 84, 78][lane] * total);
+            assert!(found * 100 >= [0, 84, 91][lane] * hits.len());
+            assert!(super::percentile(&mut timings, 0.95) < [22., 15., 13.][lane]);
+        }
+    }
+}

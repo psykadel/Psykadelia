@@ -3,10 +3,11 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source script/env.sh
+unset TIDE_SHADER_DIR
 export SECONDS_TO_RUN="${1:-900}"
 export FRAME_PATH="$PWD/.tools/soak.bgra"
 "$CARGO_HOME/bin/cargo" test --manifest-path engine/Cargo.toml --release --locked --offline --no-run
-binary=$("$CARGO_HOME/bin/cargo" test --manifest-path engine/Cargo.toml --release --locked --offline --no-run --message-format=json | /usr/bin/python3 -c 'import json,sys; print(next(j["executable"] for j in map(json.loads,sys.stdin) if j.get("executable")))')
+binary=$("$CARGO_HOME/bin/cargo" test --manifest-path engine/Cargo.toml --release --locked --offline --no-run --message-format=json | /usr/bin/python3 -c 'import json,sys; print(next(j["executable"] for j in list(map(json.loads,sys.stdin)) if j.get("executable")))')
 size=2880x1864
 if [[ "${RETINA:-0}" == 1 ]]; then size=3420x2146; fi
 echo "Synthetic Metal $size BGRA, 48 kHz stereo, $SECONDS_TO_RUN seconds"

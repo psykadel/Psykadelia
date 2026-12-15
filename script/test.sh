@@ -2,6 +2,47 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source script/env.sh
+# Extended suites are silent and serial. Always measure the embedded release
+# shaders, even if the caller has been doing interactive shader experiments.
+unset TIDE_SHADER_DIR
+suite() {
+  "$CARGO_HOME/bin/cargo" test --manifest-path engine/Cargo.toml --release --locked --offline --lib \
+    -- --ignored --nocapture --test-threads=1 "$@"
+}
+case "${1:-}" in
+  --music)
+    suite rhythm::lab:: harmony::tests:: vocalise::tests:: long_memory \
+      afterimage_track afterimage_dynamics song_phrases composition:: \
+      arrangement_lab tempo_changes studio::listening:: layered_attacks attack_support
+    exit ;;
+  --graphics)
+    suite first_light onset_pixels clock_seams event_to_frame \
+      background_compilation cancel_startup musical_reach
+    exit ;;
+  --cost|--pairs)
+    export COST_SOURCE=1 COST_PAIRS=0 COUNT="${COUNT:-80}"
+    if [[ "$1" == --pairs ]]; then export COST_PAIRS=1; fi
+    suite scene_cost
+    exit ;;
+  --expression)
+    suite response::equal_energy
+    exit ;;
+  --transitions)
+    suite transition_endpoints
+    exit ;;
+  --motion)
+    suite subpixel_walk
+    exit ;;
+  --layout)
+    mkdir -p .tools
+    xcrun swiftc -swift-version 5 -parse-as-library -framework AppKit -framework QuartzCore \
+      Sources/Psykadelia/Controls.swift Sources/Psykadelia/Overture.swift Tests/ControlLayout.swift \
+      -o .tools/control-layout-test
+    .tools/control-layout-test
+    exit ;;
+  "") ;;
+  *) echo "usage: $0 [--music|--graphics|--expression|--cost|--pairs|--transitions|--motion|--layout]" >&2; exit 2 ;;
+esac
 cargo_local test --release --locked --offline --lib
 cargo_local build --release --locked --offline
 xcrun clang -O2 -I Sources/Bridge/include Sources/Bridge/Audio.c Tests/AudioBridge.c \

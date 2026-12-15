@@ -9,6 +9,24 @@ engine/target/
 /Verification/**/*.mp4
 /Verification/**/*.jpg
 /Verification/**/*.png
-/Verification/Upgrade/SHA256SUMS
+/Verification/**/SHA256SUMS
 !/Verification/Upgrade/after.png
 !/Verification/Upgrade/comparison.png
+!/Verification/Dream/gallery.jpg
+!/Verification/Loom/gallery.jpg
+!/Verification/Loom/response.jpg
+
+# Developer machines, local credentials and signing materials
+.vscode/
+.idea/
+.env
+.env.*
+!.env.example
+*.p12
+*.p8
+*.key
+*.pem
+*.provisionprofile
+*.mobileprovision
+xcuserdata/
+*.xcuserstate

@@ -1,0 +1,171 @@
+//! End-to-end acoustic contrasts. Every pair shares a backing, duration,
+//! render clock and total stereo energy. Nothing in the analyzer or shaders
+//! is told which performance it received.
+use super::*;
+use crate::vocalise::{Singer, Vowel};
+
+const RATE: f32 = 48_000.;
+const HOPS: usize = 96;
+
+fn energy(samples: &[[f32; 2]]) -> f64 {
+    samples
+        .iter()
+        .flatten()
+        .map(|&x| f64::from(x).powi(2))
+        .sum::<f64>()
+        / (2 * samples.len()) as f64
+}
+
+fn take(pair: usize, alternate: bool) -> Music {
+    let mut analyzer = Analyzer::new(RATE);
+    let mut singer = Singer::new(RATE, 748);
+    // Warm up both listeners with exactly the same soft instrumental bed.
+    let lead_in = HOP * 1097;
+    let backing = |i| score(i).map(|x| x * 0.32);
+    let bed = (0..lead_in).map(backing).collect::<Vec<_>>();
+    analyzer.push(&bed, lead_in as f64 / RATE as f64);
+    let mut samples = Vec::with_capacity(HOPS * HOP);
+    let mut phase = 0.;
+    for i in 0..HOPS * HOP {
+        let t = i as f32 / RATE;
+        let turn = ramp(0.136, 0.42, t);
+        let env = ramp(0., 0.009, t);
+        let mut vowel = Vowel {
+            open: 0.4,
+            bright: 0.49,
+            size: 1.,
+            air: 0.007,
+        };
+        let mut pitch = 261.63;
+        let mut panning: f32 = 0.;
+        let mut sign = 1.;
+        match pair {
+            0 => {
+                if alternate {
+                    vowel.open += 0.51 * turn;
+                    vowel.bright -= 0.37 * turn;
+                }
+            }
+            1 => pitch *= 2_f32.powf(turn * if alternate { 0.25 } else { -0.25 }),
+            2 => {
+                if alternate {
+                    pitch *= 1. + 0.021 * turn * (TAU * 6.2 * t).sin()
+                }
+            }
+            3 => panning = if alternate { 0.72 } else { -0.72 },
+            4 => {
+                if alternate {
+                    sign = -1.;
+                }
+            }
+            5 => pitch = 43.65 * 2_f32.powf(turn * if alternate { 0.58 } else { -0.32 }),
+            6 => pitch = if alternate { 8934. } else { 6581. },
+            _ => unreachable!(),
+        }
+        phase = (phase + pitch / RATE).fract();
+        let note = match pair {
+            0..=2 => 0.196 * singer.sample(pitch, vowel),
+            3..=5 => 0.147 * ((TAU * phase).sin() + 0.243 * (2. * TAU * phase).sin()),
+            _ => 0.49 * (TAU * phase).sin() * (-54. * (t % 0.125)).exp(),
+        } * env;
+        let b = backing(i + lead_in);
+        samples.push([
+            b[0] + (1. - panning).sqrt() * note,
+            b[1] + (1. + panning).sqrt() * note * sign,
+        ]);
+    }
+    let gain = (0.01 / energy(&samples)).sqrt() as f32;
+    for x in samples.iter_mut().flatten() {
+        *x *= gain;
+        assert!(x.abs() < 1.);
+    }
+    assert!((energy(&samples).sqrt() - 0.1).abs() < 1e-7);
+    analyzer.push(&samples, (lead_in + samples.len()) as f64 / RATE as f64);
+    analyzer.music
+}
+
+#[test]
+#[ignore = "Metal A/B test of musical contrasts at equal RMS"]
+fn equal_energy() {
+    let names = [
+        "vowel",
+        "direction",
+        "vibrato",
+        "pan",
+        "polarity",
+        "bass-slide",
+        "cymbal-pitch",
+    ];
+    let (width, height) = (800, 500);
+    let mut renderer = unsafe { Renderer::new(std::ptr::null_mut()).unwrap() };
+    let texture = renderer.offscreen(width, height);
+    let target = texture.create_view(&Default::default());
+    let mut draw = |input: &Music, world: usize| {
+        renderer.draw(
+            Frame {
+                time: 6.4,
+                style: Style {
+                    motion: 1.,
+                    curl: 1.,
+                    hue: 0.,
+                    bloom: 1.,
+                    trails: 1.,
+                },
+                target: &target,
+                width,
+                height,
+            },
+            |m| {
+                m.update_from(input);
+                m.journey.current = world as u32;
+                m.journey.next = world as u32;
+                m.journey.mix = 0.;
+                m.journey.appearance = [0; 2];
+            },
+        );
+        renderer.readback(&texture)
+    };
+    let prints = std::env::var_os("RESPONSE_DIR").map(PathBuf::from);
+    if let Some(path) = &prints {
+        std::fs::create_dir_all(path).unwrap();
+    }
+    let mut problems = vec![];
+    for (pair, name) in names.iter().enumerate() {
+        let a = take(pair, false);
+        let b = take(pair, true);
+        let mut distribution = Vec::new();
+        for id in 0..WORLDS {
+            let first = draw(&a, id);
+            if pair == 0 {
+                assert!(first == draw(&a, id), "identical input changed scene {id}");
+            }
+            let second = draw(&b, id);
+            // Optional proof pairs. These are the exact images being compared.
+            if let Some(folder) = &prints {
+                for (side, pixels) in [('a', &first), ('b', &second)] {
+                    std::fs::write(folder.join(format!("{name}-{id:02}-{side}.bgra")), pixels)
+                        .unwrap();
+                }
+            }
+            let changed = first
+                .chunks_exact(4)
+                .zip(second.chunks_exact(4))
+                .filter(|(a, b)| (0..3).any(|c| a[c].abs_diff(b[c]) >= 8))
+                .count();
+            if changed < 100 {
+                problems.push((*name, id, changed));
+            }
+            distribution.push((changed, id));
+        }
+        distribution.sort_unstable();
+        let percent = |k: usize| distribution[k].0 as f64 * 100. / f64::from(width * height);
+        println!(
+            "{name} matched RMS 0.1, changed area min={:.4}% median={:.4}% max={:.4}% least={:?}",
+            percent(0),
+            (percent((WORLDS - 1) / 2) + percent(WORLDS / 2)) * 0.5,
+            percent(WORLDS - 1),
+            &distribution[..3]
+        );
+    }
+    assert!(problems.is_empty(), "weak acoustic contrasts: {problems:?}");
+}

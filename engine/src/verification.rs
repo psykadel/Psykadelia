@@ -35,6 +35,10 @@ fn metal() {
     let mut intervals = Vec::new();
     let mut prev = 0.;
     let mut last = 0;
+    // Keep slow frame evidence until the end. Printing during a stall
+    // would extend the very gap the test is trying to understand.
+    let mut slow = Vec::with_capacity(128);
+    let mut previous_frame = (0., 0., [0u32; 2]);
     let start = Instant::now();
     let sender = input.clone();
     let producer = thread::spawn(move || {
@@ -49,13 +53,20 @@ fn metal() {
     while start.elapsed().as_secs_f64() < seconds {
         let t = start.elapsed().as_secs_f64();
         if n > 0 {
-            intervals.push((t - prev) * 1000.);
+            let interval = (t - prev) * 1000.;
+            intervals.push(interval);
+            if interval > 25. || previous_frame.0 > 1000. / 60. {
+                slow.push((n - 1, prev, interval, previous_frame));
+            }
         }
         prev = t;
         let before = Instant::now();
         let meter = r.draw_latest(&input, t as f32, style, &target, w, h);
+        let submitted = before.elapsed().as_secs_f64() * 1000.;
         r.device.poll(wgpu::Maintain::Wait);
-        render.push(before.elapsed().as_secs_f64() * 1000.);
+        let elapsed = before.elapsed().as_secs_f64() * 1000.;
+        render.push(elapsed);
+        previous_frame = (elapsed, submitted, r.displayed_scenes());
         lag.push((start.elapsed().as_secs_f64() - meter.stamp) * 1000.);
         n += 1;
         if t as u64 >= last + 30 || t + 0.017 >= seconds {
@@ -83,6 +94,12 @@ fn metal() {
         render.iter().filter(|&&ms| ms > 1000. / 60.).count(),
         percentile(&mut lag, 0.99)
     );
+    // "Wait" includes the CPU thread's scheduling time while awaiting
+    // completion. It is deliberately not presented as pure GPU execution.
+    for (frame, t, gap, (total, submit, [a, b])) in slow {
+        println!("slow frame={frame} t={t:.4} pair={a},{b} interval={gap:.3} submit={submit:.3} wait={:.3} outside={:.3} ms",
+            total - submit, gap - total);
+    }
     assert!(tide_meter(&input).dropped == 0);
     let bytes = r.readback(&texture);
     assert!(bytes.chunks_exact(4).any(|p| p[1] > 150));
@@ -223,5 +240,138 @@ fn reject_bad_rate_and_oversize_packet() {
     assert_eq!(tide_meter(&input).frames, 0);
 }
 
+#[test]
+fn actual_kicks_launch_rings_and_missing_kicks_stay_empty() {
+    use std::f32::consts::TAU;
+    // Deliberately push and pull the timing, then omit beats once there
+    // is a clear pulse. The clock may continue but no ring should launch.
+    let swing_ms = [0, 5, -7, 2, -2, 8, -4, 1];
+    for rate in [44100usize, 48000, 96000] {
+        let mut analyzer = Analyzer::new(rate as f32);
+        let mut starts = Vec::new();
+        let mut input = vec![[0.; 2]; 17 * rate];
+        for beat in 0..32 {
+            if matches!(beat, 12 | 15 | 22 | 26) {
+                continue;
+            }
+            let offset = 250 + beat as i32 * 500 + swing_ms[beat % 8];
+            let start = offset as usize * rate / 1000;
+            starts.push(start);
+            for (i, frame) in input[start..start + rate / 3].iter_mut().enumerate() {
+                let t = i as f32 / rate as f32;
+                let x = (TAU * (43. * t + 1.26 * (1. - (-45. * t).exp()))).sin();
+                let kick = x * 0.53 * (-19. * t).exp();
+                *frame = [kick, kick * 0.83];
+            }
+        }
+        let mut rings = Vec::new();
+        let mut locked_during_rest = false;
+        for (i, hop) in input.chunks_exact(HOP).enumerate() {
+            let end = (i + 1) * HOP;
+            analyzer.push(hop, end as f64 / rate as f64);
+            let m = &analyzer.music;
+            if m.journey.ripples[0] == 0. {
+                rings.push(end);
+            }
+            if end >= 63 * rate / 10 && end < 66 * rate / 10 {
+                locked_during_rest |= m.rhythm.lock > 0.5;
+            }
+        }
+        assert!(locked_during_rest);
+        assert_eq!(rings.len(), starts.len(), "rate {rate}, launches {rings:?}");
+        let mut latest = 0;
+        for (start, end) in starts.iter().zip(&rings) {
+            assert!(end >= start, "predicted an unheard hit");
+            latest = latest.max(end - start);
+        }
+        println!(
+            "rate {rate} actual hits {} ring launches {} max input {:.2} ms",
+            starts.len(),
+            rings.len(),
+            latest as f64 * 1000. / rate as f64
+        );
+        assert!(latest * 1000 < 18 * rate);
+    }
+}
+
+#[test]
+fn callback_boundaries_preserve_rhythm_and_scene_timing() {
+    // Feed identical samples in complete hops and irregular partial blocks.
+    // Include multiple beat boundaries and at least one scene transition.
+    let mut even = Analyzer::new(48000.);
+    let mut uneven = Analyzer::new(48000.);
+    let mut changed = false;
+    let mut n = 0;
+    for _ in 0..144 {
+        let frames: [_; 4096] = std::array::from_fn(|i| {
+            let t = ((n + i) % 24000) as f32 / 48000.;
+            let low = (std::f32::consts::TAU * 52. * t).sin() * (-9. * t).exp();
+            [0.45 * low, -0.36 * low]
+        });
+        for (i, hop) in frames.chunks_exact(HOP).enumerate() {
+            even.push(hop, (n + (i + 1) * HOP) as f64 / 48000.);
+        }
+        let mut pos = 0;
+        for len in [127, 33, 250, 13, 256, 79].into_iter().cycle() {
+            let end = (pos + len).min(frames.len());
+            uneven.push(&frames[pos..end], (n + end) as f64 / 48000.);
+            pos = end;
+            if pos == frames.len() {
+                break;
+            }
+        }
+        n += frames.len();
+        let (a, b) = (&even.music, &uneven.music);
+        assert_eq!(a.meter.stamp, b.meter.stamp);
+        assert_eq!(a.spectrum, b.spectrum);
+        assert_eq!(a.edge, b.edge);
+        assert_eq!(a.rhythm.sub, b.rhythm.sub);
+        assert_eq!(a.rhythm.bpm, b.rhythm.bpm);
+        assert_eq!(a.rhythm.phase, b.rhythm.phase);
+        assert_eq!(a.rhythm.pattern, b.rhythm.pattern);
+        assert_eq!(a.journey.ripples, b.journey.ripples);
+        assert_eq!(a.journey.current, b.journey.current);
+        assert_eq!(a.journey.next, b.journey.next);
+        assert_eq!(a.journey.mix, b.journey.mix);
+        changed |= a.journey.next != a.journey.current;
+    }
+    assert!(changed && even.music.rhythm.lock > 0.5);
+}
+
 #[path = "studio.rs"]
 mod studio;
+
+#[test]
+fn spatial_spectrum_preserves_separated_instruments() {
+    use std::f32::consts::TAU;
+    for rate in [44100., 48000., 96000.] {
+        let mut a = Analyzer::new(rate);
+        let frequency = [215., 1840., 6600., 12300.];
+        for i in 0..(rate as usize / HOP) {
+            let samples: [_; HOP] = std::array::from_fn(|j| {
+                let phase = TAU * (i * HOP + j) as f32 / rate;
+                let [left, right, mid, side] = frequency.map(|f: f32| (phase * f).sin() * 0.18);
+                [left + mid + side, right + mid - side]
+            });
+            a.push(&samples, ((i + 1) * HOP) as f64 / rate as f64);
+        }
+        for (i, f) in frequency.iter().enumerate() {
+            let k = (0..analysis::BANDS)
+                .min_by(|&a, &b| {
+                    (analysis::frequency(a as f32 + 0.5) - f)
+                        .abs()
+                        .total_cmp(&(analysis::frequency(b as f32 + 0.5) - f).abs())
+                })
+                .unwrap();
+            let b = a.music.bands[k];
+            println!("rate {rate} tone {f} pan {:.3} side {:.3}", b.pan, b.side);
+            let expected = [(-1., 0.5), (1., 0.5), (0., 0.), (0., 1.)][i];
+            assert!((b.pan - expected.0).abs() < 0.084);
+            assert!((b.side - expected.1).abs() < 0.084);
+            assert!(b.broad > 0.025 && b.accent < 0.16);
+            let last = (a.music.next + analysis::ROWS - 1) % analysis::ROWS;
+            let packed = a.music.retained[last][k].to_le_bytes();
+            assert!((packed[0] as f32 / 127.5 - 1. - b.pan).abs() < 0.03);
+        }
+    }
+}

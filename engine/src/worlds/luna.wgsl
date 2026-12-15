@@ -1,0 +1,265 @@
+// Luna • four hand-shaped wings. Spectrum bins are laid out along the
+// front pair, then turn at the forewing tips. The echo rows sweep inwards.
+struct Noctuid { lift:vec2f, roll:f32, wing:f32, flex:f32, lean:f32 }
+fn lunaFlight()->Noctuid{
+    let t=s.orbit.x;
+    let wheel=TAU*fract(s.wheel.y/4.);
+    let phase=wheel+0.271*sin(0.29*t);
+    let low=-0.037+0.046*cos(0.491*t)+0.043*s.melody.x;
+    let center=vec2f(0.059*s.poise.w,low);
+    let roll=0.097*sin(0.39*t+0.611)+0.117*s.poise.x;
+    let wing=0.849+0.116*sin(phase)+0.071*s.poise.z;
+    let flex=0.097*cos(phase+0.21)+0.044*s.chapter.w;
+    let lean=0.061*s.stereo.x+0.043*s.pose.z;
+    return Noctuid(center,roll,wing,flex,lean);
+}
+fn lunarRise(p:f32,f:Noctuid)->f32{
+    return f.flex*p+0.031*sin(5.3*p-0.719*s.orbit.x)*p;
+}
+fn lunaSpan(f:Noctuid,side:f32)->f32{return f.wing+side*f.lean;}
+fn lunaPose(p:vec2f,side:f32,f:Noctuid)->vec2f{
+    let wing=vec2f(lunaSpan(f,side)*side*p.x,p.y+lunarRise(p.x,f));
+    return f.lift+turn(wing*vec2f(1.,0.917),f.roll);
+}
+// Upper and lower margins in wing coordinates. The narrow tail opens
+// and closes with the long vowel envelope, independently of the forewing.
+fn lunarMargins(u:f32,tail:bool)->vec2f{
+    let t=s.orbit.x;
+    let a=PI*u;
+    let scallop=0.53+0.47*cos(51.17*u+0.517*cos(5.*a));
+    let fine=0.031*scallop;
+    if tail{
+        let e=0.727+0.043*sin(0.541*t)+0.039*s.poise.x;
+        let point=pin(u-e,0.079);
+        let whisker=point*(0.431+0.137*s.poise.z+0.039*sin(t));
+        let bottom=-0.186-0.347*sin(a)-whisker+0.137*u+fine;
+        let top=0.111+0.094*sin(a)-0.177*pow(u,7.);
+        return vec2f(bottom,top);
+    }
+    let tall=0.144+0.759*pow(u,0.739)-0.214*pow(u,10.);
+    let bottom=0.021-0.331*sin(a)*pow(max(0.,1.-u),0.381)+0.679*pow(u,5.41)+fine;
+    return vec2f(bottom,tall);
+}
+fn lunaFold(x:f32,z:f32,note:f32)->Fold{
+    let f=lunaFlight();
+    let t=s.orbit.x;
+    let k=abs(x);
+    let turnAt=0.648;
+    let foldback=max(0.,(k-turnAt)/(1.-turnAt));
+    let u=min(1.,k/turnAt)-0.61*foldback;
+    let pressure=0.5+0.49*sin(17.21*u+2.361*z+0.61*t);
+    let reverse=smoothstep(0.603,0.701,k);
+    let stem=smoothstep(0.,0.137,k);
+    let reach=u*(1.-0.26*z);
+    let edge=lunarMargins(reach,false);
+    let across=0.13+0.45*pressure;
+    let flank=mix(1.-z*across,z*across,reverse);
+    let y=mix(edge.x,edge.y,flank);
+    let press=note*(0.373+0.197*pressure);
+    let lift=(1.-2.*reverse)*(0.013+press)*(1.-0.617*z);
+    let point=vec2f(1.489*reach+0.073*press*stem,y+lift+0.117*(1.-stem)+0.034*pressure*z);
+    let xy=lunaPose(point,sign(x),f);
+    return Fold(xy,0.674+0.183*pressure-0.21*z,2.31+3.91*k+0.637*pressure-1.21*z);
+}
+fn lunaOrbit(u:f32,k:f32,note:f32,scatter:f32)->vec2f{
+    let f=lunaFlight();
+    let theta=TAU*u;
+    let ray=vec2f(cos(theta),sin(theta));
+    let w=cos(12.*theta+0.29*s.orbit.x+0.34*k);
+    let r=0.613+0.16*k+0.041*w+note*0.166+0.14*scatter;
+    return f.lift+ray*r;
+}
+
+fn lunarSpot(v:vec2f,side:f32,t:f32,volume:f32,under:vec3f)->vec3f{
+    let d=length(v);
+    if d>1.513{return under;}
+    let theta=atan2(v.y,v.x);
+    let eye=vec2f(0.151+0.117*side*s.diction.w,0.097+0.18*s.poise.y);
+    let pupil=length(v-eye);
+    let ivory=vec3f(1.92,1.379,0.671);
+    let teal=vec3f(0.027,1.19,0.713);
+    let red=vec3f(1.281,0.034,0.183);
+    let indigo=vec3f(0.061,0.027,0.439);
+    let silk=0.5+0.497*cos(39.*theta+0.217*t+3.07*d);
+    let star=0.5+0.49*sin(12.*theta+1.77*d-0.19*t);
+    let ring=d+0.047*star;
+    let rim=pin(ring-1.074,0.033)+0.43*pin(ring-1.217,0.019);
+    let gem=pin(d-0.761,0.074)+0.54*pin(d-0.593,0.021);
+    let ray=pin(d-0.923,0.107)*sq(star);
+    let shadow=vec3f(0.003,0.009,0.041);
+    let pupilLight=indigo*pin(d-0.437,0.147)*sq(silk);
+    let crescent=smoothstep(0.367,0.469,pupil)*(1.-smoothstep(0.351,0.451,d));
+    let faceted=teal*(0.097+0.27*silk+0.53*star)*gem;
+    let halo=ivory*(rim*0.377+0.761*crescent+ray*0.619)*(0.61+0.561*volume);
+    let redLine=red*pin(d-0.563,0.093)*0.269;
+    let sun=length(v-vec2f(0.217,0.281));
+    let glint=pin(sun,0.046)*ivory;
+    let jewel=shadow+pupilLight+redLine+faceted+halo+glint;
+    return mix(jewel,under,smoothstep(1.12,1.49,d));
+}
+fn lunaFan(p:vec2f,side:f32,tail:bool,t:f32,back:vec3f)->vec3f{
+    let span=select(1.489,0.994,tail);
+    let u=p.x/span;
+    if u>1.014 || u<0.009{return back;}
+    let edge=lunarMargins(min(1.,u),tail);
+    let d=min(min(u-0.014,1.-u),min(p.y-edge.x,edge.y-p.y));
+    if d< -0.031{return back;}
+    let w=max(0.035,edge.y-edge.x);
+    let h=satur((p.y-edge.x)/w);
+    let a=atan2(p.y-0.031,p.x);
+    let lengthwise=length(p-vec2f(0.,0.074));
+    let veinSeed=0.187*sin(7.11*lengthwise+0.73*sin(a*4.11+0.19*t));
+    let q=select(1.-h,h,tail);
+    let warp=select(0.51*a-0.313*q,-0.711*a+0.271*q,tail);
+    let root=warp+0.057*veinSeed-0.157*u;
+    let vein=abs(fract(10.87*root)-0.5);
+    let line=pin(vein,0.039);
+    let rib=pin(vein-0.087,0.031);
+    let grains=noise2(p*vec2f(159.1,123.41));
+    let foil=weaveCloud(vec2f(root*17.713,lengthwise*6.12)+0.311*veinSeed);
+    let flare=0.5+0.49*cos(2.*PI*(vein-0.37));
+    let brush=0.4+0.37*cos(131.91*root+3.61*foil+2.31*lengthwise)+0.19*flare;
+    let seed=vec2f(lengthwise*17.21,17.81*root);
+    let cell=fract(seed+0.117*sin(seed.yx*3.17))-0.5;
+    let depth=pin(length(cell)-0.371,0.111);
+    let iris=cos(lengthwise*17.1+root*13.1-0.671*t);
+    let clutch=0.5+0.5*cos(9.11*lengthwise-0.36*t+3.61*foil);
+    let live=127.*satur(0.013+0.796*u+0.141*q);
+    let pan=sampleDetail(live,0);
+    let note=height(live,0)*(1.+side*0.581*(2.*pan.x-1.));
+    let volume=note+0.397*s.diction.y+0.387*pan.z;
+    let fresh=0.019+0.073*s.lead.z+0.347*volume;
+    let shadow=vec3f(0.011,0.007,0.031);
+    let mint=vec3f(0.003,1.11,0.439);
+    let topaz=vec3f(0.067,0.111,1.531);
+    let wine=vec3f(1.183,0.017,0.547);
+    let antique=vec3f(1.423,0.617,0.062);
+    let gold=vec3f(1.941,1.107,0.319);
+    let silk=0.5+0.49*cos(4.31*a+2.371*u-0.29*t+1.91*foil);
+    let gemstone=mix(topaz,mint,0.07+0.93*silk);
+    let thread=mix(wine,antique,0.073+0.571*clutch);
+    let cold=gemstone*(0.23+0.711*brush+0.56*sq(clutch));
+    let hot=thread*(0.271+0.671*sq(foil)+0.19*brush);
+    let border=0.031+0.79*pin(q-0.817,0.137);
+    let paint=mix(cold,hot,border)*(0.217+0.73*foil+0.34*grains);
+    let spanwise=0.679+0.171*sin(4.17*a+1.73*p.y);
+    let cells=0.617+0.324*cos(13.71*root+0.39*t);
+    let gleam=0.341+0.571*sq(0.51+0.49*sin(3.31*a+0.51*t+1.43*clutch));
+    let inlay=(0.53+0.51*sq(flare)+0.317*depth)*sq(satur(0.79+0.23*iris));
+    let brushed=paint*spanwise*(fresh+0.51*gleam+0.371*cells)*inlay*(1.-0.71*line);
+    let veinShade=pin(vein-0.027,0.084);
+    let copper=mix(wine,gold,sq(clutch));
+    let threadLine=copper*line*(0.041+0.211*foil+0.241*volume)+gemstone*0.131*rib;
+    let vessel=pin(q-0.617-0.081*veinSeed,0.013);
+    let secondary=pin(q-0.747+0.061*veinSeed,0.009);
+    let goldDust=0.241*copper*(vessel+0.61*secondary)*sq(brush);
+    let band=pin(d-0.023,0.012)+0.61*pin(d-0.067,0.007);
+    let lace=0.37*sq(brush)+0.741*sq(foil);
+    let trim=gold*band*lace*0.791+wine*pin(d-0.107,0.024)*0.261;
+    let tiles=abs(fract(15.73*lengthwise)-0.5);
+    let bead=length(vec2f(tiles,(q-0.87)*5.71));
+    let gems=(pin(bead,0.14)+0.421*pin(bead-0.27,0.037))*gold*(0.193+0.76*volume);
+    let veinlet=pin(vein-0.39,0.071)*pin(fract(lengthwise*7.)-0.417,0.161);
+    let stipple=gemstone*veinlet*(0.09+0.27*clutch);
+    let ridged=mix(brushed,shadow,veinShade*0.839);
+    let base=shadow+ridged+threadLine+goldDust+trim+gems+stipple;
+    let center=select(vec2f(0.793,0.181),vec2f(0.439,-0.277),tail);
+    let jewel=turn(p-center,select(-0.367,-1.147,tail))*select(vec2f(5.49,6.61),vec2f(7.91,11.17),tail);
+    let lamp=height(select(59.,26.,tail),0);
+    let jewelInk=lunarSpot(jewel,side,t,lamp,base);
+    let plum=vec3f(0.023,0.009,0.049);
+    let jade=vec3f(0.045,1.061,0.817);
+    let d0=length(jewel);
+    let moonAngle=atan2(jewel.y,jewel.x);
+    let opal=plum+pin(d0-0.521,0.161)*gemstone*0.41;
+    let shell=0.711+0.111*cos(3.*moonAngle+0.27*t);
+    let point=pin(d0,0.097)+0.291*pin(d0-0.96,0.033);
+    let threads=0.5+0.49*sin(16.*moonAngle-2.71*d0+0.071*t);
+    let brass=gold*(pin(d0-shell,0.037)+0.459*pin(d0-0.431,0.041));
+    let facets=pin(d0-0.51,0.231)*threads*sq(sin(moonAngle));
+    let mineral=opal+brass*(0.173+0.437*clutch)+jade*(point+facets*0.397)*(0.73+lamp);
+    let tear=mix(mineral,base,smoothstep(0.98,1.411,d0));
+    let detail=select(jewelInk,tear,tail);
+    let light=mix(antique,mint,brush);
+    let shadowed=select(1.,0.47+0.53*(1.-smoothstep(-0.417,-0.11,p.y)),tail);
+    let shade=(0.21+0.73*smoothstep(0.007,0.029,d))*smoothstep(0.037,0.171,p.x)*shadowed;
+    let under=back+0.079*light*pin(d,0.013);
+    return mix(under,detail*shade,smoothstep(-0.009,0.003,d));
+}
+fn lunarBody(p:vec2f,t:f32,back:vec3f)->vec3f{
+    let x=abs(p.x);
+    let y=p.y;
+    let body=length(vec2f(p.x/0.054,(p.y+0.093)/0.337));
+    let shoulder=length(vec2f(p.x/0.084,(p.y-0.093)/0.144));
+    let face=length(vec2f(p.x/0.071,(p.y-0.219)/0.071));
+    let d=min(face,min(body,shoulder));
+    let v=y-0.203;
+    let reach=satur(v/0.519);
+    let cord=0.029+0.043*reach+0.219*reach*reach+0.039*sin(2.*PI*reach+0.27*t)*reach;
+    let dist=abs(x-cord);
+    let tooth=pin(sin(167.*v-49.*x),0.49);
+    let plume=pin(dist,0.026)*tooth*sin(PI*reach);
+    let inch=smoothstep(0.01,0.174,reach)*(1.-smoothstep(0.973,1.,reach));
+    let root=inch*pin(dist,0.0039);
+    let point=pin(length(vec2f(x-cord,v-0.516)),0.014);
+    let iridescent=vec3f(0.023,0.741,0.793);
+    let gold=vec3f(1.63,0.743,0.131);
+    let hair=gold*(0.31*plume+0.591*root)+iridescent*(0.317*plume+0.911*point);
+    let lamp=length(vec2f(x-0.041,y-0.243));
+    let edge=pin(d-0.911,0.083);
+    let fringe=noise2(vec2f(x*121.,y*49.));
+    let fuzz=0.79+0.31*fringe;
+    let fur=0.057+0.31*sq(0.5+0.5*cos(93.*y+7.*x));
+    let rise=0.5+0.47*cos(71.*x+1.37*fringe);
+    let black=vec3f(0.017,0.011,0.061);
+    let stitch=0.41+0.41*cos(137.31*y+2.71*rise);
+    let gilding=0.47+0.37*sin(139.71*x+3.17*fringe);
+    let shell=black+fur*gold*rise*stitch+edge*iridescent*0.319+0.107*gold*gilding;
+    let cap=gold*pin(lamp,0.0091)+iridescent*pin(x,0.0081)*0.31;
+    let ruff=0.417*gold*pin(shoulder-0.947,0.071)*sq(fringe);
+    let armor=0.29*iridescent*pin(shoulder-0.571,0.063)+0.111*gold*pin(shoulder-0.364,0.037);
+    let jewel=length(vec2f(x,y-0.103));
+    let opal=0.61*pin(jewel,0.014)+0.37*pin(jewel-0.027,0.0031);
+    let fluff=0.35*gold*pin(face,0.33)*sq(fringe);
+    let mask=back+hair;
+    return mix(mask,shell*fuzz+cap+ruff+armor+fluff+iridescent*opal,1.-smoothstep(0.941,1.14,d+0.131*(fringe-0.47)));
+}
+fn noctilucent(p:vec2f,t:f32)->vec3f{
+    let r=length(p);
+    let a=atan2(p.y,p.x);
+    let angle=TAU*fract(s.wheel.z/8.);
+    let zone=turn(p,0.071*t+0.17*sin(3.*r));
+    let scroll=weaveCloud(zone*2.19+0.047*t);
+    let mist=noise2(p*3.71+scroll*1.13+0.117*t);
+    let size=0.841+0.097*cos(8.*a-angle)+0.037*cos(16.*a-2.*angle);
+    let ring=pin(r-size,0.007)+0.41*pin(r-0.667,0.0051);
+    let bark=pin(r-0.711,0.247);
+    let ink=vec3f(0.011,0.003,0.074);
+    let jade=vec3f(0.011,0.371,0.331);
+    let gold=vec3f(1.537,0.71,0.081);
+    let glow=jade*0.193*bark*sq(scroll)+ink*0.791*mist;
+    let arc=gold*(0.119+0.089*s.kit.z)*ring*sq(scroll);
+    let motes=dust(12.87*p-vec2f(0.217,0.471)*t,t);
+    let d=vec2f(0.031+0.127*cos(0.091*t),-0.071+0.119*sin(0.113*t));
+    let fluted=turn(p+d,0.047*t);
+    let air=weaveCloud(fluted*vec2f(4.1,1.89)+0.091*t);
+    let plume=mix(vec3f(0.037,0.013,0.219),vec3f(0.031,0.419,0.387),mist);
+    let curtain=plume*pow(air,3.)*(0.273+0.197*s.poise.z);
+    let lamp=dust(6.79*fluted,t);
+    return glow+arc+gold*(motes+lamp)+curtain;
+}
+@fragment fn luna(pixel:Pixel)->@location(0) vec4f{
+    let q=domain(pixel,19u);
+    if q.gain<=0.{return vec4f(0.);}
+    let t=s.orbit.x;
+    let f=lunaFlight();
+    let drifted=turn(q.p-f.lift,-f.roll)/vec2f(1.,0.917);
+    let side=sign(drifted.x);
+    let x=abs(drifted.x)/lunaSpan(f,side);
+    let p=vec2f(x,drifted.y-lunarRise(x,f));
+    let night=noctilucent(q.p,t);
+    let rear=lunaFan(p,side,true,t,night);
+    let fore=lunaFan(p,side,false,t,rear);
+    let body=lunarBody(drifted,t,fore);
+    return expose(q,body);
+}
