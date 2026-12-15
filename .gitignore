@@ -1,0 +1,14 @@
+.tools/
+.build/
+.swiftpm/
+dist/
+engine/target/
+.DS_Store
+# Keep local diagnostic output and exports out of Git, except the README images.
+/Verification/**/*.log
+/Verification/**/*.mp4
+/Verification/**/*.jpg
+/Verification/**/*.png
+/Verification/Upgrade/SHA256SUMS
+!/Verification/Upgrade/after.png
+!/Verification/Upgrade/comparison.png

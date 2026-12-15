@@ -1,0 +1,30 @@
+#pragma once
+#include <CoreAudio/CoreAudio.h>
+#include <stddef.h>
+#include <stdint.h>
+typedef struct Input Input;
+typedef struct {
+    double stamp;
+    uint64_t frames, dropped;
+    float left, right, bass, mid, treble, onset, energy, analysis_us;
+} Meter;
+Input *tide_input(void);
+void tide_free(Input *);
+Meter tide_meter(const Input *);
+void tide_push(const Input *, const float *lr, size_t frames, uint32_t rate, double end);
+typedef struct {
+    Input *input;
+    AudioStreamBasicDescription format;
+    double secondsPerTick;
+} TapContext;
+OSStatus captureIO(AudioObjectID, const AudioTimeStamp *, const AudioBufferList *,
+                   const AudioTimeStamp *, AudioBufferList *, const AudioTimeStamp *, void *);
+bool supportedPCM(AudioStreamBasicDescription);
+OSStatus attachMeter(AudioObjectID, TapContext *, AudioDeviceIOProcID *);
+typedef struct Renderer Renderer;
+typedef struct { float motion, curl, hue, bloom, trails; } TideStyle;
+Renderer *tide_renderer(void *layer);
+double tide_draw(Renderer *, const Input *, uint32_t width, uint32_t height, float seconds, TideStyle);
+void tide_close(Renderer *);
+void tide_fixture(const Input *, uint64_t start, uint32_t frames, double end);
+Input *createMeter(void);
