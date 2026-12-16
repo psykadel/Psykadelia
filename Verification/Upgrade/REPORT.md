@@ -51,6 +51,6 @@ source script/env.sh
 "$CARGO_HOME/bin/cargo" test --manifest-path engine/Cargo.toml --release --locked --offline verification::studio::onset_pixels -- --ignored --nocapture
 ```
 
-Automated checks cover ten Rust tests and fifteen PCM formats. See [Contributing](../../CONTRIBUTING.md) for the current test commands.
+Automated checks cover ten Rust tests and fifteen PCM formats. See the [test script](../../script/test.sh) for the current commands.
 
 Archive verification confirmed the extracted executable and local ad hoc signature. Screen and System Audio access may need fresh consent. This Apple silicon build targets macOS 14.2+, tested here on 27.3. The build retains the existing block 0.1.6 future-compatibility warning. The original app, archive and source are in .tools/v1-frozen. Checksums cover the release, shader and main previews.

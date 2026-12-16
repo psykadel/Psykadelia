@@ -62,7 +62,7 @@ All 19 standard Rust tests and 15 PCM conversion cases passed. Additional checks
 
 The app uses the existing Core Audio tap. These 1.2 checks used synthetic audio and never started user playback. Live Spotify, output changes and physical speaker-to-display latency were not retested. See the [original device checks](../REPORT.md). The preview soundtrack is entirely synthesized. The application captures no microphone input and saves no listening history.
 
-[Current build instructions](../../README.md) · [Test and export commands](../../CONTRIBUTING.md)
+[Current build instructions](../../README.md) · [Tests](../../script/test.sh) · [Exports](../../script/replay.sh)
 
 Run the following from the repository root on Apple silicon after bootstrap. Run each timed test on its own.
 

@@ -1,16 +1,26 @@
 # Psykadelia
 
-A psychedelic music visualizer for Mac. Watch the spectrum fold into wings, waves and spirals that move with the bass, beat and voice.
+A psychedelic music visualizer for Mac.
+
+[Latest release](https://github.com/psykadel/Psykadelia/releases/latest) · [All releases](https://github.com/psykadel/Psykadelia/releases)
 
 [![A singer, a breaking wave, an owl and a spiral of light](docs/screenshots.jpg)](Verification/Loom/gallery.jpg)
 
 [See all 48 scenes](Verification/Loom/gallery.jpg) · [Compare musical responses](Verification/Loom/response.jpg)
 
+## Install
+
+Download the `.dmg` installer from the release page. Open it, drag Psykadelia into **Applications**, then open the app. Requires macOS 14.2 or later.
+
+If macOS says it can’t verify Psykadelia, continue only if you trust the download. Go to **System Settings → Privacy & Security**, scroll down and click **Open Anyway**. [More about this warning](https://support.apple.com/en-us/102445)
+
 ## Play
 
-Start music on your Mac, open Psykadelia and allow **System Audio**. Double-click for full screen. Press **Esc** to return.
+The first time you open Psykadelia, click **Enable System Audio** and allow access when macOS asks.
 
-Audio stays in memory on your Mac. No microphone, recording or account required.
+Play music on your Mac. Double-click for full screen. Press **Esc** to return.
+
+Audio stays in memory on your Mac. Psykadelia doesn’t use your microphone or save recordings.
 
 ## Build
 

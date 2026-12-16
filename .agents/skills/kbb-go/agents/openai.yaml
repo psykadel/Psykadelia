@@ -1,0 +1,3 @@
+interface:
+  display_name: "Go"
+  short_description: "Publish Psykadelia’s Universal macOS DMG on GitHub"
