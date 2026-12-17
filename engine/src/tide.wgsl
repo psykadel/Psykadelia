@@ -6,9 +6,9 @@ struct Scene {
     chapter:vec4f, feeling:vec4f, rings:vec4f, weights:vec4f, form:vec4f,
     lead:vec4f, diction:vec4f, gesture:vec4f, poise:vec4f,
     chord:vec4f, tonality:vec4f, notes:array<vec4f,3>, inks:array<vec4f,7>,
-    marks:array<vec4f,6>, side:array<vec4f,3>, glint:vec4f,
+    marks:array<vec4f,6>, pressure:array<vec4f,3>, side:array<vec4f,3>, glint:vec4f,
     pose:vec4f, tone:vec4f, kit:vec4f, sync:vec4f, dynamics:vec4f, melody:vec4f,
-    climate:vec4f, variant:vec4f, wheel:vec4f, clouds:vec4u, particles:vec4u
+    climate:vec4f, variant:vec4f, wheel:vec4f, dream:vec4f, clouds:vec4u, particles:vec4u
 }
 @group(0) @binding(0) var<uniform> s: Scene;
 struct Atlas {
@@ -137,13 +137,12 @@ fn orbitPoint(id:u32, u:f32, k:f32, note:f32, scatter:f32)->vec2f {
         }
         case 3u:{
             let tt=t*0.82;
-            let step=cos(a);
-            let depth=sin(a);
-            let pivot=vec2f(0.16*sin(tt*0.42),0.044+0.082*sin(tt*0.74)+0.026*pulse);
-            let span=0.65+0.15*(0.5+0.5*sin(1.65*tt+0.74*s.feeling.w))-0.066*pulse;
-            let brim=vec2f(step*span*(0.98+0.11*k+0.05*note),depth*0.143+0.033*v-0.048-0.096*note);
+            let bell=bellPose(tt,0.);
+            let side=cos(a);
+            let lip=bellEdge(bell,tt,asin(clamp(side,-1.,1.)),sin(a));
+            let brim=vec2f(side*bell.span*(0.98+0.11*k+0.05*note),lip+0.033*v-0.096*note);
             let flow=vec2f(0.051*sin(tt+4.*k),-k*(0.42+0.12*note));
-            return (pivot+turn(brim+flow,-0.11*sin(0.29*tt))+scatter*d)/1.094;
+            return bellPoint(bell,tt,brim+flow)+scatter*d/1.094;
         }
         case 4u:{
             let size=0.315+0.616*k+0.11*note+scatter;
@@ -359,6 +358,18 @@ fn fabricAt(rowId:u32,col:u32)->vec3f {
 }
 
 struct Wire { @builtin(position) pos:vec4f, @location(0) rgb:vec3f, @location(1) offset:f32, @location(2) width:f32, @location(3) halo:f32 }
+// Threads and sparks are drawn at native resolution after the HDR image.
+// Invert the framing in finish() so a shake moves every layer together.
+const BASS_PUSH=0.115;
+fn camera(point:vec2f)->vec4f {
+    let drift=s.pressure[2];
+    let push=BASS_PUSH*s.pressure[1].w;
+    let q=point+(point-center())*(push/(1.-push))+drift.xy*vec2f(-2.,2.);
+    return vec4f((q+q.yx*drift.zw)/(1.-drift.z*drift.w),0.,1.);
+}
+// The cave coils many subpixel lines around the same turn. Cover both
+// edges of the narrow strands with the same footprint as the live wire.
+const CAVE_FILTER=0.31;
 // One triangle strip per strand gives adjacent segments the same end points.
 // The two mesh densities share 32 longitudinal paths between their rows.
 fn column(r:u32, c:u32)->u32{
@@ -394,9 +405,9 @@ fn column(r:u32, c:u32)->u32{
     // Cap miter extension at tight corners of the projected surface.
     let tangent=(u+w)/max(0.5,1.+dot(u,w));
     let width=p.width*clamp(s.view.y/1140.,0.79,2.1);
-    let off=select(-1.,1.,(v&1u)==1u)*(width+0.81);
+    let off=select(-1.,1.,(v&1u)==1u)*(width+0.81+CAVE_FILTER*worldWeight(46.));
     let xy=p.pos+2.*vec2f(-tangent.y,tangent.x)*off/s.view.xy;
-    return Wire(vec4f(xy,0.,1.),p.rgb*alpha,off,width,0.);
+    return Wire(camera(xy),p.rgb*alpha,off,width,0.);
 }
 // Cubic position and derivative give a stable, continuous foreground strip
 // even at steep harmonic peaks. In-between vertices are spatial only.
@@ -420,15 +431,17 @@ fn column(r:u32, c:u32)->u32{
     // Draw all soft shadows before any of the core. At a sharp peak
     // the broad silhouettes can cross without cutting into the trace.
     let core=layer==1u;
-    let off=select(-1.,1.,(vertex&1u)==1u)*select(6.3*width,width+0.81,core);
+    let off=select(-1.,1.,(vertex&1u)==1u)*select(6.3*width,width+0.81+CAVE_FILTER*worldWeight(46.),core);
     let xy=pos+2.*off*normal/s.view.xy;
     let color=mix(p.rgb,q.rgb,x);
-    return Wire(vec4f(xy,0.,1.),color,off,width,select(1.,0.,core));
+    return Wire(camera(xy),color,off,width,select(1.,0.,core));
 }
 
 @fragment fn filament(w:Wire) -> @location(0) vec4f {
     let d=abs(w.offset);
-    let coverage=1.-smoothstep(w.width-0.8,w.width+0.8,d);
+    let cave=worldWeight(46.);
+    let r=0.8+CAVE_FILTER*cave;
+    let coverage=1.-smoothstep(w.width-r,w.width+r,d)-cave*smoothstep(-r,r,-w.width-d);
     // Premultiplied core and soft ink outline for the direct spectrum.
     // The far lines are emitted first. Near strands absorb a little light.
     let shadow=w.halo*(1.-smoothstep(0.,w.width*6.23,d));
@@ -481,11 +494,17 @@ fn random(index:u32)->f32{
 // foreground, overtones follow their contour, and only real strikes launch
 // expanding rings. The depth projection runs from far to near in musical time.
 @vertex fn spark(@builtin(vertex_index) v:u32,@builtin(instance_index) id:u32)->Gem{
+    var g=particle(v,id);
+    g.pos=camera(g.pos.xy);
+    return g;
+}
+fn particle(v:u32,id:u32)->Gem{
     if id>=4816u {
         let n=id-4816u;
         let second=n>=s.clouds.y;
         let world=select(s.clouds.x,s.clouds.z,second);
         let j=n-select(0u,s.clouds.y,second);
+        if world==3u{return medusaDust(v,j);}
         if world==9u{return nacreDust(v,j);}
         if world==29u{return helixDust(v,j);}
         if world==30u{return plumeDust(v,j);}
@@ -495,6 +514,7 @@ fn random(index:u32)->f32{
         if world==40u{return dancerDust(v,j);}
         if world==41u{return axonDust(v,j);}
         if world==45u{return nodalDust(v,j);}
+        if world==46u{return grottoDust(v,j);}
         if world==47u{return phoenixDust(v,j);}
         return stardust(v,j);
     }
@@ -628,6 +648,7 @@ struct Pixel { @builtin(position) pos:vec4f,@location(0) uv:vec2f }
     return avg*0.25;
 }
 @group(0) @binding(7) var mist:texture_2d<f32>;
+@group(0) @binding(10) var visions:texture_2d<f32>;
 fn quad(uv:vec2f,d:vec2f)->vec3f {
     let f=vec2f(d.x,-d.y);
     return 0.25*(textureSample(glow,linearClamp,uv+d).rgb+textureSample(glow,linearClamp,uv-d).rgb+
@@ -648,11 +669,40 @@ fn quad(uv:vec2f,d:vec2f)->vec3f {
             skylight*(aura*s.balance.w*0.322);
     return vec4f(glowColor*s.style.z+sky,1.);
 }
+// Camera movement is affine. Transform the three corners once and let
+// rasterization carry the same displacement to every refracted layer.
+@vertex fn lensPlane(@builtin(vertex_index) i:u32)->Pixel {
+    let corner=vec2f(f32((i<<1u)&2u),f32(i&2u));
+    let drift=s.pressure[2];
+    let uv=corner+drift.xy+(corner.yx-0.5)*drift.zw;
+    return Pixel(vec4f(corner*vec2f(2.,-2.)+vec2f(-1.,1.),0.,1.),uv);
+}
 @fragment fn finish(p:Pixel)->@location(0) vec4f {
-    let wire=textureSample(ink,linearClamp,p.uv).rgb;
-    let light=textureSample(glow,linearClamp,p.uv).rgb;
-    let veil=textureSample(mist,linearClamp,p.uv).rgb;
-    let color=max(vec3f(0.),wire*1.96+0.235*light*s.style.z+veil);
-    let output=1.-exp(-pigment(color));
+    // Push the entire scene at once, then send a compression wave through
+    // the image. Use the existing three focal planes for the refracted wake.
+    let force=s.pressure[1];
+    var uv=p.uv;
+    var wake=vec2f(0.);
+    var edge=0.;
+    var crest=0.;
+    if any(force>vec4f(0.)) {
+        let delta=uv-0.5-center()*vec2f(0.5,-0.5);
+        let r=length(delta*s.view.xy)*(2./min(s.view.x,s.view.y));
+        let d=(vec3f(r)-s.pressure[0].xyz)*3.1;
+        let band=max(vec3f(0.),1.-d*d);
+        let profile=band*band;
+        crest=dot(profile,force.xyz);
+        edge=dot(profile*profile*profile,force.xyz);
+        let shift=delta*crest/(0.48+r);
+        uv-=delta*(BASS_PUSH*force.w)+shift*0.185;
+        wake=shift*0.095;
+    }
+    let wire=textureSample(ink,linearClamp,uv).rgb;
+    let light=textureSample(glow,linearClamp,uv+wake).rgb;
+    let veil=textureSample(mist,linearClamp,uv+2.*wake).rgb;
+    let flare=vec3f(0.14,0.56,0.87)*edge+vec3f(0.48,0.09,0.24)*crest;
+    let color=max(vec3f(0.),wire*(1.96+0.9*crest)+light*s.style.z*(0.235+1.2*edge)+veil+flare*(0.06+veil));
+    let layer=textureSample(visions,linearClamp,uv);
+    let output=1.-exp(-pigment(color*(1.-layer.a)+layer.rgb*2.));
     return vec4f(output,1.);
 }

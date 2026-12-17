@@ -1,0 +1,61 @@
+---
+name: kbb-psykadelia
+description: Continuously improve Psykadelia’s graphics, psychedelic intensity, visual variety and musical synchronization. Use for autonomous improvement sessions limited by time or remaining Codex quota.
+---
+
+# Improve Psykadelia
+
+## Establish the stopping point first
+
+Use the user's duration, minimum remaining Codex percentage, or both. If neither is given, ask “How long should I work, or what percentage of Codex quota should I leave?” and wait before starting. Clarify unusable values. Disregard budgets from previous runs.
+
+Record the start using a reliable clock and calculate a deadline if a duration was given. If both limits apply, the first one reached ends the session. Include assessment, research, rendering, tests and final verification in the budget. Preserve the original start, limits and last measurements through context changes.
+
+When a quota floor applies, read `mcp__codex_app__get_usage_limits({})` before starting, between cycles, before expensive work and at wrap-up. Prefer `rateLimitsByLimitId.codex`, falling back to the legacy Codex `rateLimits` view. For each available window compute `clamp(100 - usedPercent, 0, 100)`. Use the requested window or otherwise the lowest valid remaining percentage. Never infer quota from tokens, time or credits. A missing reading or named window is unavailable. Retry a missing reading once. If still unavailable, stop, report why and ask whether to use a different measurable window or a time-only limit. Never silently drop a quota floor.
+
+Check elapsed time throughout. Shorten cycles and check more frequently near either limit. Reserve enough for a final build, visual review, tests and preview based on measured costs. Keep a verified result ready as you go. Spend spare capacity on the next useful comparison, improvement or validation. Never end after the first win, run out the clock with busywork, or start work that cannot safely finish. Stop at the deadline or at/below the quota floor, including at entry. If genuinely blocked, explain why.
+
+## Assess four equal priorities
+
+Read `AGENTS.md` and inspect the working changes first. Protect existing edits. Work locally on main. This skill alone authorizes no commit, push, release or installation. Preserve driver-free Mac system audio, privacy, fullscreen and windowed controls, Reduce Motion and the simple interface.
+
+Establish a fresh baseline from the actual app and its renderer. Compare the same musical passages, resolution, seed where available and machine conditions. Judge all four dimensions after each round. Give the weakest areas and biggest opportunities the next experiment. Prefer ideas that lift several dimensions together.
+
+- **Graphical excellence.** Inspect silhouette, focus, depth, lighting, fine detail and motion at full size. Explore advanced shading, sampling and compositing. Check dark passages, bright peaks, shimmer, aliasing and frame pacing.
+- **Psychedelic intensity.** Use perception research and psychedelic art to experiment with optical illusions, color relationships, geometry, apparent motion and shifting depth. Try a figure that becomes its own background as harmonies change. Seek immersion while avoiding harsh flashes, disorientation and fatigue.
+- **Visual variety.** Change how forms move, transform, interact and hand off to each other. Look for repeated silhouettes, rhythms or predictable sequences over long plays. Let familiar motifs return transformed, with room for emergent surprises and quiet passages.
+- **Musical synchronization.** Trace audible events through analysis to pixels. Test precise attacks, melody, instrument separation, phrasing, dynamics, energy, mood and section changes. Compare passages at equal loudness and check whether a different instrument or rhythm produces a distinctly different gesture. Keep the response causal and low latency.
+
+## Repeat until the limit
+
+1. Identify a specific moment that falls short. Research relevant advances using primary sources in computer graphics, generative art, perception, signal processing or music visualization. Turn a finding into a testable prediction about what the listener will see.
+2. Prototype alternatives, implement the strongest candidate in the real pipeline and compare it against the previous best. Follow signals through `engine/src/analysis.rs`, the musical and scene logic, `renderer.rs`, `worlds/` and WGSL as relevant. Keep score annotations and scene overrides out of production.
+3. Inspect moving sequences alongside their actual audio. Use silent analysis, synchronized audio/video review tools and timestamped frame sequences without playing through the speakers. Check before, during and after musical cues, plus complete transitions and extended unforced playback. Stills and numerical scores alone cannot establish the experience. Test contrasting genres, tempos, meters, dynamics and instrumentation, including sparse, dense, changing-tempo and unmetered material. Extend synthetic fixtures when coverage is missing. Keep a passage out of tuning for a fresh comparison.
+4. Test for regressions. Retain only meaningful gains that preserve the other dimensions, usability, functionality, responsiveness, stability and real-time performance. Rework or undo only your own losing experiments. Reassess and repeat.
+
+## Local checks and preview
+
+Run from the project root. Use silent synthetic inputs and headless checks. Treat old verification reports as context. If sandboxed rendering reports `No Metal device`, retry with appropriate local Metal access.
+
+- Run `./script/test.sh` and select relevant suites separately with `--music`, `--graphics`, `--expression`, `--motion`, `--transitions` and `--layout`. Build the final app with `./script/build_and_run.sh --build`. Check affected native flows as needed.
+- Compare before/after frame times including slow frames, missed frames, input drops and onset-to-frame latency. Use `--cost` or `--pairs` for expensive scenes and transitions and `./script/soak.sh 60` for a timed Metal run, adjusting seconds to fit. Measure separately from movie readback. Repeat close results in alternating order to distinguish a persistent slowdown from run-to-run noise. Distinguish offline timing from live device latency.
+- After visual changes follow `AGENTS.md` to regenerate and inspect the README montage, gallery and musical comparisons. Keep gallery coverage and labels current if the scene set changes. Respect local audio privacy and licensing rules.
+
+Export a fresh movie from the final retained code. Choose a passage that actually shows the change. `SCORE=1` is Afterimage, `2` Heliotrope and `3` Glasshouse. The default movie lacks audio. This example renders 20 seconds at 60 fps. Adjust the range or omit frame bounds for a full piece.
+
+```sh
+set -e
+name="psykadelia-$(date -u +%Y%m%dT%H%M%SZ)"
+preview="$PWD/Verification/Loom/$name.mp4"
+SCORE=2 START_FRAME=0 END_FRAME=1200 WIDTH=1280 HEIGHT=720 ./script/replay.sh "$name" movie
+python3 script/check_preview.py "$preview"
+echo "$preview"
+```
+
+Check the file exists, decodes with audible stereo content, has aligned tracks and regular frame timing, and visually inspect it across the passage. For full Afterimage add `--afterimage` to the checker. Re-export after any further changes. Keep the verified local file available.
+
+## Report
+
+Always include a clickable Markdown link labeled `Preview` pointing to the actual absolute path of the verified final movie. If a movie is infeasible, link a verified current render or tested app and label the limitation. If blocked before any result can be verified, state that plainly. Never invent a link or present an older build as current.
+
+Give one short, plain-English bullet per significant improvement. Report actual elapsed time, last measured remaining percentage and window when applicable, and any validation limitations or blockers. Omit implementation detail and activity logs.

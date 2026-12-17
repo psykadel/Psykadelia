@@ -60,13 +60,24 @@ fn take(pair: usize, alternate: bool) -> Music {
             }
             5 => pitch = 43.65 * 2_f32.powf(turn * if alternate { 0.58 } else { -0.32 }),
             6 => pitch = if alternate { 8934. } else { 6581. },
+            7 => pitch = 49.,
             _ => unreachable!(),
         }
         phase = (phase + pitch / RATE).fract();
         let note = match pair {
             0..=2 => 0.196 * singer.sample(pitch, vowel),
             3..=5 => 0.147 * ((TAU * phase).sin() + 0.243 * (2. * TAU * phase).sin()),
-            _ => 0.49 * (TAU * phase).sin() * (-54. * (t % 0.125)).exp(),
+            6 => 0.49 * (TAU * phase).sin() * (-54. * (t % 0.125)).exp(),
+            7 => {
+                // Keep the low G ringing in both takes. Strike a drum over
+                // it in the second, 52 ms before the rendered frame.
+                let held = 0.127 * (TAU * phase).sin();
+                let age = (t - 0.46).max(0.);
+                let drum = 49. * age + 1.47 * (1. - (-49. * age).exp());
+                let kick = 0.43 * (TAU * drum).sin() * (-18. * age).exp();
+                held + if alternate { kick } else { 0. }
+            }
+            _ => unreachable!(),
         } * env;
         let b = backing(i + lead_in);
         samples.push([
@@ -95,6 +106,7 @@ fn equal_energy() {
         "polarity",
         "bass-slide",
         "cymbal-pitch",
+        "kick",
     ];
     let (width, height) = (800, 500);
     let mut renderer = unsafe { Renderer::new(std::ptr::null_mut()).unwrap() };
@@ -133,6 +145,13 @@ fn equal_energy() {
     for (pair, name) in names.iter().enumerate() {
         let a = take(pair, false);
         let b = take(pair, true);
+        if *name == "kick" {
+            let held = &a.journey.movement.marks;
+            let hit = &b.journey.movement.marks;
+            assert!(held[0][0] > 0.29, "steady bass retriggered the lens");
+            assert!((0.03..0.06).contains(&hit[0][0]), "missed the drum attack");
+            assert!(hit[1][0] > 0.5, "a held note masked the kick");
+        }
         let mut distribution = Vec::new();
         for id in 0..WORLDS {
             let first = draw(&a, id);

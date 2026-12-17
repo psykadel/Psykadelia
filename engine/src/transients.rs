@@ -158,7 +158,7 @@ impl Detail {
         let accents = [(snare, body, 0.081), (high, upper, 0.056)];
         for (i, (value, amplitude, gap)) in accents.into_iter().enumerate() {
             let tap = &mut self.taps[i];
-            r.strikes[i + 1] = tap.tick(unit(0.61 * value), amplitude, 0.61, dt, gap);
+            r.strikes[i + 1] = tap.tick(unit(0.61 * value), amplitude, 0.61, dt, gap, 0.);
             r.percussion[i + 1] = tap.peak;
         }
         // The treble wave starts at the brightness of this actual strike.

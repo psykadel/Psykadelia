@@ -23,6 +23,9 @@ pub struct Rhythm {
     pub body: f32,
     pub air: f32,
     pub kick: f32,
+    /// Visual bass attack and its evolving velocity, including masked hits.
+    pub impact: f32,
+    pub impact_peak: f32,
     pub snap: f32,
     pub glitter: f32,
     /// Low drum, broadband crack and treble strikes. One observation per
@@ -139,6 +142,7 @@ pub struct Listener {
     high: Filter,
     crack_high: Filter,
     crack_low: Filter,
+    residual: percussion::BassResidual,
     kit: percussion::Kit,
     detail: transients::Detail,
     attack_power: [f32; 3],
@@ -167,6 +171,7 @@ impl Listener {
             high: Filter::new(rate, 4210., q, true),
             crack_high: Filter::new(rate, 820., q, true),
             crack_low: Filter::new(rate, 3470., q, false),
+            residual: percussion::BassResidual::new(rate),
             kit: percussion::Kit::default(),
             detail: transients::Detail::new(rate),
             attack_power: [0.; 3],
@@ -201,6 +206,7 @@ impl Listener {
             let sub = self.sub2.tick(self.sub1.tick(dc));
             self.sub_pitch.tick(sub);
             let bass = self.bass2.tick(self.bass1.tick(x));
+            self.residual.push(bass);
             strike += self.punch.tick(bass).norm_sqr() as f32;
             let high = self.high.tick(x);
             let crack = self.crack_low.tick(self.crack_high.tick(x));
@@ -285,14 +291,20 @@ impl Listener {
         r.kick = impact.max(r.kick * (-dt / 0.129).exp());
         r.snap = e[2].pulse * unit(3. * full);
         r.glitter = (e[3].pulse * shimmer).max(r.glitter * (-dt / 0.075).exp());
+        let bass_level = self.attack_power[0].sqrt();
+        let support = self.residual.accent(
+            dt,
+            bass_level,
+            self.attack_power[1].sqrt(),
+            e[2].peak,
+            self.average[1].sqrt(),
+            self.average[2].sqrt(),
+        );
         let accents = self.kit.step(
             dt,
             rms,
-            [
-                self.attack_power[0].sqrt(),
-                (middle * norm).sqrt(),
-                (sum[3] * norm).sqrt(),
-            ],
+            [bass_level, (middle * norm).sqrt(), (sum[3] * norm).sqrt()],
+            support,
             r,
         );
         self.pulse.process(dt, accents, r);

@@ -54,20 +54,17 @@ fn foldShape(id: u32, x: f32, z: f32, pressure: f32) -> Fold {
             return Fold(turn(xy,-tilt), (0.79+0.21*lift)*(1.-0.995*behind),-0.7+2.8*u+1.79*z);
         }
         case 3u: {
-            // The living rim of the central jellyfish fans into streaming silk.
             let tt=t*0.82;
-            let origin=vec2f(0.16*sin(tt*0.42),0.044+0.082*sin(tt*0.74)+0.026*beat);
-            let span=0.65+0.15*(0.5+0.5*sin(1.65*tt+0.74*breath))-0.066*beat;
-            let arc = theta-1.57;
-            let lip = vec2f(cos(arc),sin(arc));
-            let flute = 0.034*sin(14.*arc+tt*0.51);
-            let spread = lip.x*(span+0.176*pulse+0.12*z);
-            let motion = sin(tt*1.16-5.3*z+2.21*lip.x)*z;
-            let y = lip.y*(0.14+0.26*z)-0.064+flute-1.09*z+0.105*swell*sin(7.*arc);
-            let edge = y-pulse*(0.64-0.32*lip.y);
-            let silk = vec2f(spread+0.19*motion+0.12*lip.y*motion*radiant,edge);
-            let xy=(origin+turn(silk,-0.11*sin(0.29*tt)))/1.094;
-            return Fold(xy,0.61-0.37*lip.y,0.44+2.2*u+0.27*lip.y+1.9*z);
+            let bell=bellPose(tt,0.);
+            let arc=theta-0.5*PI;
+            let lip=vec2f(cos(arc),sin(arc));
+            let moon=PI*min(u,1.-u)*side;
+            let spread=lip.x*(bell.span+0.162*pulse+0.12*z);
+            let motion=sin(tt*1.16-5.3*z+2.21*lip.x)*z;
+            let y=bellEdge(bell,tt,moon,lip.y)+(lip.y*0.26-1.09)*z+0.105*swell*sin(7.*arc);
+            let edge=y-pulse*(0.64-0.32*lip.y);
+            let silk=vec2f(spread+0.19*motion+0.12*lip.y*motion*radiant,edge);
+            return Fold(bellPoint(bell,tt,silk),0.61-0.37*lip.y,0.44+2.2*u+0.27*lip.y+1.9*z);
         }
         case 4u: {
             // A whorl of seven sepals, opening from an off-axis knot.
@@ -172,8 +169,13 @@ fn songMetal(brilliance:f32)->vec3f {
 
 // Map the physical centre frequency of this FFT slice onto the folded
 // pitch profile. The degree is continuous across B/C and across octaves.
+fn bandNote(u:f32)->f32 {
+    return 23.623683+109.62851*(u*127.+0.5)/128.;
+}
 fn degree(u:f32)->f32 {
-    let pitch=23.623683+109.62851*(u*127.+0.5)/128.;
+    return pitchLight(bandNote(u));
+}
+fn pitchLight(pitch:f32)->f32 {
     let index=u32(pitch)%12u;
     let next=(index+1u)%12u;
     let first=s.notes[index/4u][index%4u];
@@ -323,7 +325,9 @@ fn tide(u:f32,z:f32) -> Point {
     let contour=pin(q-0.417,0.178)*(0.14*s.melody.x+0.069*s.melody.y);
     let phraseLift=contour*s.transport.w*(1.-zeta)*(1.-worldWeight(13.)-worldWeight(14.));
     let shape = turn(fold.pos.xy,lean()+torque)+vec2f(0.,lift+phraseLift);
-    let pt = center()+shape*lensScale()*vec2f(s.view.y/s.view.x,1.);
+    var pt = center()+shape*lensScale()*vec2f(s.view.y/s.view.x,1.);
+    let cave = worldWeight(46.);
+    if cave>0. {pt=grottoFit(pt,cave);}
     let hero = sculptureWeight();
     // The two fish carry independent spectra. Fade both the thread and
     // reflected accents across the hidden bridge between their mouths.
@@ -353,7 +357,7 @@ fn tide(u:f32,z:f32) -> Point {
     let sheenKit=ember*(0.086+0.18*level+0.173*attack+0.18*spec)*(1.-z*z)*(1.-0.38*worldWeight(9.));
     let shine = (sheen+light*accent+sheenKit)*presence;
     let silver=hit.z*edge*connected*(0.32-0.14*live)*vec3f(0.91,0.81,1.73);
-    let wire = tint*energy+shine*(0.31+0.89*edge)+silver;
+    let wire = (tint*energy+shine*(0.31+0.89*edge)+silver)*(1.-0.12*cave*(1.-edge));
     let cloth = fabric+shine*(1.36+0.44*s.lead.w);
     return Point(pt,width+0.33*max(hit.x,hit.y),flare,pigment(wire),level,cloth,fold.pos.z);
 }

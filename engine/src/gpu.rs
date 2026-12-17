@@ -14,6 +14,8 @@ pub const FORMAT: TextureFormat = TextureFormat::Bgra8Unorm;
 // The compute stage writes one position per node, shared by all adjoining
 // line segments. No geometry readback or previous-frame color buffer.
 const LOCAL_LIGHTS: u32 = 4816;
+const GROTTO_LIGHTS: u32 = 12288;
+const MEDUSA_LIGHTS: u32 = 12288;
 const NACRE_LIGHTS: u32 = 24576;
 const DISK_STARS: u32 = 57344;
 const ASHES_LIGHTS: u32 = 49152;
@@ -148,6 +150,7 @@ fn shader_source() -> String {
         "emission.wgsl",
         "prism.wgsl",
         "dream.wgsl",
+        "dreamstate.wgsl",
         "nature.wgsl",
         "worlds/skyward.wgsl",
         "worlds/seraph.wgsl",
@@ -234,6 +237,7 @@ struct Scene {
     notes: [[f32; 4]; 3],
     inks: crate::color::Pigments,
     marks: [[f32; 4]; 6],
+    pressure: [[f32; 4]; 3],
     side: [[f32; 4]; 3],
     glint: [f32; 4],
     pose: [f32; 4],
@@ -245,6 +249,7 @@ struct Scene {
     climate: [f32; 4],
     variant: [f32; 4],
     wheel: [f32; 4],
+    dream: [f32; 4],
     clouds: [u32; 4],
     // Also consumed as DrawIndirectArgs. Keep it in the same queue write
     // as the scene, after acquiring the newest complete analysis snapshot.
@@ -254,9 +259,11 @@ struct Scene {
 /// another's particles unless the two are actually dissolving together.
 fn cloud_draw(form: [f32; 4]) -> ([u32; 4], [u32; 4]) {
     let lights = |id| match id {
+        3 => MEDUSA_LIGHTS,
         9 => NACRE_LIGHTS,
         23 => DISK_STARS,
         47 => ASHES_LIGHTS,
+        46 => GROTTO_LIGHTS,
         45 => MODE_LIGHTS,
         41 => AXON_LIGHTS,
         40 => SARI_LIGHTS,
@@ -300,6 +307,8 @@ struct Targets {
     deep: TextureView,
     light: TextureView,
     veil: TextureView,
+    visions: TextureView,
+    dream: BindGroup,
     diffuse: BindGroup,
     down: BindGroup,
     finish: BindGroup,
@@ -321,6 +330,7 @@ pub struct SpectralTide {
     stars: BindGroup,
     downsample: RenderPipeline,
     diffuse: RenderPipeline,
+    dreamstate: RenderPipeline,
     compose: RenderPipeline,
     scene: Buffer,
     music: Buffer,
@@ -551,7 +561,16 @@ impl SpectralTide {
         let accents = pipeline(d, &stages, "spark", "point_light", FORMAT, true, None);
         let downsample = pipeline(d, &stages, "screen", "down", hdr, false, None);
         let diffuse = pipeline(d, &stages, "screen", "diffuse", hdr, false, None);
-        let compose = pipeline(d, &stages, "screen", "finish", FORMAT, false, None);
+        let dreamstate = pipeline(
+            d,
+            &stages,
+            "screen",
+            "dreamstate",
+            TextureFormat::Rgba8Unorm,
+            false,
+            None,
+        );
+        let compose = pipeline(d, &stages, "lensPlane", "finish", FORMAT, false, None);
         let scene = d.create_buffer(&BufferDescriptor {
             label: Some("Scene"),
             size: std::mem::size_of::<Scene>() as u64,
@@ -678,6 +697,7 @@ impl SpectralTide {
             film_inputs,
             downsample,
             diffuse,
+            dreamstate,
             compose,
             scene,
             music,
@@ -728,6 +748,10 @@ impl SpectralTide {
             texture(d, (w / 4).max(1), (h / 4).max(1), self.hdr).create_view(&Default::default());
         let veil =
             texture(d, (w / 6).max(1), (h / 6).max(1), self.hdr).create_view(&Default::default());
+        // Bound the cost of the procedural detail independently of Retina scale.
+        let (dw, dh) = dream_size(w, h);
+        let visions =
+            texture(d, dw, dh, TextureFormat::Rgba8Unorm).create_view(&Default::default());
         let down = group(
             d,
             &self.downsample,
@@ -745,6 +769,16 @@ impl SpectralTide {
                 (4, BindingResource::TextureView(&light)),
             ],
         );
+        let dream = group(
+            d,
+            &self.dreamstate,
+            &[
+                (0, self.scene.as_entire_binding()),
+                (2, BindingResource::TextureView(&deep)),
+                (3, BindingResource::Sampler(&self.sampler)),
+                (7, BindingResource::TextureView(&veil)),
+            ],
+        );
         let finish = group(
             d,
             &self.compose,
@@ -754,11 +788,14 @@ impl SpectralTide {
                 (3, BindingResource::Sampler(&self.sampler)),
                 (4, BindingResource::TextureView(&light)),
                 (7, BindingResource::TextureView(&veil)),
+                (10, BindingResource::TextureView(&visions)),
             ],
         );
         self.targets = Some(Targets {
             size: (w, h),
             deep,
+            visions,
+            dream,
             light,
             down,
             veil,
@@ -845,10 +882,12 @@ impl Visual for SpectralTide {
             notes: bytemuck::cast(h0.chroma),
             inks: crate::color::palette(m, motion >= 0.5),
             marks: j.movement.marks,
+            pressure: bass_pressure(m, motion, w, h),
             side: j.movement.side,
             glint: j.movement.glint,
             pose: j.movement.pose,
             tone: j.movement.tone,
+            dream: dream_cues(m, motion),
             wheel: if motion < 0.5 {
                 [0.; 4]
             } else {
@@ -954,6 +993,12 @@ impl Visual for SpectralTide {
         for (label, target, pipe, bind) in [
             ("Gather", &targets.light, &self.downsample, &targets.down),
             ("Diffuse", &targets.veil, &self.diffuse, &targets.diffuse),
+            (
+                "Dreamstate",
+                &targets.visions,
+                &self.dreamstate,
+                &targets.dream,
+            ),
         ] {
             let mut pass = render_pass(
                 encoder,
@@ -1013,6 +1058,95 @@ fn smooth(a: f32, b: f32, x: f32) -> f32 {
     let v = ((x - a) / (b - a)).clamp(0., 1.);
     v * v * (3. - 2. * v)
 }
+
+fn dream_size(w: u32, h: u32) -> (u32, u32) {
+    let scale = (409_600. / (w as f32 * h as f32)).sqrt().min(1.);
+    let fit = |x| ((x as f32 * scale) as u32).max(1);
+    (fit(w), fit(h))
+}
+
+// The long breath follows the performed bar clock. A held melody can open
+// the pattern without a drum track. The instantaneous hits stay separate.
+fn dream_cues(m: &Music, motion: f32) -> [f32; 4] {
+    let r = &m.rhythm;
+    if motion < 0.5 || r.life < 0.035 {
+        return [0.; 4];
+    }
+    let j = &m.journey;
+    let bar = j.movement.wheel[2] * std::f32::consts::TAU;
+    let tide = (bar / 4. - 0.81 + 0.79 * (r.phrase * 0.28).sin()).cos();
+    let [_, drive, novelty, recall] = j.climate;
+    let energy = 0.23 * j.arousal + 0.295 * drive + 0.13 * j.unison;
+    let sustain = 0.22 * j.poise[2] + 0.12 * recall + 0.08 * novelty;
+    let breath = 0.185 * tide - 0.14 * (bar / 8.).cos();
+    let depth = smooth(0.035, 0.84, r.life) * (0.215 + energy + sustain + breath).clamp(0., 1.);
+    // Rotate the pattern with the scene dissolve. Avoid reseeding visible
+    // features mid-transition or when the next world becomes current.
+    let offset = |id: u32| (id as f32 * 2.4).sin();
+    let blend = smooth(0., 1., j.mix);
+    let shift = offset(j.current) * (1. - blend) + offset(j.next) * blend;
+    [depth, (bar / 8.).sin(), shift, (bar / 12.).cos()]
+}
+
+// Keep each wave in flight during a double kick. Share a bounded lens
+// across them and sample its suspension in audio time, once per frame.
+fn bass_pressure(m: &Music, motion: f32, w: u32, h: u32) -> [[f32; 4]; 3] {
+    use std::f32::consts::TAU;
+    let mut radii = [0.; 4];
+    let mut forces = [0_f32; 4];
+    let mut recoil = [0_f32; 4];
+    if motion < 0.5 {
+        return [radii, forces, recoil];
+    }
+    let movement = &m.journey.movement;
+    let marks = &movement.marks;
+    let drop = m.rhythm.dynamics.drop;
+    for i in 0..3 {
+        let age = marks[0][i];
+        let velocity = marks[1][i];
+        let power = smooth(0.09, 0.82, velocity);
+        if age >= 0.29 || power == 0. {
+            continue;
+        }
+        // The beat clock and sustained sub level can't trigger this lens.
+        // Rise over two frames at 60 Hz, measured in audio time.
+        let hit = power * (0.14 + 0.86 * smooth(0., 0.039, age));
+        let t = age / 0.29;
+        radii[i] = 0.08 + 2.12 * t * (1.47 - 0.47 * t);
+        forces[i] = hit * (1. - smooth(0.088, 0.29, age));
+        let push = hit * (1. - smooth(0.039, 0.21, age));
+        forces[3] = forces[3].max(push);
+        if age < 0.17 && velocity > 0.32 {
+            // Steer into the struck side. Centred drums rock across the bar.
+            let lean = (TAU * movement.wheel[2] + 0.91).sin() * 0.52;
+            let side = (movement.side[0][i] + lean).clamp(-1., 1.);
+            let weight = smooth(0.32, 0.99, velocity);
+            // A short upward kick and a smaller counterstroke. The first
+            // drum after a lull displaces more weight and springs back later.
+            let phase = age * TAU * (10. - 2. * drop);
+            let envelope = smooth(0., 0.011, age) * (1. - smooth(0.066, 0.17, age));
+            let spring = envelope * weight * (-13. * age).exp() * (1. + 0.18 * drop);
+            recoil[0] += spring * side * (phase * 1.25).sin() * 0.012;
+            recoil[1] += spring * phase.sin() * 0.0188;
+            recoil[2] += spring * side * (phase * 0.72).sin() * 0.008;
+        }
+    }
+    // Translation is in short-edge units. Bound both axes of the small
+    // rotation inside the zoom margin even in panoramic or portrait windows.
+    let (w, h) = (w.max(1) as f32, h.max(1) as f32);
+    let dx = w.min(h) / w;
+    let dy = w.min(h) / h;
+    let limit = |v: f32, cap: f32| v.clamp(-cap * forces[3], cap * forces[3]);
+    let roll = limit(recoil[2], 0.009);
+    recoil = [
+        limit(recoil[0], 0.012) * dx,
+        limit(recoil[1], 0.022) * dy,
+        -roll * dx * dx,
+        roll * dy * dy,
+    ];
+    [radii, forces, recoil]
+}
+
 // Large folds respond to a whole phrase. This rolling, tapered window
 // drives the camera only. Row zero always comes from the newest FFT.
 fn activity(m: &Music, time: f32, motion: f32) -> Activity {
@@ -1088,6 +1222,138 @@ fn activity(m: &Music, time: f32, motion: f32) -> Activity {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dreamstate_follows_the_phrase_and_respects_reduced_motion() {
+        let mut m = Music::default();
+        assert_eq!(dream_cues(&m, 1.), [0.; 4]);
+        m.rhythm.life = 1.;
+        let soft = dream_cues(&m, 1.)[0];
+        m.journey.poise[2] = 1.;
+        let held = dream_cues(&m, 1.)[0];
+        m.journey.climate[1] = 1.;
+        m.journey.arousal = 1.;
+        let loud = dream_cues(&m, 1.)[0];
+        assert!(soft < held && held < loud && loud <= 1.);
+        assert_eq!(dream_cues(&m, 0.), [0.; 4]);
+        m.journey.movement.wheel[2] = 4.;
+        assert!(dream_cues(&m, 1.)[0] > loud);
+        m.rhythm.life = 0.;
+        assert_eq!(dream_cues(&m, 1.), [0.; 4]);
+    }
+
+    #[test]
+    fn dreamstate_is_continuous_at_clock_and_scene_boundaries() {
+        let mut m = Music::default();
+        m.rhythm.life = 1.;
+        m.journey.current = 3;
+        m.journey.next = 46;
+        m.journey.mix = 1.;
+        let arrived = dream_cues(&m, 1.);
+        m.journey.current = 46;
+        m.journey.next = 17;
+        m.journey.mix = 0.;
+        assert_eq!(arrived, dream_cues(&m, 1.));
+        m.journey.movement.wheel[2] = 384.;
+        for (a, b) in arrived.into_iter().zip(dream_cues(&m, 1.)) {
+            assert!((a - b).abs() < 0.0001);
+        }
+    }
+
+    #[test]
+    fn dreamstate_bounds_the_shading_work_at_high_resolutions() {
+        assert_eq!(dream_size(480, 300), (480, 300));
+        for (w, h) in [(3840, 2160), (1200, 1920), (5120, 1440), (7680, 4320)] {
+            let (x, y) = dream_size(w, h);
+            assert!(x * y <= 409_600);
+            assert!((x as f32 * h as f32 / (y * w) as f32 - 1.).abs() < 0.005);
+        }
+    }
+
+    #[test]
+    fn pressure_follows_low_attacks_without_pulsing_on_sustained_notes() {
+        use crate::analysis::{Analyzer, HOP};
+        use std::f32::consts::TAU;
+
+        for hz in [32., 55., 110., 880., 7900.] {
+            let mut a = Analyzer::new(48000.);
+            let mut peak = 0_f32;
+            for n in 0..140 {
+                let samples: [_; HOP] = std::array::from_fn(|i| {
+                    let t = (n * HOP + i) as f32 / 48000.;
+                    [0.2 * (TAU * hz * t).sin(); 2]
+                });
+                a.push(&samples, ((n + 1) * HOP) as f64 / 48000.);
+                let force = bass_pressure(&a.music, 1., 1920, 1200)[1];
+                if n < 12 {
+                    peak = peak.max(force[3]);
+                }
+                if n >= 70 || hz > 200. {
+                    assert_eq!(force, [0.; 4], "hz={hz} hop={n}");
+                }
+                assert_eq!(bass_pressure(&a.music, 0., 1920, 1200), [[0.; 4]; 3]);
+            }
+            if hz < 200. {
+                assert!(peak > 0.5, "hz={hz} peak={peak}");
+            }
+        }
+    }
+
+    #[test]
+    fn double_kick_keeps_both_fronts_but_bounds_the_push() {
+        let mut m = Music::default();
+        m.journey.movement.marks[0] = [0.04, 0.15, 0.26, 8.];
+        m.journey.movement.marks[1] = [1.; 4];
+        let [radii, power, _] = bass_pressure(&m, 1., 1920, 1200);
+        assert!(radii[0] < radii[1] && radii[1] < radii[2]);
+        assert!(power[0] > power[1] && power[1] > power[2] && power[2] > 0.);
+        assert!(power[3] > 0.99 && power[3] <= 1.);
+        m.journey.movement.marks[1][0] = 0.35;
+        assert!(bass_pressure(&m, 1., 1920, 1200)[1][0] < 0.5);
+    }
+
+    #[test]
+    fn recoil_tracks_the_attack_side_and_settles_before_the_wave() {
+        let mut m = Music::default();
+        let movement = &mut m.journey.movement;
+        movement.marks[0] = [0.022, 8., 8., 8.];
+        movement.marks[1][0] = 0.3;
+        assert_eq!(bass_pressure(&m, 1., 1920, 1200)[2], [0.; 4]);
+        m.journey.movement.marks[1][0] = 1.;
+        m.journey.movement.side[0][0] = -1.;
+        let left = bass_pressure(&m, 1., 1920, 1200)[2];
+        m.journey.movement.side[0][0] = 1.;
+        let right = bass_pressure(&m, 1., 1920, 1200)[2];
+        assert!(left[0] < 0. && right[0] > 0. && left[2] * right[2] < 0.);
+        assert!(right[1] > 0.012);
+        assert_eq!(bass_pressure(&m, 0., 1920, 1200)[2], [0.; 4]);
+        m.journey.movement.marks[0][0] = 0.073;
+        let return_stroke = bass_pressure(&m, 1., 1920, 1200)[2][1];
+        assert!(return_stroke < 0. && -return_stroke < right[1]);
+        m.journey.movement.marks[0][0] = 0.17;
+        let [_, power, rest] = bass_pressure(&m, 1., 1920, 1200);
+        assert!(power[0] > 0.);
+        assert_eq!(rest, [0.; 4]);
+    }
+
+    #[test]
+    fn a_rapid_bass_roll_stays_inside_the_frame_in_both_orientations() {
+        let mut m = Music::default();
+        m.rhythm.dynamics.drop = 1.;
+        m.journey.movement.marks[1] = [1.; 4];
+        m.journey.movement.side[0] = [1., -1., 1., -1.];
+        for ms in 0..300 {
+            m.journey.movement.marks[0] = std::array::from_fn(|i| (ms + 103 * i) as f32 * 0.001);
+            for (w, h) in [(320, 1440), (3840, 1280), (1200, 1200)] {
+                let [_, forces, [x, y, a, b]] = bass_pressure(&m, 1., w, h);
+                // A conservative 30% of the frame between focus and any edge.
+                let margin = forces[3] * 0.115 * 0.3;
+                assert!(x.abs() + 0.5 * a.abs() <= margin);
+                assert!(y.abs() + 0.5 * b.abs() <= margin);
+                assert!((a * w as f32 * w as f32 + b * h as f32 * h as f32).abs() < 0.01);
+            }
+        }
+    }
 
     #[test]
     fn embedded_program_and_scene_registry_are_consistent() {
@@ -1206,9 +1472,11 @@ mod tests {
                 }
                 let mut count = 0;
                 for (world, n) in [
+                    (3, MEDUSA_LIGHTS),
                     (9, NACRE_LIGHTS),
                     (23, DISK_STARS),
                     (47, ASHES_LIGHTS),
+                    (46, GROTTO_LIGHTS),
                     (45, MODE_LIGHTS),
                     (41, AXON_LIGHTS),
                     (40, SARI_LIGHTS),

@@ -944,7 +944,7 @@ fn scene_cost() {
         }
         if !spans.is_empty() {
             print!("stage {current} {next}");
-            for i in 0..6 {
+            for i in 0..spans[0].len() {
                 let mut sample: Vec<_> = spans.iter().map(|p| p[i]).collect();
                 print!(" {:.3}", percentile(&mut sample, 0.5));
             }

@@ -41,7 +41,21 @@
     let twist=select(2.37,select(-1.48,0.42,group==2u),group>0u);
     let tilt=side*(1.41*(local-0.5)+0.257*s.tone.w+0.416*branch);
     let angle=tilt+side*twist*(0.44+0.56*arc)*phase;
-    let direction=turn(aim,angle)*inverseSqrt(0.086+dot(aim,aim));
+    var direction=turn(aim,angle)*inverseSqrt(0.086+dot(aim,aim));
+    var bend=side*twist*(0.91-0.38*b-0.19*branch);
+    // Eject from the live wire away from the cave's vanishing point.
+    let cave=smoothstep(0.41,0.93,worldWeight(46.));
+    if cave>0. {
+        let g=gyroidFlight();
+        let lift=vec2f(0.,0.18*s.gesture.z*s.poise.y*s.transport.w);
+        let centerLine=turn(-g.lens*g.sway,g.tilt+lean());
+        let ray=relative-(centerLine+lift)*lensScale();
+        let radial=ray*inverseSqrt(0.0029+dot(ray,ray));
+        let sweep=select(0.73,select(-1.09,0.71,group==2u),group>0u);
+        let bias=side*(sweep*(0.41+phase*0.39)+0.69*(local-0.5)+0.23*branch);
+        direction=mix(direction,turn(radial,bias),cave);
+        bend=mix(bend,-1.49*side*sweep*(0.49+0.729*b),cave);
+    }
     let normal=vec2f(-direction.y,direction.x);
     let along=f32(vertex/2u)/18.;
     let reach=phase*(1.39-0.39*phase);
@@ -49,7 +63,6 @@
     let tail=0.63+0.24*fast+0.11*b;
     let step=1.-tail*(1.-along);
     let sweep=step*reach*distance;
-    let bend=side*twist*(0.91-0.38*b-0.19*branch);
     let curve=sweep*(1.-step)*bend;
     let tangent=direction+(1.-2.*step)*bend*normal;
     let axis=vec2f(-tangent.y,tangent.x)*inverseSqrt(max(0.00001,dot(tangent,tangent)));
@@ -63,12 +76,12 @@
     let amplitude=velocity*(1.+0.91*side*pan);
     let fade=smoothstep(0.,0.16,phase)*(1.-smoothstep(0.28,1.,phase));
     let fadeOut=1.-smoothstep(0.88,1.06,max(abs(xy.x),abs(xy.y)));
-    let light=(0.106+0.19*power+0.12*b)*(0.31+0.68*along+0.89*jewel)*(0.51+0.49*c);
+    let light=(1.+1.31*cave)*(0.106+0.19*power+0.12*b)*(0.31+0.68*along+0.89*jewel)*(0.51+0.49*c);
     let core=select(vec3f(1.67,0.47,0.026),select(vec3f(0.092,1.27,1.46),vec3f(0.71,0.281,1.58),group==2u),group>0u);
     let color=mix(core,vec3f(1.39,1.23,1.64),0.54*jewel);
     let vignette=smoothstep(0.,0.47,along)*(1.-smoothstep(0.89,1.,along));
     let gain=fade*fadeOut*amplitude*light*s.orbit.z*vignette;
-    return Wire(vec4f(pos,0.,1.),pigment(color)*gain,edge,width,0.);
+    return Wire(camera(pos),pigment(color)*gain,edge,width,0.);
 }
 
 @fragment fn ember(w:Wire) -> @location(0) vec4f {

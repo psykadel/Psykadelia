@@ -256,7 +256,9 @@ fn arrangement_grid(piece: usize) -> (Vec<(usize, usize)>, [Vec<usize>; 3]) {
 fn mixed_accents() {
     for (piece, pcm) in pieces().into_iter().enumerate() {
         let (windows, grid) = arrangement_grid(piece);
-        let mut stats: [Vec<usize>; 3] = Default::default();
+        // Measure the actual visual launches against the kick track too.
+        // A successful metrical estimate need not move the picture.
+        let mut stats: [Vec<usize>; 4] = Default::default();
         let mut analyzer = Analyzer::new(RATE as f32);
         for (i, chunk) in pcm.chunks_exact(HOP).enumerate() {
             let sample = (i + 1) * HOP;
@@ -269,8 +271,11 @@ fn mixed_accents() {
                     out.push(sample);
                 }
             }
+            if analyzer.music.journey.movement.marks[0][0] == 0. {
+                stats[3].push(sample);
+            }
         }
-        for (lane, expected) in grid.iter().enumerate() {
+        for (lane, expected) in grid.iter().chain([&grid[0]]).enumerate() {
             let mut missed = Vec::new();
             let mut timings = Vec::new();
             let hits = &stats[lane];
@@ -291,11 +296,11 @@ fn mixed_accents() {
             assert!(!timings.is_empty());
             println!("piece={} lane={lane} marked={total} matched={found} missed={} extra={} recall={:.3} precision={:.3} onset_samples_ms_p50={:.2} p95={:.2}",piece+1,missed.len(),extra.len(),found as f32/total as f32,found as f32/hits.len().max(1) as f32,super::percentile(&mut timings,0.5),super::percentile(&mut timings,0.95));
             println!("misses={missed:.3?} extras={extra:.3?}");
-            // Low-frequency note attacks are intentional cues too. Only
-            // check timing and coverage against the marked kicks here.
-            assert!(found * 100 >= [89, 84, 78][lane] * total);
-            assert!(found * 100 >= [0, 84, 91][lane] * hits.len());
-            assert!(super::percentile(&mut timings, 0.95) < [22., 15., 13.][lane]);
+            // Real bass-note attacks also launch waves. Bound the extra
+            // launches while keeping nearly every marked drum audible in motion.
+            assert!(found * 100 >= [89, 84, 78, 97][lane] * total);
+            assert!(found * 100 >= [0, 84, 91, 60][lane] * hits.len());
+            assert!(super::percentile(&mut timings, 0.95) < [22., 15., 13., 22.][lane]);
         }
     }
 }

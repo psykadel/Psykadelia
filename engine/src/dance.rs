@@ -101,16 +101,21 @@ impl Dancer {
             for age in &mut lane[0] {
                 *age = (*age + dt).min(8.);
             }
+            let (strike, peak) = if i == 0 {
+                (r.impact, r.impact_peak)
+            } else {
+                (r.strikes[i], r.percussion[i])
+            };
             // Late peaks brighten the same event without changing its origin.
-            if r.strikes[i] > 0. {
+            if strike > 0. {
                 lane[0].rotate_right(1);
                 lane[1].rotate_right(1);
                 m.side[i].rotate_right(1);
                 lane[0][0] = 0.;
-                lane[1][0] = r.percussion[i];
+                lane[1][0] = peak;
                 m.side[i][0] = r.placement[i];
             } else if lane[0][0] < 0.033 {
-                lane[1][0] = lane[1][0].max(r.percussion[i]);
+                lane[1][0] = lane[1][0].max(peak);
                 smooth(&mut m.side[i][0], r.placement[i], dt, 0.011);
             }
         }
@@ -308,6 +313,50 @@ mod tests {
                     sign * m.side[0][0] > 0.94 && sign * m.side[2][0] < -0.94,
                     "{rate} {m:?}"
                 );
+            }
+        }
+    }
+
+    #[test]
+    fn a_kick_under_a_wide_bass_note_still_moves_the_picture() {
+        // The held note cancels in mono. Each kick begins at a different phase.
+        // Bright ticks continue independently through the gaps.
+        let strikes = [0.508, 0.873, 1.411, 1.547, 2.235, 2.611, 3.317, 3.778];
+        for rate in [44100, 48000, 96000, 192000] {
+            for gain in [0.13, 0.89] {
+                let mut a = Analyzer::new(rate as f32);
+                let mut marks = Vec::new();
+                for i in 0..4 * rate / HOP {
+                    let samples: [_; HOP] = std::array::from_fn(|k| {
+                        let t = (i * HOP + k) as f32 / rate as f32;
+                        let bass = 0.24 * (TAU * 91. * t).sin();
+                        let tick = 0.06 * (TAU * 6875. * t).sin() * (-48. * (t % 0.213)).exp();
+                        let age = strikes
+                            .iter()
+                            .rev()
+                            .find(|&&s| s <= t)
+                            .map_or(4., |s| t - s);
+                        let sweep = 75. * age + 1.91 * (1. - (-53. * age).exp());
+                        let kick = 0.38 * (TAU * sweep).sin() * (-16. * age).exp();
+                        [gain * (kick + bass + tick), gain * (kick - bass + tick)]
+                    });
+                    let end = (i + 1) as f64 * HOP as f64 / rate as f64;
+                    a.push(&samples, end);
+                    if end > 0.3 && a.music.journey.movement.marks[0][0] == 0. {
+                        marks.push(end as f32);
+                    }
+                }
+                assert_eq!(
+                    marks.len(),
+                    strikes.len(),
+                    "rate={rate}, gain={gain}, {marks:?}"
+                );
+                for (observed, strike) in marks.iter().zip(strikes) {
+                    assert!(
+                        (0.0..0.020).contains(&(observed - strike)),
+                        "rate={rate}, gain={gain}, strike={strike}, marks={marks:?}"
+                    );
+                }
             }
         }
     }

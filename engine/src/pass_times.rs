@@ -4,7 +4,7 @@
 //! Use fenced wall time without counters for end-to-end measurements.
 use wgpu::*;
 
-const PASSES: u32 = 5;
+const PASSES: u32 = 6;
 const BYTES: u64 = PASSES as u64 * 2 * 8;
 
 pub struct Counters {
@@ -49,7 +49,8 @@ impl Counters {
             "Dream" => 2,
             "Gather" => 4,
             "Diffuse" => 6,
-            "Spectral Tide" => 8,
+            "Dreamstate" => 8,
+            "Spectral Tide" => 10,
             _ => unreachable!(),
         };
         RenderPassTimestampWrites {
@@ -58,7 +59,7 @@ impl Counters {
             end_of_pass_write_index: Some(index + 1),
         }
     }
-    pub fn times(&self, d: &Device, q: &Queue) -> [f64; 6] {
+    pub fn times(&self, d: &Device, q: &Queue) -> [f64; PASSES as usize + 1] {
         // Resolve only after the final fragment has completed. A resolve
         // in the original buffer can see the previous frame's timestamp.
         let mut encoder = d.create_command_encoder(&Default::default());
@@ -68,7 +69,7 @@ impl Counters {
         let slice = self.mapped.slice(..);
         slice.map_async(MapMode::Read, |result| result.unwrap());
         d.poll(Maintain::Wait);
-        let mut result = [0.; 6];
+        let mut result = [0.; PASSES as usize + 1];
         {
             let range = slice.get_mapped_range();
             let data: &[u64] = bytemuck::cast_slice(&range);
@@ -82,7 +83,7 @@ impl Counters {
                 result[n] = (pair[1] - end) as f64 * scale;
                 end = pair[1];
             }
-            result[5] = (end - data[0]) as f64 * scale;
+            result[PASSES as usize] = (end - data[0]) as f64 * scale;
         }
         self.mapped.unmap();
         result
