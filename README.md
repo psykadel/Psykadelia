@@ -12,7 +12,7 @@ A psychedelic music visualizer for Mac.
 
 Download the `.dmg` installer from the release page. Open it, drag Psykadelia into **Applications**, then open the app. Requires macOS 14.2 or later.
 
-If macOS says it can’t verify Psykadelia, continue only if you trust the download. Go to **System Settings → Privacy & Security**, scroll down and click **Open Anyway**. [More about this warning](https://support.apple.com/en-us/102445)
+If macOS says it can’t verify Psykadelia, continue only if you trust the download (you can trust it - says this random dude on the Internet). Go to **System Settings → Privacy & Security**, scroll down and click **Open Anyway**. [More about this warning](https://support.apple.com/en-us/102445)
 
 ## Play
 
