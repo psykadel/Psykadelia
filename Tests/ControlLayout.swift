@@ -53,6 +53,21 @@ private enum LayoutTests {
         }
         check([ui.welcome, ui.enable, ui.bar, ui.fullscreen, ui.source, ui.hue])
         precondition(box(ui.hue).maxX < box(ui.source).minX && ui.hue.image != nil)
+        let barHeight = box(ui.bar).height
+        for active in [true, false] {
+            ui.setHue(active: active, busy: true)
+            check([ui.hue])
+            precondition(ui.hue.title == "Hue…" && box(ui.bar).height == barHeight)
+            ui.setHue(active: active, busy: false)
+            check([ui.hue])
+            let title = ui.hue.attributedTitle
+            let arrow = title.attribute(.attachment, at: title.length - 1, effectiveRange: nil) as? NSTextAttachment
+            guard let arrow, let font = ui.hue.font, arrow.image != nil else {
+                preconditionFailure("Missing Hue menu chevron")
+            }
+            precondition(abs(arrow.bounds.midY - font.capHeight / 2) < 0.5)
+            precondition(box(ui.bar).height == barHeight)
+        }
         precondition(!box(ui.bar).intersects(box(ui.welcome)), "Welcome overlaps the bar in \(size)")
         precondition(!box(ui.fullscreen).intersects(box(ui.source)))
         precondition(ui.enable.keyEquivalent == "\r" && ui.source.accessibilityLabel() == "System Audio")

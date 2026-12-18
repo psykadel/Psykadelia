@@ -137,7 +137,17 @@ final class Controls {
     func setHue(active: Bool, busy: Bool) {
         hue.image = symbol(active ? "sun.max" : "lightbulb", "Philips Hue")
         hue.contentTintColor = active ? .systemTeal : .labelColor
-        hue.title = busy ? "Hue…" : "Hue ⌄"
+        let title = NSMutableAttributedString(string: busy ? "Hue…" : "Hue ")
+        if !busy, let font = hue.font,
+           let image = symbol("chevron.down", "").withSymbolConfiguration(.init(pointSize: 8, weight: .bold)) {
+            // Center on the capital H instead of the text baseline.
+            let arrow = NSTextAttachment()
+            arrow.image = image
+            arrow.bounds = NSRect(origin: NSPoint(x: 0, y: (font.capHeight - image.size.height) / 2),
+                                  size: image.size)
+            title.append(NSAttributedString(attachment: arrow))
+        }
+        hue.attributedTitle = title
         hue.toolTip = active ? "Philips Hue syncing" : "Philips Hue"
     }
     func reveal() {
