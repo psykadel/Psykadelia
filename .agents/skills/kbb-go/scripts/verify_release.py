@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read-only check of Psykadelia's macOS release asset against its tested installer."""
+"""Read-only checks for the native Psykadelia package on GitHub."""
 
 import argparse
 import hashlib
@@ -11,6 +11,12 @@ import sys
 
 REPO = "psykadel/Psykadelia"
 API = ["gh", "api", "--hostname", "github.com", "--method", "GET"]
+STABLE = re.compile(r"v(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}")
+SUFFIX = {"darwin": "macOS-Universal.dmg", "win32": "Windows-x64.zip"}
+
+
+class AlreadyPublished(Exception):
+    """Switch to local verification and installation without any GitHub writes."""
 
 
 def require(condition, message):
@@ -21,6 +27,34 @@ def require(condition, message):
 def get(path):
     endpoint = f"repos/{REPO}" + (f"/{path}" if path else "")
     return json.loads(subprocess.check_output(API + [endpoint]))
+
+
+def filename(tag, host):
+    return f"Psykadelia-{tag}-{SUFFIX[host]}"
+
+
+def latest_native(host):
+    pages = json.loads(subprocess.check_output(
+        API + ["--paginate", "--slurp", f"repos/{REPO}/releases?per_page=100"]))
+    candidates = {}
+    for page in pages:
+        for release in page:
+            tag = release["tag_name"]
+            if release["draft"] or release["prerelease"] or not STABLE.fullmatch(tag):
+                continue
+            if any(a["name"] == filename(tag, host) for a in release["assets"]):
+                version = tuple(map(int, tag[1:].split(".")))
+                require(version not in candidates, "Duplicate stable version")
+                candidates[version] = release
+    return candidates[max(candidates)] if candidates else None
+
+
+def tag_commit(tag):
+    ref = get(f"git/ref/tags/{tag}")["object"]
+    if ref["type"] == "tag":
+        ref = get(f"git/tags/{ref['sha']}")["object"]
+    require(ref["type"] == "commit", "Tag does not resolve to a commit")
+    return ref["sha"]
 
 
 def fingerprint(stream):
@@ -41,79 +75,137 @@ def local_fingerprint(path):
     return size, digest
 
 
+def remote_fingerprint(asset):
+    asset_id = int(asset["id"])
+    command = API + ["-H", "Accept: application/octet-stream",
+                     f"repos/{REPO}/releases/assets/{asset_id}"]
+    with subprocess.Popen(command, stdout=subprocess.PIPE) as download:
+        remote = fingerprint(download.stdout)
+        require(download.wait() == 0, f"Download failed: {asset['name']}")
+    return remote
+
+
+def reject_duplicate(host, sha, size, digest):
+    release = latest_native(host)
+    if release is None:
+        return
+    tag = release["tag_name"]
+    matches = [a for a in release["assets"] if a["name"] == filename(tag, host)]
+    require(len(matches) == 1 and matches[0]["state"] == "uploaded" and matches[0]["size"] > 0,
+            "Invalid native package on the latest applicable release")
+    asset = matches[0]
+    commit = tag_commit(tag)
+    same = commit == sha
+    if not same and asset["size"] == size:
+        if asset.get("digest"):
+            same = asset["digest"] == "sha256:" + digest
+        else:
+            same = remote_fingerprint(asset) == (size, digest)
+    if same:
+        raise AlreadyPublished(f"Already published {asset['name']} at {commit}. "
+                               f"Use --reuse {release['id']} for {release['html_url']}")
+
+
 def check_asset(asset, path, size, digest):
     name = path.name
     require(asset["size"] == size, f"Size mismatch: {name}")
     require(asset["state"] == "uploaded", f"Upload incomplete: {name}")
     if asset.get("digest"):
         require(asset["digest"] == "sha256:" + digest, f"GitHub digest mismatch: {name}")
-
-    asset_id = int(asset["id"])
-    command = API + ["-H", "Accept: application/octet-stream",
-                     f"repos/{REPO}/releases/assets/{asset_id}"]
-    with subprocess.Popen(command, stdout=subprocess.PIPE) as download:
-        remote = fingerprint(download.stdout)
-        require(download.wait() == 0, f"Download failed: {name}")
-    require(remote == (size, digest), f"Downloaded bytes differ: {name}")
+    require(remote_fingerprint(asset) == (size, digest), f"Downloaded bytes differ: {name}")
     print(f"{digest}  {name}  ({size} bytes)")
 
 
-def verify(args):
+def verify(args, host):
+    require(host in SUFFIX, "Run Go on Windows or macOS")
     tag, sha = args.tag, args.sha
-    require(re.fullmatch(r"v(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}", tag),
-            "Expected a stable vX.Y.Z tag")
+    require(STABLE.fullmatch(tag), "Expected a stable vX.Y.Z tag")
     require(re.fullmatch(r"[a-f0-9]{40}", sha), "Expected a full commit SHA")
+    require(not args.notarized or host == "darwin", "--notarized is macOS only")
+    require(not args.signed or host == "win32", "--signed is Windows only")
     visibility = get("")["visibility"]
     require(visibility in ("private", "public"), "Unknown repository visibility")
-    if not args.notarized:
-        require(visibility == "private", "Local signing requires a private repository")
-    path = args.directory / f"Psykadelia-{tag}-macOS-Universal.dmg"
+    if host == "darwin" and visibility == "public":
+        require(args.notarized, "Public macOS releases require verified signing and notarization")
+    path = args.directory / filename(tag, host)
     size, digest = local_fingerprint(path)
-    if args.preflight:
+    if args.preflight or args.attach is not None or args.draft is not None:
         require(get("git/ref/heads/main")["object"]["sha"] == sha, "main changed")
+        reject_duplicate(host, sha, size, digest)
+    if args.preflight:
         print(f"{visibility}  {digest}  {path.name}  ({size} bytes)")
         return
 
     draft = args.draft is not None
-    release_id = args.draft if draft else args.published
+    release_id = next(i for i in (args.draft, args.attach, args.published, args.reuse)
+                      if i is not None)
     require(release_id > 0, "Invalid release ID")
     release = get(f"releases/{release_id}")
     require(release["id"] == release_id and release["name"] == release["tag_name"] == tag,
             "Wrong release ID, title or tag")
     require(release["draft"] is draft and release["prerelease"] is False,
             "Unexpected draft or prerelease status")
-    require(release["target_commitish"] == sha, "Wrong release target")
-    if not args.notarized:
+    # A live tag is authoritative. GitHub can retain the branch used to create it.
+    if draft:
+        require(release["target_commitish"] == sha, "Wrong draft target")
+    if args.attach is None:
         body = (release.get("body") or "").lower()
-        require("gatekeeper" in body and "not been notarized" in body,
-                "Missing Gatekeeper or notarization warning for local signing")
+        if host == "darwin" and not args.notarized:
+            require("gatekeeper" in body and "not been notarized" in body,
+                    "Missing Gatekeeper or notarization warning for local signing")
+        if host == "win32" and not args.signed:
+            require("unsigned" in body and "smartscreen" in body,
+                    "Missing unsigned Windows build warning")
+        if host == "win32" and (visibility == "public" or args.reuse is None):
+            require(re.search(rf"\b{digest}\b", body), "Missing or incorrect Windows ZIP SHA-256 in notes")
     if not draft:
-        ref = get(f"git/ref/tags/{tag}")["object"]
-        if ref["type"] == "tag":
-            ref = get(f"git/tags/{ref['sha']}")["object"]
-        require(ref["type"] == "commit" and ref["sha"] == sha, "Wrong tag commit")
-        require(get("releases/latest")["id"] == release_id, "Not the latest stable release")
+        require(tag_commit(tag) == sha, "Wrong tag commit")
+        latest = latest_native(host) if args.reuse is not None else get("releases/latest")
+        require(latest and latest["id"] == release_id, "Not the latest applicable stable release")
 
     assets = release["assets"]
-    require(len(assets) == 1 and assets[0]["name"] == path.name,
-            "Expected only the Universal macOS DMG for this tag")
-    check_asset(assets[0], path, size, digest)
+    by_name = {asset["name"]: asset for asset in assets}
+    allowed = {filename(tag, platform) for platform in SUFFIX}
+    require(len(by_name) == len(assets) and by_name.keys() <= allowed,
+            "Unexpected or duplicate release assets")
+    require(all(a["state"] == "uploaded" and a["size"] > 0 for a in assets),
+            "Incomplete release asset")
+    if args.attach is not None:
+        require(release.get("immutable") is False, "Cannot add to an immutable or unknown release")
+        require(len(assets) == 1 and path.name not in by_name,
+                "Expected only the other platform's package")
+        print(f"Ready to add {path.name}  {digest}  ({size} bytes)")
+    else:
+        require(path.name in by_name, f"Missing {path.name}")
+        require(not draft or len(assets) == 1, "Only publish the native package from a draft")
+        check_asset(by_name[path.name], path, size, digest)
     print(release["html_url"])
 
 
-def main():
+def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("tag")
     parser.add_argument("sha")
-    parser.add_argument("directory", type=Path, help="Directory of the tested DMG")
+    parser.add_argument("directory", type=Path, help="Directory of the tested native package")
     parser.add_argument("--notarized", action="store_true",
                         help="Only for a separately verified Developer ID signed and notarized build")
+    parser.add_argument("--signed", action="store_true",
+                        help="Only for a separately verified Authenticode-signed Windows build")
     stage = parser.add_mutually_exclusive_group(required=True)
-    stage.add_argument("--preflight", action="store_true", help="Check visibility, main and the local DMG")
+    stage.add_argument("--preflight", action="store_true", help="Check visibility, main and local file")
     stage.add_argument("--draft", type=int, metavar="ID")
+    stage.add_argument("--attach", type=int, metavar="ID", help="Check before adding a missing package")
     stage.add_argument("--published", type=int, metavar="ID")
+    stage.add_argument("--reuse", type=int, metavar="ID", help="Check the latest stable native package")
+    return parser.parse_args(argv)
+
+
+def main():
     try:
-        verify(parser.parse_args())
+        verify(parse_args(), sys.platform)
+    except AlreadyPublished as result:
+        print(result)
+        sys.exit(3)
     except (ValueError, KeyError, TypeError, OSError, subprocess.CalledProcessError) as error:
         sys.exit(f"Release verification failed: {error}")
 

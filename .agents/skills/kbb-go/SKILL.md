@@ -1,99 +1,96 @@
 ---
 name: kbb-go
-description: Build, test and publish Psykadelia’s stable macOS Universal DMG on GitHub and update the local app in Applications. Use when asked to ship Psykadelia or run its release workflow.
+description: Commit and push release changes, then build, test, publish and install Psykadelia for this Windows PC or Mac. Use when asked to ship Psykadelia or run its release workflow.
 ---
 
 # Go
 
-An explicit `$kbb-go` release invocation or direct publish request authorizes this release's tag, draft, upload and publication in `psykadel/Psykadelia` and installation of the verified latest stable release at `/Applications/Psykadelia.app`. Creating, editing, reviewing or previewing the skill authorizes neither publication nor installation. Leave source commits, branch pushes, repository visibility and CI settings alone unless separately requested.
+One invocation publishes the reviewed source changes, ships **this computer's platform** when it has changed and updates the local app. If GitHub already has the same release, leave its tags, notes and packages untouched. Never wait for another computer, require its package, or leave a successful run in draft.
 
-Ship **macOS only**. Publish one self-contained `Psykadelia-vX.Y.Z-macOS-Universal.dmg`. Skip Windows entirely. Test-launch on Apple silicon. Verify the Intel slice statically, with no Intel launch or Rosetta installation required.
+An explicit `$kbb-go` release invocation authorizes committing the reviewed release changes on `main` and pushing them to `origin/main` in `psykadel/Psykadelia`. A release invocation or direct publish request authorizes this platform's tag, upload, release notes, publication and verified local update, including adding a missing package to a matching live release. Creating, editing, reviewing or previewing the skill alone authorizes none of those writes. Leave repository visibility and CI settings alone.
 
-## Choose the version
+Read `AGENTS.md`. Detect the native host and follow only its guide. Run builds and checks locally with silent synthetic inputs wherever possible.
 
-1. Read `AGENTS.md`. Check the remote, GitHub permissions, visibility and local status. Fetch `origin/main`, pin its full SHA and identify any excluded local work.
-2. Review `gh api --hostname github.com --paginate repos/psykadel/Psykadelia/releases` and `git ls-remote --tags origin`. Compare the latest stable release with the numerically highest stable SemVer. Check drafts and prereleases for collisions. Inspect commits and the actual diff since the applicable stable tag. Resolve unclear scope or conflicting histories before shipping.
-3. Bump MAJOR for breaking changes, MINOR for compatible features or PATCH for compatible fixes. Use the highest applicable bump and reset lower fields to zero. For a first release, reconcile product history, `Resources/Info.plist` and `engine/Cargo.toml`.
-4. Use `vX.Y.Z` for both tag and title. Never move an existing tag. If this SHA already has a stable release or nothing releasable changed, skip building and publishing. Continue to [Update Applications](#update-applications) with the existing latest stable release. If none exists, report that and leave Applications unchanged.
+| Host | Guide | Native asset |
+| --- | --- | --- |
+| Windows 11 x64 | [Windows](references/windows.md) | `Psykadelia-vX.Y.Z-Windows-x64.zip` |
+| macOS on Apple silicon | [macOS](references/macos.md) | `Psykadelia-vX.Y.Z-macOS-Universal.dmg` |
 
-## Build the Universal app
+Stop on an unsupported host. Use the current skill's helpers and clean exports of the pinned source. Require the native build inputs in that commit. Never mix local work into a release. Use an authenticated GitHub CLI. If `gh` is missing on Windows, use the official `cli/cli` Windows amd64 ZIP verified against the release checksums under `.tools` and add its binary directory to this process's PATH only. Never print credentials.
 
-- Use clean exports of the pinned SHA for each architecture. Run `./script/test.sh` and the music, graphics, layout, expression, transitions and motion suites with silent synthetic inputs.
-- The current `script/package.sh` only makes an arm64 ZIP. Use the pinned project-local Rust toolchain from `script/env.sh`. Add the `x86_64-apple-darwin` target to the isolated build if needed. Build locked release libraries for each architecture. SwiftPM links `engine/target/release/libtide.a`, so place the matching library there in each export before building Swift and the C bridge. For Intel use `swift build -c release --triple x86_64-apple-macosx14.2`, adjusting the minimum OS if it changes.
-- Strip debug paths, merge the executables with `lipo -create`, and set the bundle short version to `X.Y.Z`. Include the icon, license, third-party notices and Rust library notices as in `script/build_and_run.sh`. Check every Mach-O for arm64 and x86_64 with `lipo -archs` and inspect linked libraries for both architectures.
+## Prepare and publish the source
 
-## Sign and package
+1. Check the native host, current branch, fetch and push URLs, GitHub CLI authentication, repository permissions and visibility. Require `main`, the intended repository and known visibility. Fetch with `git fetch --no-prune --no-tags origin refs/heads/main:refs/remotes/origin/main`. Check release history and tags as described below before writing.
+2. Review outgoing commits and all staged, unstaged and untracked changes. Include the intended app, package, tests, documentation and release tooling. Leave unrelated work and staging intact. Exclude credentials, private data, build outputs and local tools. Check the selected diff and run relevant local checks before pushing.
+3. For a release invocation, stage explicit reviewed paths and commit only those paths if changed. Use the repository's commit format. Push reviewed outgoing commits with `git push origin main:refs/heads/main`. Skip empty commits and redundant pushes. Never force-push or overwrite local changes. If histories diverge or the push is rejected, inspect the remote before proceeding.
+4. Fetch again and confirm local `main`, `origin/main` and GitHub's main ref agree. Pin that full SHA and build only a clean export. Report the pushed commit and any excluded work. If release checks later fail, retain the pushed source.
 
-- **Private repository** — Local ad hoc signing is approved. Use `codesign --force --options runtime --sign - --timestamp=none` on the assembled app. Continue without another prompt when Gatekeeper rejects only the expected lack of Developer ID or notarization. Include the warning below. Never weaken system security settings.
-- **Public distribution** — Require Developer ID signing, hardened runtime, notarization, stapled ticket validation and successful Gatekeeper assessment. Never upload a locally signed build to a public repository. Stop if visibility cannot be established.
-- In a fresh packaging folder, place the signed app at `stage/Psykadelia.app`. Set `scripts` to the absolute path of this skill's `scripts` directory. Generate the [installer artwork](scripts/InstallArt.swift) with `swift "$scripts/InstallArt.swift"`. Use the [Finder layout](scripts/dmg_settings.py) with `python3 -m dmgbuild -s "$scripts/dmg_settings.py" Psykadelia "$dmg"`, using an isolated installation of dmgbuild. Preserve the Applications symlink. Avoid Finder changes to the signed app's extended attributes.
-- Run `hdiutil verify`, mount read-only and check the layout, Applications link, version, bundled resources and privacy. Exclude recordings, credentials, device details, debug files and personal paths. Verify the mounted and copied app with `codesign --verify --deep --strict --all-architectures` and assess Gatekeeper on the app and image. Signature-integrity failures, tampering, malware or unexplained rejections always block release.
-- Copy to a clean test Applications folder, unmount and launch through macOS Launch Services with `--synthetic --diagnostics --fullscreen`. Confirm active rendering and audio responsiveness. Check the native audio bridge with a controlled fixture. Record the final tested DMG's byte size and SHA-256.
+## Choose the release
 
-## User-facing notes
+1. Use the pinned commit from the source step. Recheck releases and tags after pushing.
+2. Review `gh api --hostname github.com --paginate repos/psykadel/Psykadelia/releases` and `git ls-remote --tags origin`. Compare GitHub's latest stable release with the numerically highest stable `vX.Y.Z`. Resolve conflicting histories before writing. Independently find the highest stable version with the exact **native** asset. Ignore drafts and prereleases for both baselines.
+3. Before choosing a version or building, resolve the last **native** release's tag to its commit. Compare it with the pinned SHA and inspect the actual diff between the two trees. Ignore changes that do not affect the shipped app or its package, including reverted changes with no net effect. A first supported native build counts as a feature. Use this order of precedence.
 
-Write concise Markdown about actual changes. Omit empty sections and internal chores. Lead with **Breaking changes** and migration instructions when applicable. Include the private warning verbatim for local signing, add the actual Gatekeeper result and state which architecture was launch-tested. Omit the warning for notarized builds.
+| State | Action |
+| --- | --- |
+| Native asset already published for this SHA, or no net change to this platform's release inputs | **Reuse** the existing package. Skip the build, version bump, tag, draft, upload and release edits. |
+| Latest stable tag resolves to this SHA and only the other OS shipped | Build for its version and **add** the missing native asset. If immutable, publish a fresh patch version instead. |
+| This host has releasable changes on a newer SHA | **Publish** a new version from the pinned SHA. |
+| No releasable changes here | **Reuse** the latest stable native package even if a newer release only serves the other OS. If none exists, report that and leave the installation alone. |
 
-```markdown
-## What's New
-One short summary of the improvements.
+For a new tag, bump from the highest stable version across both systems. Use MAJOR for breaking changes, MINOR for compatible features or PATCH for compatible fixes. Take the highest applicable bump and reset lower fields to zero. Reconcile product history, `Resources/Info.plist` and `engine/Cargo.toml` for the first release. Use `vX.Y.Z` for tag and title. Never move a tag. Check all tags, drafts and prereleases for collisions. Resume only this platform's matching interrupted attempt. If an unrelated draft or tag reserves the number, use the next unused patch. Never publish someone else's draft.
 
-### Added
-- New capabilities.
+## Build and verify
 
-### Changed
-- Changes people will notice.
+For **publish** or **add**, follow the native guide to build, test and package. Windows signing is optional for both public and private releases. Record the tested file's size and SHA-256. For **reuse**, download only the named asset to a fresh directory with `gh release download TAG --repo github.com/psykadel/Psykadelia --pattern FILENAME --dir OUT`. Resolve that release's full tag commit. Perform the guide's static integrity, privacy and signing checks without launching anything.
 
-### Fixed
-- Problems resolved.
+Use the [read-only verifier](scripts/verify_release.py) from the project root. Substitute the actual tag, full SHA, package directory and stage below. Use `python` on Windows and `python3` on Mac. Include the native signing flag from the guide on every call when applicable. Compare each reported hash with the tested file. Stop on any failure.
 
-### Installation
-- **macOS:** Open the Universal `.dmg` and drag Psykadelia into Applications.
-- **Private build:** This app is signed locally and has not been notarized by Apple. Gatekeeper may block it from opening.
+```text
+python .agents/skills/kbb-go/scripts/verify_release.py TAG SHA OUT STAGE
 ```
 
-## Publish and verify
+The verifier checks for duplicates at `--preflight`, `--draft` and `--attach`. Exit **3** means the latest stable package for this OS has the same tag commit or identical bytes. Stop all GitHub writes, discard the proposed version and switch to **reuse** with the reported release's tag, SHA and ID. Never bump again to get around a match. Leave any interrupted draft untouched.
 
-Confirm authorization, passing checks under the signing policy above and an unused tag. Set `tag`, `sha`, `out` and `notes` to the selected tag, full SHA, tested DMG directory and Markdown file. Run each step from the project root and stop on failure. Only for a verified Developer ID signed and notarized build, append `--notarized` to every [verifier](scripts/verify_release.py) command.
+For **reuse**, run `--reuse ID` with the selected release ID before any launch. If it passes, smoke-test the verified package and proceed to installation. Report that the release already exists and whether the local copy needed updating. If verification fails, report the discrepancy without publishing a replacement.
 
-```sh
-repo=psykadel/Psykadelia
-verify=.agents/skills/kbb-go/scripts/verify_release.py
-dmg="$out/Psykadelia-$tag-macOS-Universal.dmg"
-python3 "$verify" "$tag" "$sha" "$out" --preflight
-gh release create "$tag" "$dmg" --repo "github.com/$repo" --target "$sha" --title "$tag" --notes-file "$notes" --draft
-id=$(gh release view "$tag" --repo "github.com/$repo" --json databaseId --jq .databaseId)
-python3 "$verify" "$tag" "$sha" "$out" --draft "$id"
+For either write path, run `--preflight`, confirm release authorization and recheck remote state immediately before writing. Keep notes concise. Describe actual user-visible changes since the last native version, lead with breaking changes and migration steps, and include the native installation and signing details. Exclude personal data, local paths, debug files, credentials and recordings.
+
+## Publish a new version in this run
+
+Use a temporary draft solely for the upload integrity check. Complete these steps on the current machine without user coordination. Substitute actual values, quote paths and check each exit status.
+
+```text
+gh release create TAG PACKAGE --repo github.com/psykadel/Psykadelia --target SHA --title TAG --notes-file NOTES --draft
+gh release view TAG --repo github.com/psykadel/Psykadelia --json databaseId --jq .databaseId
 ```
 
-Review the draft notes, compare the downloaded hash with the tested hash, and ensure any newly created tag resolves to the pinned SHA. Reconfirm visibility and unchanged main immediately before publishing.
+Review the draft notes. Confirm any existing tag resolves to the pinned SHA. Run `--draft ID` to check the uploaded bytes, visibility and unchanged main immediately before publishing. One native asset is sufficient.
 
-```sh
-python3 "$verify" "$tag" "$sha" "$out" --preflight
-gh api --hostname github.com --method PATCH "repos/$repo/releases/$id" -F draft=false -F prerelease=false -f make_latest=true --silent
-python3 "$verify" "$tag" "$sha" "$out" --published "$id"
+```text
+gh api --hostname github.com --method PATCH repos/psykadel/Psykadelia/releases/ID -F draft=false -F prerelease=false -f make_latest=true --silent
 ```
 
-Verify the published checksum, tag commit and latest status before updating Applications.
+Run `--published ID` to check the live package, tag commit and latest status.
 
-On ambiguous writes, inspect remote state before retrying. Preserve incomplete drafts and report their IDs. Resume only a matching draft. Upload only a missing DMG and repeat draft verification. If bytes differ, hold publication and request approval before replacing anything. Report a post-publication discrepancy with the live URL immediately. Never silently overwrite assets or delete releases.
+## Add to a live release
 
-## Update Applications
+Run `--attach ID` to confirm the latest stable release is mutable, tags the pinned SHA and contains only the other package. Record its asset ID, digest, title and notes. Keep the release live. Append only this platform's changes, installation steps and required warning to a copy of the current notes. Recheck for concurrent edits. Skip the edit if that section is already present from an interrupted upload.
 
-For a new release, use the exact DMG that passed `--published`. When reusing a release, get its ID and tag from `repos/psykadel/Psykadelia/releases/latest`, resolve the tag's full commit SHA and download its Universal DMG into a fresh directory. Apply the same signing, Gatekeeper and image checks above. Run the [verifier](scripts/verify_release.py) with `--published` using that release's ID, tag, SHA and directory. Use `--notarized` only after verifying Developer ID signing and notarization.
-
-Only after verification succeeds, set `dmg` to that image and `tag` to its verified tag. Confirm the SHA-256 still matches. From the project root run the [local installer](scripts/InstallApp.swift) on the read-only mount. Never substitute a development build or disable macOS security checks.
-
-```sh
-(
-  set -eu
-  mountpoint=$(mktemp -d)
-  hdiutil attach -readonly -nobrowse -noautoopen -mountpoint "$mountpoint" "$dmg"
-  trap 'hdiutil detach "$mountpoint" && rmdir "$mountpoint"' EXIT
-  swift .agents/skills/kbb-go/scripts/InstallApp.swift "$mountpoint/Psykadelia.app" "$tag"
-)
+```text
+gh release edit TAG --repo github.com/psykadel/Psykadelia --notes-file MERGED_NOTES
 ```
 
-The installer leaves an identical copy alone, refuses downgrades and unrelated bundles, and checks the staged copy before swapping it into place. It requests a normal quit and reopens the app only if that copy was running. It rolls back a failed installation check. Never force-quit or delete the installed app to work around a failure.
+Confirm the merged notes are live and recheck `--attach ID` immediately before upload. Never use `--clobber`.
 
-Return the **GitHub Release URL**, version, test results, signing limitations and local installation result with path and version. Report local failures separately. Leave a verified live release intact and retry only the local update after resolving the issue.
+```text
+gh release upload TAG PACKAGE --repo github.com/psykadel/Psykadelia
+```
+
+Run `--published ID` and confirm the other asset and previous notes remain intact. If upload fails, inspect remote state. If the package is definitely absent and the notes still match your edit exactly, restore the saved notes. Report any partial live change.
+
+## Install and report
+
+Only after `--published` or `--reuse` succeeds, install the exact verified package using the native guide. Report the live URL, version, platform, checks, signing limitations and local installation path and result. Keep it brief.
+
+On ambiguous writes inspect remote state before retrying. Resume only an exact tag, SHA and platform match. Upload only a missing package and reverify. Preserve incomplete drafts on failure and report their IDs. Never replace differing bytes or delete releases. Report any live discrepancy immediately with its URL. Leave a verified release intact on local failure and retry only installation.
