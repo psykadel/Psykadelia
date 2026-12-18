@@ -29,7 +29,7 @@ class ReleaseTests(unittest.TestCase):
         self.args = [TAG, SHA, temp.name]
         for host in HOSTS:
             (Path(temp.name) / go.filename(TAG, host)).write_bytes(host.encode())
-        self.live = {"id": 7, "tag_name": TAG, "name": TAG, "target_commitish": SHA,
+        self.live = {"id": 7, "tag_name": TAG, "name": f"Windows & macOS {TAG}", "target_commitish": SHA,
                      "draft": False, "prerelease": False, "immutable": False, "html_url": "test",
                      "body": "Gatekeeper. Has not been notarized. Unsigned. SmartScreen. "
                              + hashlib.sha256(b"win32").hexdigest(),
@@ -58,7 +58,8 @@ class ReleaseTests(unittest.TestCase):
         go.verify(go.parse_args(self.args + list(stage)), host)
 
     def test_each_platform_can_publish_alone(self):
-        for host in HOSTS:
+        for host, os_name in (("win32", "Windows"), ("darwin", "macOS")):
+            self.live["name"] = f"{os_name} {TAG}"
             self.live["assets"] = [asset(host)]
             self.live["draft"] = True
             self.check(host, "--preflight")
@@ -70,14 +71,37 @@ class ReleaseTests(unittest.TestCase):
     def test_add_in_either_order_and_verify_only_the_native_bytes(self):
         for host, other in (HOSTS, HOSTS[::-1]):
             self.live["assets"] = [asset(other)]
+            self.live["name"] = f"{go.PLATFORMS[other]} {TAG}"
             self.check(host, "--attach", "7")
             with self.assertRaisesRegex(ValueError, "Missing"):
                 self.check(host, "--published", "7")
+            self.live["name"] = f"Windows & macOS {TAG}"
+            self.check(host, "--attach", "7")
             self.live["assets"].append(asset(host))
             self.check(host, "--published", "7")
             self.assertTrue(self.download.call_args.args[0][-1].endswith(f"/assets/{asset(host)['id']}"))
             with self.assertRaises(go.AlreadyPublished):
                 self.check(host, "--attach", "7")
+
+    def test_legacy_title_only_on_reuse_or_attachment(self):
+        self.live.update(name=TAG, assets=[asset("win32")])
+        self.check("win32", "--reuse", "7")
+        self.check("darwin", "--attach", "7")
+        with self.assertRaisesRegex(ValueError, "title"):
+            self.check("win32", "--published", "7")
+        self.live["draft"] = True
+        with self.assertRaisesRegex(ValueError, "title"):
+            self.check("win32", "--draft", "7")
+
+    def test_title_must_match_version_and_available_platforms(self):
+        self.live["assets"] = [asset("win32")]
+        for title in (f"macOS {TAG}", "Windows v2.9.0", f"Windows & macOS {TAG}"):
+            self.live["name"] = title
+            with self.assertRaisesRegex(ValueError, "title"):
+                self.check("win32", "--published", "7")
+        self.live.update(name=f"Windows {TAG}", assets=[asset(host) for host in HOSTS])
+        with self.assertRaisesRegex(ValueError, "title"):
+            self.check("win32", "--published", "7")
 
     def test_same_commit_blocks_new_tag_even_if_repackaged(self):
         self.api[f"git/ref/tags/{TAG}"]["object"] = {"type": "tag", "sha": "b" * 40}
@@ -139,6 +163,7 @@ class ReleaseTests(unittest.TestCase):
 
     def test_live_annotated_tag_and_draft_target(self):
         self.live["target_commitish"] = "main"
+        self.live["name"] = f"macOS {TAG}"
         self.live["assets"] = [asset("darwin")]
         self.api[f"git/ref/tags/{TAG}"]["object"] = {"type": "tag", "sha": "b" * 40}
         self.api["git/tags/" + "b" * 40] = {"object": {"type": "commit", "sha": SHA}}
@@ -167,7 +192,7 @@ class ReleaseTests(unittest.TestCase):
 
     def test_public_unsigned_windows_requires_warning_and_checksum(self):
         self.api[""]["visibility"] = "public"
-        self.live.update(assets=[asset("win32")], draft=True)
+        self.live.update(name=f"Windows {TAG}", assets=[asset("win32")], draft=True)
         self.check("win32", "--preflight")
         self.check("win32", "--draft", "7")
         self.live["draft"] = False

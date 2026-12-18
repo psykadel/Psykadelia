@@ -38,7 +38,9 @@ Stop on an unsupported host. Use the current skill's helpers and clean exports o
 | This host has releasable changes on a newer SHA | **Publish** a new version from the pinned SHA. |
 | No releasable changes here | **Reuse** the latest stable native package even if a newer release only serves the other OS. If none exists, report that and leave the installation alone. |
 
-For a new tag, bump from the highest stable version across both systems. Use MAJOR for breaking changes, MINOR for compatible features or PATCH for compatible fixes. Take the highest applicable bump and reset lower fields to zero. Reconcile product history, `Resources/Info.plist` and `engine/Cargo.toml` for the first release. Use `vX.Y.Z` for tag and title. Never move a tag. Check all tags, drafts and prereleases for collisions. Resume only this platform's matching interrupted attempt. If an unrelated draft or tag reserves the number, use the next unused patch. Never publish someone else's draft.
+For a new tag, bump from the highest stable version across both systems. Use MAJOR for breaking changes, MINOR for compatible features or PATCH for compatible fixes. Take the highest applicable bump and reset lower fields to zero. Reconcile product history, `Resources/Info.plist` and `engine/Cargo.toml` for the first release. Never move a tag. Check all tags, drafts and prereleases for collisions. Resume only this platform's matching interrupted attempt. If an unrelated draft or tag reserves the number, use the next unused patch. Never publish someone else's draft.
+
+Keep `TAG` as `vX.Y.Z` for Git, version comparisons and package filenames. Prefix the GitHub release `TITLE` with the OS, as in `Windows v2.1.0` or `macOS v2.1.0`. When both packages ship together, use `Windows & macOS v2.1.0`. Leave older version-only titles unchanged on reuse.
 
 ## Build and verify
 
@@ -61,33 +63,33 @@ For either write path, run `--preflight`, confirm release authorization and rech
 Use a temporary draft solely for the upload integrity check. Complete these steps on the current machine without user coordination. Substitute actual values, quote paths and check each exit status.
 
 ```text
-gh release create TAG PACKAGE --repo github.com/psykadel/Psykadelia --target SHA --title TAG --notes-file NOTES --draft
+gh release create TAG PACKAGE --repo github.com/psykadel/Psykadelia --target SHA --title "TITLE" --notes-file NOTES --draft
 gh release view TAG --repo github.com/psykadel/Psykadelia --json databaseId --jq .databaseId
 ```
 
-Review the draft notes. Confirm any existing tag resolves to the pinned SHA. Run `--draft ID` to check the uploaded bytes, visibility and unchanged main immediately before publishing. One native asset is sufficient.
+Review the draft title and notes. Keep the version tag and pinned target explicit on draft edits and publication. Confirm any existing tag resolves to the pinned SHA. Run `--draft ID` to check the title, uploaded bytes, visibility and unchanged main immediately before publishing. One native asset is sufficient.
 
 ```text
-gh api --hostname github.com --method PATCH repos/psykadel/Psykadelia/releases/ID -F draft=false -F prerelease=false -f make_latest=true --silent
+gh api --hostname github.com --method PATCH repos/psykadel/Psykadelia/releases/ID -f tag_name=TAG -f target_commitish=SHA -f "name=TITLE" -F draft=false -F prerelease=false -f make_latest=true --silent
 ```
 
 Run `--published ID` to check the live package, tag commit and latest status.
 
 ## Add to a live release
 
-Run `--attach ID` to confirm the latest stable release is mutable, tags the pinned SHA and contains only the other package. Record its asset ID, digest, title and notes. Keep the release live. Append only this platform's changes, installation steps and required warning to a copy of the current notes. Recheck for concurrent edits. Skip the edit if that section is already present from an interrupted upload.
+Run `--attach ID` to confirm the latest stable release is mutable, tags the pinned SHA and contains only the other package. Record its asset ID, digest, title and notes. Keep the release live. Set `TITLE` to `Windows & macOS TAG` regardless of upload order. Append only this platform's changes, installation steps and required warning to a copy of the current notes. Recheck for concurrent edits. Avoid duplicating an existing section after an interrupted upload. Skip the edit if both the title and notes already match.
 
 ```text
-gh release edit TAG --repo github.com/psykadel/Psykadelia --notes-file MERGED_NOTES
+gh release edit TAG --repo github.com/psykadel/Psykadelia --title "TITLE" --notes-file MERGED_NOTES
 ```
 
-Confirm the merged notes are live and recheck `--attach ID` immediately before upload. Never use `--clobber`.
+Confirm the combined title and merged notes are live and recheck `--attach ID` immediately before upload. Never use `--clobber`.
 
 ```text
 gh release upload TAG PACKAGE --repo github.com/psykadel/Psykadelia
 ```
 
-Run `--published ID` and confirm the other asset and previous notes remain intact. If upload fails, inspect remote state. If the package is definitely absent and the notes still match your edit exactly, restore the saved notes. Report any partial live change.
+Run `--published ID` and confirm the other asset and previous notes remain intact. If upload fails, inspect remote state. If the package is definitely absent and both the title and notes still match your edit exactly, restore the saved title and notes. Report any partial live change.
 
 ## Install and report
 

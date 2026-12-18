@@ -13,6 +13,7 @@ REPO = "psykadel/Psykadelia"
 API = ["gh", "api", "--hostname", "github.com", "--method", "GET"]
 STABLE = re.compile(r"v(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}")
 SUFFIX = {"darwin": "macOS-Universal.dmg", "win32": "Windows-x64.zip"}
+PLATFORMS = {"win32": "Windows", "darwin": "macOS"}
 
 
 class AlreadyPublished(Exception):
@@ -31,6 +32,11 @@ def get(path):
 
 def filename(tag, host):
     return f"Psykadelia-{tag}-{SUFFIX[host]}"
+
+
+def release_title(tag, assets):
+    names = [name for host, name in PLATFORMS.items() if filename(tag, host) in assets]
+    return f"{' & '.join(names)} {tag}"
 
 
 def latest_native(host):
@@ -141,8 +147,8 @@ def verify(args, host):
                       if i is not None)
     require(release_id > 0, "Invalid release ID")
     release = get(f"releases/{release_id}")
-    require(release["id"] == release_id and release["name"] == release["tag_name"] == tag,
-            "Wrong release ID, title or tag")
+    require(release["id"] == release_id and release["tag_name"] == tag,
+            "Wrong release ID or tag")
     require(release["draft"] is draft and release["prerelease"] is False,
             "Unexpected draft or prerelease status")
     # A live tag is authoritative. GitHub can retain the branch used to create it.
@@ -170,6 +176,13 @@ def verify(args, host):
             "Unexpected or duplicate release assets")
     require(all(a["state"] == "uploaded" and a["size"] > 0 for a in assets),
             "Incomplete release asset")
+    titles = {release_title(tag, by_name)}
+    if args.reuse is not None or args.attach is not None:
+        titles.add(tag)  # Older live releases used just the version.
+    if args.attach is not None:
+        # The combined title and notes are staged before the second upload.
+        titles.add(release_title(tag, allowed))
+    require(release["name"] in titles, "Wrong release title for the packaged platforms")
     if args.attach is not None:
         require(release.get("immutable") is False, "Cannot add to an immutable or unknown release")
         require(len(assets) == 1 and path.name not in by_name,

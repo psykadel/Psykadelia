@@ -2,7 +2,7 @@
 
 A psychedelic music visualizer for Mac and Windows.
 
-[Latest release](https://github.com/psykadel/Psykadelia/releases/latest) · [All releases](https://github.com/psykadel/Psykadelia/releases)
+[All releases](https://github.com/psykadel/Psykadelia/releases) (Windows and macOS release separately)
 
 [![A singer, a breaking wave, an owl and a spiral of light](docs/screenshots.jpg)](Verification/Loom/gallery.jpg)
 
