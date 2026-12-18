@@ -10,7 +10,9 @@ let package = Package(
         .executableTarget(name: "Psykadelia", dependencies: ["Bridge"], linkerSettings: [
             .unsafeFlags(["-L", root + "/engine/target/release"]), .linkedLibrary("tide"),
             .linkedFramework("Metal"), .linkedFramework("QuartzCore"), .linkedFramework("CoreAudio"),
-            .linkedFramework("CoreGraphics"), .linkedFramework("IOKit"), .linkedFramework("AppKit")
+            .linkedFramework("AVFoundation"),
+            .linkedFramework("CoreGraphics"), .linkedFramework("IOKit"), .linkedFramework("AppKit"),
+            .linkedFramework("Security"), .linkedFramework("SystemConfiguration")
         ])
     ]
 )

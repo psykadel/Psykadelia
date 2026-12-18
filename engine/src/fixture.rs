@@ -1,7 +1,7 @@
 //! Silent test fixture. No hardware playback.
 use crate::{tide_push, Input};
 use std::f32::consts::TAU;
-fn signal(i: u64) -> [f32; 2] {
+pub(crate) fn signal(i: u64) -> [f32; 2] {
     let t = (i % 1_536_000) as f32 / 48000.;
     let beat = t % 0.50;
     let root = [55., 82.4069, 65.4064, 73.4162][(i / 24000 % 4) as usize];

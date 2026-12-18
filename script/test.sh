@@ -48,5 +48,6 @@ cargo_local build --release --locked --offline
 xcrun clang -O2 -I Sources/Bridge/include Sources/Bridge/Audio.c Tests/AudioBridge.c \
     engine/target/release/libtide.a -framework CoreAudio -framework Metal \
     -framework QuartzCore -framework IOKit -framework AppKit -framework CoreGraphics \
+    -framework Security -framework SystemConfiguration \
     -o .tools/bridge-test
 .tools/bridge-test

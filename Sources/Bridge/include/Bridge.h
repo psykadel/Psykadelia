@@ -10,6 +10,13 @@ typedef struct {
 } Meter;
 Input *tide_input(void);
 void tide_free(Input *);
+typedef struct HueController HueController;
+HueController *tide_hue_open(const Input *);
+char *tide_hue_poll(HueController *);
+void tide_hue_release(char *);
+void tide_hue_choose(HueController *, size_t index);
+void tide_hue_off(HueController *);
+void tide_hue_close(HueController *);
 Meter tide_meter(const Input *);
 void tide_push(const Input *, const float *lr, size_t frames, uint32_t rate, double end);
 typedef struct {

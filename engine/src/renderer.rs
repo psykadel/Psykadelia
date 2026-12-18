@@ -20,19 +20,53 @@ struct Target {
 }
 
 impl Target {
-    // Create and retain the surface only on the host thread. The host
-    // retains its CAMetalLayer until the renderer is destroyed.
+    // The host keeps its native window/layer alive until the surface is dropped.
     unsafe fn open(layer: *mut c_void) -> Result<Self, String> {
+        #[cfg(windows)]
+        {
+            // The Vulkan driver can cache scene pipelines across launches.
+            // DX12 still works on systems without a Vulkan driver.
+            #[cfg(test)]
+            if std::env::var("TIDE_BACKEND").as_deref() == Ok("dx12") {
+                return Self::open_backend(layer, Backends::DX12);
+            }
+            Self::open_backend(layer, Backends::VULKAN)
+                .or_else(|_| Self::open_backend(layer, Backends::DX12))
+        }
+        #[cfg(target_os = "macos")]
+        Self::open_backend(layer, Backends::METAL)
+    }
+
+    unsafe fn open_backend(layer: *mut c_void, backends: Backends) -> Result<Self, String> {
         let instance = Instance::new(&InstanceDescriptor {
-            backends: Backends::METAL,
+            backends,
             ..Default::default()
         });
         let surface = if layer.is_null() {
             None
         } else {
+            #[cfg(target_os = "macos")]
+            let target = SurfaceTargetUnsafe::CoreAnimationLayer(layer);
+            #[cfg(windows)]
+            let target = {
+                use raw_window_handle::{Win32WindowHandle, WindowsDisplayHandle};
+                use std::num::NonZeroIsize;
+                let mut window = Win32WindowHandle::new(NonZeroIsize::new(layer as isize).unwrap());
+                // Vulkan needs both HWND and the module that registered its class.
+                #[cfg(feature = "windows-app")]
+                {
+                    use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+                    let module = GetModuleHandleW(None).map_err(|e| e.to_string())?;
+                    window.hinstance = NonZeroIsize::new(module.0 as isize);
+                }
+                SurfaceTargetUnsafe::RawHandle {
+                    raw_window_handle: window.into(),
+                    raw_display_handle: WindowsDisplayHandle::new().into(),
+                }
+            };
             Some(
                 instance
-                    .create_surface_unsafe(SurfaceTargetUnsafe::CoreAnimationLayer(layer))
+                    .create_surface_unsafe(target)
                     .map_err(|e| e.to_string())?,
             )
         };
@@ -40,7 +74,12 @@ impl Target {
             compatible_surface: surface.as_ref(),
             ..Default::default()
         }))
-        .ok_or("No Metal device")?;
+        .ok_or("No compatible graphics device")?;
+        if let Some(surface) = &surface {
+            if !surface.get_capabilities(&adapter).formats.contains(&FORMAT) {
+                return Err("Unsupported presentation format".into());
+            }
+        }
         let features = adapter.features() & Features::RG11B10UFLOAT_RENDERABLE;
         #[cfg(test)]
         let features = if std::env::var("PASS_TIMES").as_deref() == Ok("1") {
@@ -210,8 +249,8 @@ impl Renderer {
         result
     }
 }
-// A cold Metal cache can take several seconds. Compilation never borrows
-// a surface, an AppKit view, or the audio engine. Closing a window while
+// A cold shader cache can take several seconds. Compilation never borrows
+// a surface, a native window, or the audio engine. Closing a window while
 // this is pending simply drops the receiver, with no wait on the UI thread.
 enum Presentation {
     Preparing(Target, Receiver<SpectralTide>),
@@ -225,7 +264,7 @@ impl Presentation {
         let device = target.device.clone();
         let queue = target.queue.clone();
         std::thread::Builder::new()
-            .name("Psykadelia.Metal".to_owned())
+            .name("Psykadelia.Shaders".to_owned())
             .spawn(move || {
                 let visual = SpectralTide::new(&device, &queue);
                 let _ = send.send(visual);
@@ -256,6 +295,47 @@ impl Presentation {
         }
     }
 }
+#[cfg(windows)]
+pub struct WindowRenderer(Presentation);
+
+#[cfg(windows)]
+impl WindowRenderer {
+    /// # Safety
+    /// The caller owns this HWND on the UI thread and must drop the renderer first.
+    pub unsafe fn open(hwnd: *mut c_void) -> Result<Self, String> {
+        if hwnd.is_null() {
+            return Err("Missing window".into());
+        }
+        Presentation::open(hwnd).map(Self)
+    }
+
+    /// Returns None during background compilation and the audio timestamp on presentation.
+    pub fn draw(
+        &mut self,
+        input: &Input,
+        w: u32,
+        h: u32,
+        time: f32,
+        style: Style,
+    ) -> Result<Option<f64>, &'static str> {
+        match self.0.ready() {
+            0 => Ok(None),
+            1 => {
+                let Presentation::Ready(renderer) = &mut self.0 else {
+                    unreachable!()
+                };
+                let stamp = renderer.present(input, w, h, time, style);
+                if stamp < 0. {
+                    Err("Presentation failed")
+                } else {
+                    Ok(Some(stamp))
+                }
+            }
+            _ => Err("Shader compilation failed"),
+        }
+    }
+}
+
 #[no_mangle]
 unsafe extern "C" fn tide_renderer(layer: *mut c_void) -> *mut Presentation {
     match std::panic::catch_unwind(|| Presentation::open(layer)) {

@@ -30,6 +30,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var link: CADisplayLink?
     private var window: NSWindow!
     private var ui: Controls!
+    private var lighting: HuePicker!
     private var monitor: Any?
     private var timer: Timer?
     private var termination: DispatchSourceSignal?
@@ -40,8 +41,9 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var lastSound = -Double.infinity
     private var lastDraw = 0.0
     private var phase = 0.0
-    private var lastMenu: [Output]?
+    private var lastMenu: [AudioEndpoint]?
     private var lastPinned: String?
+    private var lastRoom = false
     private var lastEnabled = false
     private var animationFailed = false
     private var full: Bool { window.styleMask.contains(.fullScreen) }
@@ -70,6 +72,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         canvas.wantsLayer = true
         root.addSubview(canvas)
         ui = Controls(in: root)
+        lighting = HuePicker(ui: ui, input: input)
         configureControls()
         window.center()
         window.setFrameAutosaveName("Psykadelia")
@@ -111,7 +114,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         link = canvas.displayLink(target: self, selector: #selector(tick))
         link?.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
         link?.add(to: .main, forMode: .common)
-        if CommandLine.arguments.contains("--fullscreen") {
+        if CommandLine.arguments.dropFirst().contains(where: { $0 == "-fullscreen" || $0 == "--fullscreen" }) {
             DispatchQueue.main.async { self.window.toggleFullScreen(nil) }
         }
     }
@@ -170,13 +173,15 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     @objc private func showControls() { ui.reveal(); window.makeFirstResponder(ui.source) }
     @objc private func begin() {
         ui.welcome.isHidden = true
+        ui.hue.isEnabled = !fixture
         window.makeFirstResponder(canvas)
         session.start()
     }
-    @objc private func sleepNow() { link?.isPaused = true; session.sleep() }
+    @objc private func sleepNow() { lighting.off(); link?.isPaused = true; session.sleep() }
     @objc private func wakeNow() { link?.isPaused = false; if !fixture { session.wake() } }
     @objc private func privacy() {
-        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!)
+        let pane = session.room ? "Privacy_Microphone" : "Privacy_ScreenCapture"
+        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?" + pane)!)
     }
     @objc private func toggle() { window.toggleFullScreen(nil); window.makeFirstResponder(canvas) }
     @objc private func choose(_ item: NSMenuItem) {
@@ -184,38 +189,58 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         window.makeFirstResponder(canvas)
         ui.reveal()
     }
+    @objc private func toggleRoom() {
+        guard !fixture else { return }
+        session.toggleRoom()
+        ui.welcome.isHidden = session.enabled
+        ui.hue.isEnabled = session.enabled
+        if !session.enabled { lighting.close(); ui.setHue(active: false, busy: false) }
+        window.makeFirstResponder(canvas)
+        ui.reveal()
+    }
     private func sources() {
-        guard lastMenu != session.devices || lastPinned != session.pinned || lastEnabled != session.enabled else { return }
+        guard lastMenu != session.devices || lastPinned != session.pinned ||
+              lastRoom != session.room || lastEnabled != session.enabled else { return }
         lastMenu = session.devices
         lastPinned = session.pinned
         lastEnabled = session.enabled
+        lastRoom = session.room
+        ui.setRoom(session.room)
         let menu = ui.source.menu!
         while menu.numberOfItems > 1 { menu.removeItem(at: 1) }
         func add(_ name: String, _ uid: String?) {
             let item = menu.addItem(withTitle: name, action: #selector(choose(_:)), keyEquivalent: "")
             item.target = self
             item.representedObject = uid
-            item.state = session.pinned == uid ? .on : .off
+            item.state = !session.room && session.pinned == uid ? .on : .off
         }
-        add("Follow Mac Output", nil)
+        if session.enabled {
+            add("Follow Mac Output", nil)
+        } else {
+            menu.addItem(withTitle: "Enable System Audio", action: #selector(begin), keyEquivalent: "").target = self
+        }
+        let room = menu.addItem(withTitle: "Listen to the Room", action: #selector(toggleRoom), keyEquivalent: "")
+        room.target = self
+        room.state = session.room ? .on : .off
+        guard session.enabled else { return }
         menu.addItem(.separator())
         for output in session.devices { add(output.name, output.uid) }
         if let pinned = session.pinned, !session.devices.contains(where: { $0.uid == pinned }) {
             add("Unavailable Output", pinned)
         }
-        if session.enabled {
-            menu.addItem(.separator())
-            menu.addItem(withTitle: "Retry System Audio", action: #selector(begin), keyEquivalent: "").target = self
-            menu.addItem(withTitle: "Privacy Settings…", action: #selector(privacy), keyEquivalent: "").target = self
-        }
+        menu.addItem(.separator())
+        menu.addItem(withTitle: session.room ? "Retry Microphone" : "Retry System Audio",
+                     action: #selector(begin), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "Privacy Settings…", action: #selector(privacy), keyEquivalent: "").target = self
     }
     private func updateStatus() {
         sources()
         guard !animationFailed else { return }
         switch session.state {
         case .off: ui.notice(nil)
-        case .connecting: ui.notice("Connecting to system audio…")
-        case .missing: ui.notice("Output disconnected. Choose another in System Audio.", actions: true)
+        case .connecting: ui.notice(session.room ? "Connecting to the microphone…" : "Connecting to system audio…")
+        case .missing: ui.notice(session.room ? "Choose a microphone in Sound settings." :
+                                 "Output disconnected. Choose another in System Audio.", actions: true)
         case .failed(let msg): ui.notice(msg, actions: true)
         case .running(let output):
             if preparing, overture != nil {
@@ -265,6 +290,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     @objc private func tick() {
+        lighting.poll()
         guard let renderer, !animationFailed, window.occlusionState.contains(.visible) else { return }
         let now = CACurrentMediaTime()
         let meter = tide_meter(input)
@@ -294,10 +320,12 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
     func windowDidBecomeKey(_ notification: Notification) { ui?.reveal() }
+    func windowDidResignKey(_ notification: Notification) { NSCursor.setHiddenUntilMouseMoves(false) }
     func windowDidEnterFullScreen(_ notification: Notification) { ui.setFull(true) }
     func windowDidExitFullScreen(_ notification: Notification) { ui.setFull(false) }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
     func applicationWillTerminate(_ notification: Notification) {
+        lighting?.close()
         timer?.invalidate()
         syntheticClock?.stop()
         link?.invalidate()

@@ -20,28 +20,36 @@ private func string(_ id: AudioObjectID, _ key: AudioObjectPropertySelector) -> 
     guard let value = read(id, key, Optional<Unmanaged<CFString>>.none) ?? nil else { return nil }
     return value.takeRetainedValue() as String
 }
-struct Output: Equatable {
+struct AudioEndpoint: Equatable {
     let id: AudioObjectID
     let uid: String
     let name: String
     let rate: Double
-    static var current: AudioObjectID { read(system, kAudioHardwarePropertyDefaultOutputDevice, UInt32(0)) ?? 0 }
-    static func all() -> [Output] {
+    let microphone: Bool
+
+    static var defaultOutput: AudioObjectID { read(system, kAudioHardwarePropertyDefaultOutputDevice, UInt32(0)) ?? 0 }
+    static var defaultInput: AudioEndpoint? {
+        guard let id = read(system, kAudioHardwarePropertyDefaultInputDevice, UInt32(0)), id != 0 else { return nil }
+        return endpoint(id, microphone: true)
+    }
+    private static func endpoint(_ id: AudioObjectID, microphone: Bool) -> AudioEndpoint? {
+        var streams = address(kAudioDevicePropertyStreams, microphone ? kAudioObjectPropertyScopeInput : kAudioObjectPropertyScopeOutput)
+        var bytes: UInt32 = 0
+        guard AudioObjectGetPropertyDataSize(id, &streams, 0, nil, &bytes) == 0, bytes > 0,
+              read(id, kAudioDevicePropertyDeviceIsAlive, UInt32(0)) == 1,
+              let uid = string(id, kAudioDevicePropertyDeviceUID), !uid.hasPrefix("Psykadelia-"),
+              let name = string(id, kAudioObjectPropertyName) else { return nil }
+        return AudioEndpoint(id: id, uid: uid, name: name,
+                             rate: read(id, kAudioDevicePropertyNominalSampleRate, 0.0) ?? 0,
+                             microphone: microphone)
+    }
+    static func outputs() -> [AudioEndpoint] {
         var key = address(kAudioHardwarePropertyDevices)
         var size: UInt32 = 0
         guard AudioObjectGetPropertyDataSize(system, &key, 0, nil, &size) == 0, size > 0 else { return [] }
         var devices = [AudioObjectID](repeating: 0, count: Int(size)/4)
         guard AudioObjectGetPropertyData(system, &key, 0, nil, &size, &devices) == 0 else { return [] }
-        return devices.compactMap { id in
-            var streams = address(kAudioDevicePropertyStreams, kAudioObjectPropertyScopeOutput)
-            var bytes: UInt32 = 0
-            guard AudioObjectGetPropertyDataSize(id, &streams, 0, nil, &bytes) == 0, bytes > 0,
-                  read(id, kAudioDevicePropertyDeviceIsAlive, UInt32(0)) == 1,
-                  let uid = string(id, kAudioDevicePropertyDeviceUID), !uid.hasPrefix("Psykadelia-"),
-                  let name = string(id, kAudioObjectPropertyName) else { return nil }
-            return Output(id: id, uid: uid, name: name,
-                          rate: read(id, kAudioDevicePropertyNominalSampleRate, 0.0) ?? 0)
-        }.sorted { $0.name < $1.name }
+        return devices.compactMap { endpoint($0, microphone: false) }.sorted { $0.name < $1.name }
     }
 }
 struct CaptureError: Error {
@@ -60,10 +68,11 @@ private func check(_ result: OSStatus, _ step: String) throws {
 
 final class Capture {
     private var tap: AudioObjectID = 0
+    private var aggregate: AudioObjectID = 0
     private var device: AudioObjectID = 0
     private var procedure: AudioDeviceIOProcID?
     private let context = UnsafeMutablePointer<TapContext>.allocate(capacity: 1)
-    private(set) var output: Output?
+    private(set) var endpoint: AudioEndpoint?
 
     init(input: OpaquePointer) {
         var clock = mach_timebase_info_data_t()
@@ -78,13 +87,33 @@ final class Capture {
             AudioDeviceDestroyIOProcID(device, procedure)
         }
         procedure = nil
-        if device != 0 { AudioHardwareDestroyAggregateDevice(device); device = 0 }
+        device = 0
+        // Only the private aggregate created for system audio belongs to us.
+        if aggregate != 0 { AudioHardwareDestroyAggregateDevice(aggregate); aggregate = 0 }
         if tap != 0 { AudioHardwareDestroyProcessTap(tap); tap = 0 }
-        output = nil
+        endpoint = nil
     }
-    func start(_ source: Output) throws {
+    func start(_ source: AudioEndpoint) throws {
         stop()
-        defer { if output == nil { stop() } }
+        defer { if endpoint == nil { stop() } }
+        if source.microphone {
+            device = source.id
+        } else {
+            try attachOutput(source)
+            device = aggregate
+        }
+        var format = read(device, kAudioDevicePropertyStreamFormat, AudioStreamBasicDescription(),
+                          scope: kAudioObjectPropertyScopeInput)
+        if format == nil, tap != 0 { format = read(tap, kAudioTapPropertyFormat, AudioStreamBasicDescription()) }
+        guard let format, supportedPCM(format) else {
+            throw CaptureError(step: "Unsupported audio format", status: kAudioDeviceUnsupportedFormatError)
+        }
+        context.pointee.format = format
+        try check(attachMeter(device, context, &procedure), "Couldn’t attach meter")
+        try check(AudioDeviceStart(device, procedure), "Couldn’t start audio")
+        endpoint = source
+    }
+    private func attachOutput(_ source: AudioEndpoint) throws {
         let desc = CATapDescription(excludingProcesses: [], deviceUID: source.uid, stream: 0)
         desc.name = "Psykadelia"
         desc.isPrivate = true
@@ -98,14 +127,6 @@ final class Capture {
             kAudioAggregateDeviceTapListKey: [[kAudioSubTapUIDKey: desc.uuid.uuidString,
                                                kAudioSubTapDriftCompensationKey: true] as [String: Any]]
         ]
-        try check(AudioHardwareCreateAggregateDevice(config as CFDictionary, &device), "Couldn’t attach output")
-        guard let format = read(device, kAudioDevicePropertyStreamFormat, AudioStreamBasicDescription(),
-                                scope: kAudioObjectPropertyScopeInput) ??
-                read(tap, kAudioTapPropertyFormat, AudioStreamBasicDescription()), supportedPCM(format)
-        else { throw CaptureError(step: "Unsupported audio format", status: kAudioDeviceUnsupportedFormatError) }
-        context.pointee.format = format
-        try check(attachMeter(device, context, &procedure), "Couldn’t attach meter")
-        try check(AudioDeviceStart(device, procedure), "Couldn’t start system audio")
-        output = source
+        try check(AudioHardwareCreateAggregateDevice(config as CFDictionary, &aggregate), "Couldn’t attach output")
     }
 }

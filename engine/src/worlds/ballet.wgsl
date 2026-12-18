@@ -50,7 +50,9 @@ fn dancerArm(b:Solo,side:f32)->Sleeve{
 fn ballGown(x:f32,z:f32,note:f32,info:vec4f)->Surface{
     let t=s.orbit.x;
     let b=plie();
-    let h=1.-z;
+    // The final row can round slightly past 1 on Vulkan. A negative base
+    // in pow(h,1.79) would poison even the zero-weight side of a transition.
+    let h=max(0.,1.-z);
     let a=PI*x;
     let spin=b.swirl+0.321*b.sway;
     let cloth=a+spin-0.617*h+0.161*sin(2.731*z+t*0.491);

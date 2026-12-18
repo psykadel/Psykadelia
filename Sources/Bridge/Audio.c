@@ -24,7 +24,8 @@ static inline float sample(const uint8_t *p, unsigned bytes, bool fp) {
     return x * (1.f/2147483648.f);
 }
 
-// The aggregate has just one tap and no physical input or output subdevices.
+// Both the private tap and the room microphone provide input buffers here.
+// No input is copied to the device's output.
 // This path never allocates, locks, logs, or calls Swift.
 OSStatus captureIO(AudioObjectID id, const AudioTimeStamp *now, const AudioBufferList *list,
                    const AudioTimeStamp *time, AudioBufferList *output, const AudioTimeStamp *outTime, void *client) {

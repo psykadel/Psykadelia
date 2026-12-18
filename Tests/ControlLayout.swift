@@ -51,10 +51,17 @@ private enum LayoutTests {
                 precondition(root.bounds.contains(frame), "Offscreen control \(frame) in \(size)")
             }
         }
-        check([ui.welcome, ui.enable, ui.bar, ui.fullscreen, ui.source])
+        check([ui.welcome, ui.enable, ui.bar, ui.fullscreen, ui.source, ui.hue])
+        precondition(box(ui.hue).maxX < box(ui.source).minX && ui.hue.image != nil)
         precondition(!box(ui.bar).intersects(box(ui.welcome)), "Welcome overlaps the bar in \(size)")
         precondition(!box(ui.fullscreen).intersects(box(ui.source)))
         precondition(ui.enable.keyEquivalent == "\r" && ui.source.accessibilityLabel() == "System Audio")
+        ui.setRoom(true)
+        check([ui.hue, ui.source, ui.fullscreen])
+        precondition(ui.source.item(at: 0)?.title == "Microphone" && ui.source.item(at: 0)?.image != nil)
+        precondition(ui.source.accessibilityLabel() == "Microphone")
+        ui.setRoom(false)
+        precondition(ui.source.item(at: 0)?.title == "System Audio")
         precondition(ui.status.isHidden && ui.readout.isHidden)
         let later = ui.lastUse + 6
         ui.update(later, in: window)
@@ -65,7 +72,8 @@ private enum LayoutTests {
         precondition(box(ui.status).width <= root.bounds.width - 39.5)
         precondition(!box(ui.status).intersects(box(ui.bar)))
         ui.setFull(true)
-        check([ui.source, ui.fullscreen])
+        ui.setHue(active: true, busy: false)
+        check([ui.hue, ui.source, ui.fullscreen])
         precondition(ui.fullscreen.title == "Exit Full Screen" && ui.fullscreen.image != nil)
         ui.notice("Preparing visuals…")
         check([ui.status, ui.message])

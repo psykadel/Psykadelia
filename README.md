@@ -1,6 +1,6 @@
 # Psykadelia
 
-A psychedelic music visualizer for Mac.
+A psychedelic music visualizer for Mac and Windows.
 
 [Latest release](https://github.com/psykadel/Psykadelia/releases/latest) · [All releases](https://github.com/psykadel/Psykadelia/releases)
 
@@ -10,24 +10,42 @@ A psychedelic music visualizer for Mac.
 
 ## Install
 
-Download the `.dmg` installer from the release page. Open it, drag Psykadelia into **Applications**, then open the app. Requires macOS 14.2 or later.
+**Windows 11 x64** — Download the Windows ZIP from the release page, extract it and open `Psykadelia.exe`. No extra audio driver is needed. SmartScreen may warn about unsigned builds. Check the ZIP’s SHA-256 against the release notes.
+
+**macOS 14.2 or later** — Download the latest `.dmg` from [all releases](https://github.com/psykadel/Psykadelia/releases). Open it, drag Psykadelia into **Applications**, then open the app.
 
 If macOS says it can’t verify Psykadelia, continue only if you trust the download (you can trust it - says this random dude on the Internet). Go to **System Settings → Privacy & Security**, scroll down and click **Open Anyway**. [More about this warning](https://support.apple.com/en-us/102445)
 
 ## Play
 
-The first time you open Psykadelia, click **Enable System Audio** and allow access when macOS asks.
+Click **Enable System Audio** once. On Mac, allow access when macOS asks. Psykadelia remembers your choice and follows the default playback device. Use **System Audio** to choose a specific output.
 
-Play music on your Mac. Double-click for full screen. Press **Esc** to return.
+For live music, choose **System Audio → Listen to the Room** and allow microphone access if prompted. The button changes to **Microphone**. Uncheck **Listen to the Room** to return to your previous source. The microphone starts off each launch.
 
-Audio stays in memory on your Mac. Psykadelia doesn’t use your microphone or save recordings.
+**Philips Hue** is optional. Click **Hue** on the same network as your Bridge, press its link button when prompted, then select an existing Entertainment area. **Off**, quitting, or 30 seconds of silence releases the area. Select it again to resume. Lighting starts off each launch.
+
+Each launch starts with **Spatial Accents Low** and **Medium** intensity. Choose Off, Low, Medium, High or **Always** for spatial accents. Always plays only the moving highlights. **Cap Brightness** limits Hue output to 25%.
+
+Play music. Double-click for full screen and press **Esc** to return. On Windows, **F11** also toggles full screen. Right-click the visuals for effects.
+
+To start in full screen, run `.\Psykadelia.exe -fullscreen` on Windows or `open -a Psykadelia --args -fullscreen` on Mac.
+
+Audio stays in memory. Psykadelia never saves recordings. Protected audio and exclusive playback may be unavailable.
 
 ## Build
 
-On an Apple silicon Mac with macOS 14.2 or later and Xcode installed, run this command from the project folder.
+**Windows** — Install Visual Studio 2022 Build Tools with Desktop development with C++ and a Windows SDK. From PowerShell in the project folder, run
+
+```powershell
+.\script\build_and_run.ps1
+```
+
+Use `-BuildOnly` to create `dist\Psykadelia-Windows-x64` without launching. Run `.\script\test.ps1` for silent tests.
+
+**Mac** — On Apple silicon with Xcode installed, run
 
 ```sh
 ./script/build_and_run.sh
 ```
 
-The first build downloads Rust into the project and opens `dist/Psykadelia.app`.
+Both builds download Rust into the project. After dependency changes, run `./script/bootstrap.sh` on Mac or `.\script\bootstrap.ps1` on Windows to refresh the offline cache. The Mac build opens `dist/Psykadelia.app`.

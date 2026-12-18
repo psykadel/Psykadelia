@@ -5,7 +5,8 @@ mod harmony;
 mod partials;
 mod rhythm;
 mod voice;
-use analysis::{Analyzer, Meter, Music, HOP};
+use analysis::{Analyzer, Music};
+pub use analysis::{Meter, HOP};
 use crossbeam_queue::ArrayQueue;
 use std::sync::{
     atomic::{AtomicBool, AtomicU64, Ordering},
@@ -46,6 +47,30 @@ struct Shared {
 pub struct Input {
     shared: Arc<Shared>,
     worker: Option<thread::JoinHandle<()>>,
+}
+impl Input {
+    pub fn start() -> Arc<Self> {
+        Arc::new(make_input(None))
+    }
+
+    pub fn push(&self, frames: &[[f32; 2]], rate: u32, end: f64) {
+        let len = frames.len();
+        if len == 0 || len > HOP || !(8000..=384000).contains(&rate) {
+            return;
+        }
+        let mut block = Block {
+            frames: [[0.; 2]; HOP],
+            len,
+            rate,
+            end,
+        };
+        block.frames[..len].copy_from_slice(frames);
+        if self.shared.queue.push(block).is_err() {
+            self.shared.dropped.fetch_add(len as u64, Ordering::Relaxed);
+        } else if let Some(w) = &self.shared.wake {
+            (w.signal)(w.context);
+        }
+    }
 }
 impl Drop for Input {
     fn drop(&mut self) {
@@ -102,7 +127,7 @@ fn analyze(shared: Arc<Shared>) {
 }
 #[no_mangle]
 pub extern "C" fn tide_input() -> *mut Input {
-    make_input(None)
+    Box::into_raw(Box::new(make_input(None)))
 }
 #[no_mangle]
 pub unsafe extern "C" fn tide_input_with_wake(
@@ -111,14 +136,14 @@ pub unsafe extern "C" fn tide_input_with_wake(
     wait: extern "C" fn(*mut std::ffi::c_void, bool),
     release: extern "C" fn(*mut std::ffi::c_void),
 ) -> *mut Input {
-    make_input(Some(Wake {
+    Box::into_raw(Box::new(make_input(Some(Wake {
         context,
         signal,
         wait,
         release,
-    }))
+    }))))
 }
-fn make_input(wake: Option<Wake>) -> *mut Input {
+fn make_input(wake: Option<Wake>) -> Input {
     let shared = Arc::new(Shared {
         wake,
         queue: ArrayQueue::new(32),
@@ -131,10 +156,10 @@ fn make_input(wake: Option<Wake>) -> *mut Input {
         .name("Spectral analysis".into())
         .spawn(move || analyze(s))
         .unwrap();
-    Box::into_raw(Box::new(Input {
+    Input {
         shared,
         worker: Some(worker),
-    }))
+    }
 }
 /// Safety: stop the device and all readers before freeing the handle.
 #[no_mangle]
@@ -157,25 +182,12 @@ pub unsafe extern "C" fn tide_push(
     if len == 0 || len > HOP || !(8000..=384000).contains(&rate) {
         return;
     }
-    let mut block = Block {
-        frames: [[0.; 2]; HOP],
-        len,
-        rate,
-        end,
-    };
-    block.frames[..len].copy_from_slice(std::slice::from_raw_parts(data, len));
-    if input.shared.queue.push(block).is_err() {
-        input
-            .shared
-            .dropped
-            .fetch_add(len as u64, Ordering::Relaxed);
-    } else if let Some(w) = &input.shared.wake {
-        (w.signal)(w.context);
-    }
+    input.push(std::slice::from_raw_parts(data, len), rate, end);
 }
 
 pub mod fixture;
 pub mod gpu;
+pub mod hue;
 pub mod renderer;
 
 #[cfg(test)]

@@ -43,6 +43,7 @@ final class Controls {
     let welcome = Glass(radius: 26)
     let status = Glass(radius: 16)
     let source = NSPopUpButton(frame: .zero, pullsDown: true)
+    let hue = NSButton(title: "Hue", target: nil, action: nil)
     let fullscreen = NSButton(title: "Full Screen", target: nil, action: nil)
     let enable = NSButton(title: "Enable System Audio", target: nil, action: nil)
     let retry = NSButton(title: "Retry", target: nil, action: nil)
@@ -56,18 +57,26 @@ final class Controls {
         for panel in [bar, welcome, status] { view.addSubview(panel) }
         source.isBordered = false
         source.font = .systemFont(ofSize: 13, weight: .medium)
-        source.setAccessibilityLabel("System Audio")
         source.addItem(withTitle: "System Audio")
-        source.item(at: 0)?.image = symbol("waveform", "Output")
+        setRoom(false)
+        hue.isBordered = false
+        hue.font = source.font
+        hue.imagePosition = .imageLeading
+        hue.setAccessibilityLabel("Philips Hue")
+        hue.widthAnchor.constraint(equalToConstant: 78).isActive = true
+        setHue(active: false, busy: false)
         fullscreen.isBordered = false
         fullscreen.image = symbol("arrow.up.left.and.arrow.down.right", "Enter full screen")
         fullscreen.imagePosition = .imageLeading
         fullscreen.font = source.font
-        let divider = NSBox()
-        divider.boxType = .separator
-        divider.widthAnchor.constraint(equalToConstant: 1).isActive = true
-        divider.heightAnchor.constraint(equalToConstant: 18).isActive = true
-        let row = NSStackView(views: [source, divider, fullscreen])
+        func divider() -> NSBox {
+            let line = NSBox()
+            line.boxType = .separator
+            line.widthAnchor.constraint(equalToConstant: 1).isActive = true
+            line.heightAnchor.constraint(equalToConstant: 18).isActive = true
+            return line
+        }
+        let row = NSStackView(views: [hue, divider(), source, divider(), fullscreen])
         row.spacing = 16
         row.alignment = .centerY
         bar.install(row, x: 22, y: 14)
@@ -118,9 +127,23 @@ final class Controls {
             readout.centerXAnchor.constraint(equalTo: view.centerXAnchor)
         ])
     }
+    func setRoom(_ room: Bool) {
+        let title = room ? "Microphone" : "System Audio"
+        source.setAccessibilityLabel(title)
+        source.item(at: 0)?.title = title
+        source.item(at: 0)?.image = symbol(room ? "mic" : "speaker.wave.3", title)
+        source.toolTip = room ? "Listening to the room" : "System Audio"
+    }
+    func setHue(active: Bool, busy: Bool) {
+        hue.image = symbol(active ? "sun.max" : "lightbulb", "Philips Hue")
+        hue.contentTintColor = active ? .systemTeal : .labelColor
+        hue.title = busy ? "Hue…" : "Hue ⌄"
+        hue.toolTip = active ? "Philips Hue syncing" : "Philips Hue"
+    }
     func reveal() {
         lastUse = CACurrentMediaTime()
         if hidden {
+            NSCursor.setHiddenUntilMouseMoves(false)
             hidden = false
             bar.isHidden = false
             NSAnimationContext.runAnimationGroup { context in
@@ -131,14 +154,19 @@ final class Controls {
     }
     func update(_ now: Double, in window: NSWindow) {
         guard !hidden, welcome.isHidden, now - lastUse > 2.7,
-              !bar.frame.contains(window.mouseLocationOutsideOfEventStream),
+              window.styleMask.contains(.fullScreen) || !bar.frame.contains(window.mouseLocationOutsideOfEventStream),
               !((window.firstResponder as? NSView)?.isDescendant(of: bar) ?? false) else { return }
         hidden = true
         NSAnimationContext.runAnimationGroup { context in
             context.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : 0.35
             bar.animator().alphaValue = 0
         } completionHandler: { [weak self] in
-            if self?.hidden == true { self?.bar.isHidden = true }
+            guard let self, self.hidden else { return }
+            self.bar.isHidden = true
+            if let window = self.bar.window, window.isKeyWindow,
+               window.styleMask.contains(.fullScreen), window.frame.contains(NSEvent.mouseLocation) {
+                NSCursor.setHiddenUntilMouseMoves(true)
+            }
         }
     }
     func notice(_ text: String?, actions: Bool = false) {
@@ -148,6 +176,7 @@ final class Controls {
         settings.isHidden = !actions
     }
     func setFull(_ full: Bool) {
+        if !full { NSCursor.setHiddenUntilMouseMoves(false) }
         fullscreen.title = full ? "Exit Full Screen" : "Full Screen"
         fullscreen.image = symbol(full ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right", fullscreen.title)
     }

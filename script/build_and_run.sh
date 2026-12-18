@@ -36,7 +36,7 @@ if [[ -e Resources/AppIcon.icns ]]; then cp Resources/AppIcon.icns "$app/Content
 cp LICENSE "$app/Contents/Resources/LICENSE.txt"
 cp THIRD_PARTY_NOTICES.txt "$app/Contents/Resources/"
 cp "$("$RUSTC" --print sysroot)/share/doc/rust/COPYRIGHT-library.html" "$app/Contents/Resources/Rust-Library.html"
-codesign --force --sign - --timestamp=none "$app"
+codesign --force --sign - --timestamp=none --entitlements Resources/Psykadelia.entitlements "$app"
 codesign --verify --strict "$app"
 echo "$app"
 case "$mode" in

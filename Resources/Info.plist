@@ -13,7 +13,13 @@
     <key>LSMinimumSystemVersion</key><string>14.2</string>
     <key>NSHighResolutionCapable</key><true/>
     <key>NSPrincipalClass</key><string>NSApplication</string>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>Psykadelia uses your local network to find your Philips Hue Bridge and sync your selected lights to music.</string>
+    <key>NSBonjourServices</key>
+    <array><string>_hue._tcp</string></array>
     <key>NSAudioCaptureUsageDescription</key>
     <string>Psykadelia uses audio playing on this Mac to animate the visuals. Audio is analyzed in memory and never saved or sent anywhere.</string>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>Listen to the Room uses your microphone to animate the visuals and any synced lights. Audio stays in memory and is never saved.</string>
 </dict>
 </plist>

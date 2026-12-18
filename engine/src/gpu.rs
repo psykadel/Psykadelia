@@ -628,7 +628,7 @@ impl SpectralTide {
         // before execution. Only the active pair will be encoded for a frame.
         let (bindings, layout) = material_layout(d);
         let materials = material_inputs(d, queue, &bindings, &scene, &music);
-        let worlds = BACKGROUNDS.map(|entry| {
+        let compile_world = |entry: &str| {
             pipeline(
                 d,
                 &stages,
@@ -638,7 +638,36 @@ impl SpectralTide {
                 false,
                 Some(&layout),
             )
-        });
+        };
+        #[cfg(not(windows))]
+        let worlds = BACKGROUNDS.map(compile_world);
+        // Direct3D compiles HLSL for each scene on every launch. Keep the
+        // work off the UI thread and leave CPU time for the audio worker.
+        #[cfg(windows)]
+        let worlds = {
+            use std::sync::{
+                atomic::{AtomicUsize, Ordering},
+                OnceLock,
+            };
+            let next = AtomicUsize::new(0);
+            let slots = BACKGROUNDS.map(|_| OnceLock::new());
+            let threads = std::thread::available_parallelism()
+                .map_or(2, |n| n.get())
+                .saturating_sub(2)
+                .clamp(1, 8);
+            std::thread::scope(|scope| {
+                for _ in 0..threads {
+                    scope.spawn(|| loop {
+                        let i = next.fetch_add(1, Ordering::Relaxed);
+                        let Some(entry) = BACKGROUNDS.get(i) else {
+                            break;
+                        };
+                        slots[i].get_or_init(|| compile_world(entry));
+                    });
+                }
+            });
+            slots.map(|slot| slot.into_inner().unwrap())
+        };
         let input = group(
             d,
             &wires,
