@@ -44,7 +44,9 @@ Keep `TAG` as `vX.Y.Z` for Git, version comparisons and package filenames. Prefi
 
 ## Build and verify
 
-For **publish** or **add**, follow the native guide to build, test and package. Windows signing is optional for both public and private releases. Record the tested file's size and SHA-256. For **reuse**, download only the named asset to a fresh directory with `gh release download TAG --repo github.com/psykadel/Psykadelia --pattern FILENAME --dir OUT`. Resolve that release's full tag commit. Perform the guide's static integrity, privacy and signing checks without launching anything.
+For **publish** or **add**, follow the native guide to build, test and package. For both public and private macOS releases, sign locally without prompting when Developer ID signing or notarization is unavailable. Verify the signature and include the Gatekeeper warning. Windows signing remains optional. Record the tested file's size and SHA-256.
+
+For **reuse**, download only the named asset to a fresh directory with `gh release download TAG --repo github.com/psykadel/Psykadelia --pattern FILENAME --dir OUT`. Resolve that release's full tag commit. Perform the guide's static integrity, privacy and signing checks without launching anything.
 
 Use the [read-only verifier](scripts/verify_release.py) from the project root. Substitute the actual tag, full SHA, package directory and stage below. Use `python` on Windows and `python3` on Mac. Include the native signing flag from the guide on every call when applicable. Compare each reported hash with the tested file. Stop on any failure.
 

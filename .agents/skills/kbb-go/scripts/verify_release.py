@@ -131,8 +131,6 @@ def verify(args, host):
     require(not args.signed or host == "win32", "--signed is Windows only")
     visibility = get("")["visibility"]
     require(visibility in ("private", "public"), "Unknown repository visibility")
-    if host == "darwin" and visibility == "public":
-        require(args.notarized, "Public macOS releases require verified signing and notarization")
     path = args.directory / filename(tag, host)
     size, digest = local_fingerprint(path)
     if args.preflight or args.attach is not None or args.draft is not None:

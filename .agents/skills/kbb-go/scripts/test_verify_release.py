@@ -176,19 +176,32 @@ class ReleaseTests(unittest.TestCase):
     def test_signing_is_platform_specific(self):
         self.live["body"] = hashlib.sha256(b"win32").hexdigest()
         for host, flag, wrong in (("win32", "--signed", "--notarized"), ("darwin", "--notarized", "--signed")):
-            self.api[""]["visibility"] = "private"
-            with self.assertRaisesRegex(ValueError, "warning"):
-                self.check(host, "--published", "7")
-            self.api[""]["visibility"] = "public"
-            if host == "darwin":
-                with self.assertRaisesRegex(ValueError, "signing"):
-                    self.check(host, "--preflight")
-            else:
+            for visibility in ("private", "public"):
+                self.api[""]["visibility"] = visibility
                 with self.assertRaisesRegex(ValueError, "warning"):
                     self.check(host, "--published", "7")
+                self.check(host, "--published", "7", flag)
             with self.assertRaisesRegex(ValueError, "only"):
                 self.check(host, "--preflight", wrong)
-            self.check(host, "--published", "7", flag)
+
+    def test_public_locally_signed_mac(self):
+        self.api[""]["visibility"] = "public"
+        self.live.update(name=f"macOS {TAG}", assets=[asset("darwin")], draft=True,
+                         body="This app is signed locally and has not been notarized by Apple. "
+                              "Gatekeeper may block it from opening.")
+        self.check("darwin", "--preflight")
+        self.check("darwin", "--draft", "7")
+        self.live["draft"] = False
+        self.check("darwin", "--published", "7")
+        self.check("darwin", "--reuse", "7")
+        with self.assertRaisesRegex(ValueError, "Downloaded bytes"):
+            self.check("darwin", "--published", "7", content=b"altered")
+        for incomplete in ("Gatekeeper may block it.", "This app has not been notarized."):
+            self.live["body"] = incomplete
+            with self.assertRaisesRegex(ValueError, "warning"):
+                self.check("darwin", "--reuse", "7")
+        self.live.update(name=f"Windows {TAG}", assets=[asset("win32")])
+        self.check("darwin", "--attach", "7")
 
     def test_public_unsigned_windows_requires_warning_and_checksum(self):
         self.api[""]["visibility"] = "public"

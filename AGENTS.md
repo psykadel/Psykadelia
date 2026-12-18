@@ -7,4 +7,7 @@
 
 Use `UPDATE_SCREENSHOTS=1 WIDTH=1920 HEIGHT=1200 ./script/replay.sh gallery gallery` to regenerate the README montage and gallery. For the comparison image, run `RESPONSE_DIR="$PWD/.tools/pairs" ./script/test.sh --expression` followed by `swift script/contrasts.swift .tools/pairs`. Inspect the results before publishing.
 
-When changing Cargo dependencies, review the licenses and update `THIRD_PARTY_NOTICES.txt`. Check archives for local paths. Public Mac builds require Developer ID signing and notarization. Windows signing is optional. Verify any signature present, publish the ZIP's SHA-256 and disclose unsigned Windows builds and possible SmartScreen warnings.
+When changing Cargo dependencies, review the licenses and update `THIRD_PARTY_NOTICES.txt`. Check archives for local paths.
+
+- Public and private Mac releases may use local ad hoc signing without Apple notarization. Verify the signature and include the Gatekeeper warning from the macOS release guide for locally signed builds.
+- Windows signing is optional. Verify any signature present, publish the ZIP's SHA-256 and disclose unsigned Windows builds and possible SmartScreen warnings.

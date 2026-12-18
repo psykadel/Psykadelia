@@ -10,20 +10,21 @@ Build on Apple silicon. Use `Psykadelia-vX.Y.Z-macOS-Universal.dmg`. Test-launch
 
 ## Sign and package
 
-- **Private repository** — Local ad hoc signing is approved. Use `codesign --force --options runtime --sign - --timestamp=none` on the assembled app. Continue without another prompt when Gatekeeper rejects only the expected lack of Developer ID or notarization. Include the warning below. Never weaken system security settings.
-- **Public distribution** — Require Developer ID signing, hardened runtime, notarization, stapled ticket validation and successful Gatekeeper assessment. Never upload a locally signed build to a public repository. Stop if visibility cannot be established.
+- **Public and private releases** — Prefer Developer ID signing with hardened runtime and notarization when configured. Preserve the app entitlements. Verify the stapled ticket and Gatekeeper acceptance before reporting a notarized build.
+- **Local signing** — When Developer ID signing or notarization is unavailable, continue without prompting. In the native export, set `app` to the assembled Universal app's absolute path and run `codesign --force --options runtime --sign - --timestamp=none --entitlements Resources/Psykadelia.entitlements "$app"` before packaging. Never use this fallback to bypass a signature integrity failure or a rejected notarization submission.
+- **Gatekeeper** — For locally signed builds, continue if Gatekeeper rejects the app or image solely because it lacks Developer ID signing or notarization. Report the result and include the warning below. Never weaken system security settings.
 - In a fresh packaging folder, place the signed app at `stage/Psykadelia.app`. Set `scripts` to the absolute path of this skill's `scripts` directory. Generate the [installer artwork](../scripts/InstallArt.swift) with `swift "$scripts/InstallArt.swift"`. Use the [Finder layout](../scripts/dmg_settings.py) with `python3 -m dmgbuild -s "$scripts/dmg_settings.py" Psykadelia "$dmg"`, using an isolated installation of dmgbuild. Preserve the Applications symlink. Avoid Finder changes to the signed app's extended attributes.
 - Run `hdiutil verify`, mount read-only and check the layout, Applications link, version, bundled resources and privacy. Exclude recordings, credentials, device details, debug files and personal paths. Verify the mounted and copied app with `codesign --verify --deep --strict --all-architectures` and assess Gatekeeper on the app and image. Signature-integrity failures, tampering, malware or unexplained rejections always block release.
 - Copy to a clean test Applications folder, unmount and launch through macOS Launch Services with `--synthetic --diagnostics --fullscreen`. Confirm active rendering and audio responsiveness. Check the native audio bridge with a controlled fixture. Record the final tested DMG's byte size and SHA-256.
 
-For a reused DMG, perform the image, signing and privacy checks first. Defer the test launch until `--reuse ID` verifies the download. Pass `--notarized` to every verifier call only after confirming Developer ID signing and notarization. Omit the flag for private local signing.
+For a reused DMG, perform the image, signing and privacy checks first. Defer the test launch until `--reuse ID` verifies the download. Pass `--notarized` to every verifier call only after confirming Developer ID signing and notarization. Omit the flag for all locally signed builds.
 
 ## Release notes
 
-Include the installation instruction, actual Gatekeeper result and launch-tested architecture. Include the second bullet verbatim only for private local signing.
+Include the installation instruction, actual Gatekeeper result and launch-tested architecture. Include the second bullet verbatim for every locally signed build.
 
 - **macOS** — Open the Universal `.dmg` and drag Psykadelia into Applications.
-- **Private build** — This app is signed locally and has not been notarized by Apple. Gatekeeper may block it from opening.
+- **macOS security** — This app is signed locally and has not been notarized by Apple. Gatekeeper may block it from opening.
 
 ## Install after publication or reuse verification
 
