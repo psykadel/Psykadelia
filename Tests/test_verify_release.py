@@ -1,14 +1,16 @@
-"""Offline release checks. Run with python -B -m unittest discover -s .agents/skills/kbb-go/scripts."""
+"""Standalone verifier tests. Run with python -B -m unittest discover -s Tests."""
 
 import hashlib
 import io
 import json
 from pathlib import Path
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 
-import verify_release as go
+with patch.object(sys, "path", [str(Path(__file__).resolve().parents[1] / ".agents/skills/kbb-go/scripts"), *sys.path]):
+    import verify_release as go
 
 
 TAG = "v2.10.0"

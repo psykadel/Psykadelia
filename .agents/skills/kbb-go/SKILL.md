@@ -1,6 +1,6 @@
 ---
 name: kbb-go
-description: Commit and push release changes, then build, test, publish and install Psykadelia for this Windows PC or Mac. Use when asked to ship Psykadelia or run its release workflow.
+description: Commit and push release changes, then build, package, publish and install Psykadelia for this Windows PC or Mac. Use when asked to ship Psykadelia or run its release workflow.
 ---
 
 # Go
@@ -9,7 +9,7 @@ One invocation publishes the reviewed source changes, ships **this computer's pl
 
 An explicit `$kbb-go` release invocation authorizes committing the reviewed release changes on `main` and pushing them to `origin/main` in `psykadel/Psykadelia`. A release invocation or direct publish request authorizes this platform's tag, upload, release notes, publication and verified local update, including adding a missing package to a matching live release. Creating, editing, reviewing or previewing the skill alone authorizes none of those writes. Leave repository visibility and CI settings alone.
 
-Read `AGENTS.md`. Detect the native host and follow only its guide. Run builds and checks locally with silent synthetic inputs wherever possible.
+Read `AGENTS.md`. Detect the native host and follow only its guide. Build locally. Limit validation to installer integrity and scanning for credentials, personal information and accidental files. Do not run test suites or launch Psykadelia for validation, including on reuse.
 
 | Host | Guide | Native asset |
 | --- | --- | --- |
@@ -21,7 +21,7 @@ Stop on an unsupported host. Use the current skill's helpers and clean exports o
 ## Prepare and publish the source
 
 1. Check the native host, current branch, fetch and push URLs, GitHub CLI authentication, repository permissions and visibility. Require `main`, the intended repository and known visibility. Fetch with `git fetch --no-prune --no-tags origin refs/heads/main:refs/remotes/origin/main`. Check release history and tags as described below before writing.
-2. Review outgoing commits and all staged, unstaged and untracked changes. Include the intended app, package, tests, documentation and release tooling. Leave unrelated work and staging intact. Exclude credentials, private data, build outputs and local tools. Check the selected diff and run relevant local checks before pushing.
+2. Review outgoing commits and all staged, unstaged and untracked changes. Include only intended release changes. Leave unrelated work and staging intact. Before pushing, scan the selected changes for credentials, personal information and accidental files, including build outputs and local tools. Exclude any such material.
 3. For a release invocation, stage explicit reviewed paths and commit only those paths if changed. Use the repository's commit format. Push reviewed outgoing commits with `git push origin main:refs/heads/main`. Skip empty commits and redundant pushes. Never force-push or overwrite local changes. If histories diverge or the push is rejected, inspect the remote before proceeding.
 4. Fetch again and confirm local `main`, `origin/main` and GitHub's main ref agree. Pin that full SHA and build only a clean export. Report the pushed commit and any excluded work. If release checks later fail, retain the pushed source.
 
@@ -44,11 +44,13 @@ Keep `TAG` as `vX.Y.Z` for Git, version comparisons and package filenames. Prefi
 
 ## Build and verify
 
-For **publish** or **add**, follow the native guide to build, test and package. For both public and private macOS releases, sign locally without prompting when Developer ID signing or notarization is unavailable. Verify the signature and include the Gatekeeper warning. Windows signing remains optional. Record the tested file's size and SHA-256.
+For **publish** or **add**, follow the native guide to build and package. For both public and private macOS releases, sign locally without prompting when Developer ID signing or notarization is unavailable. Verify the signature and include the Gatekeeper warning. Windows signing remains optional.
 
-For **reuse**, download only the named asset to a fresh directory with `gh release download TAG --repo github.com/psykadel/Psykadelia --pattern FILENAME --dir OUT`. Resolve that release's full tag commit. Perform the guide's static integrity, privacy and signing checks without launching anything.
+For **reuse**, download only the named asset to a fresh directory with `gh release download TAG --repo github.com/psykadel/Psykadelia --pattern FILENAME --dir OUT`. Resolve that release's full tag commit.
 
-Use the [read-only verifier](scripts/verify_release.py) from the project root. Substitute the actual tag, full SHA, package directory and stage below. Use `python` on Windows and `python3` on Mac. Include the native signing flag from the guide on every call when applicable. Compare each reported hash with the tested file. Stop on any failure.
+For every package, follow the native guide's integrity and signing checks. Scan the archive contents and metadata for credentials, personal information, recordings, local paths, debug artifacts and unexpected files. Stop on any finding without printing sensitive values. Record the file size and SHA-256.
+
+Use the [read-only verifier](scripts/verify_release.py) from the project root. Substitute the actual tag, full SHA, package directory and stage below. Use `python` on Windows and `python3` on Mac. Include the native signing flag from the guide on every call when applicable. Compare each reported hash with the local package. Stop on any failure.
 
 ```text
 python .agents/skills/kbb-go/scripts/verify_release.py TAG SHA OUT STAGE
@@ -56,7 +58,7 @@ python .agents/skills/kbb-go/scripts/verify_release.py TAG SHA OUT STAGE
 
 The verifier checks for duplicates at `--preflight`, `--draft` and `--attach`. Exit **3** means the latest stable package for this OS has the same tag commit or identical bytes. Stop all GitHub writes, discard the proposed version and switch to **reuse** with the reported release's tag, SHA and ID. Never bump again to get around a match. Leave any interrupted draft untouched.
 
-For **reuse**, run `--reuse ID` with the selected release ID before any launch. If it passes, smoke-test the verified package and proceed to installation. Report that the release already exists and whether the local copy needed updating. If verification fails, report the discrepancy without publishing a replacement.
+For **reuse**, run `--reuse ID` with the selected release ID. If it passes, proceed directly to installation. Report that the release already exists and whether the local copy needed updating. If verification fails, report the discrepancy without publishing a replacement.
 
 For either write path, run `--preflight`, confirm release authorization and recheck remote state immediately before writing. Keep notes concise. Describe actual user-visible changes since the last native version, lead with breaking changes and migration steps, and include the native installation and signing details. Exclude personal data, local paths, debug files, credentials and recordings.
 

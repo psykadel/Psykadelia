@@ -197,7 +197,7 @@ def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("tag")
     parser.add_argument("sha")
-    parser.add_argument("directory", type=Path, help="Directory of the tested native package")
+    parser.add_argument("directory", type=Path, help="Directory containing the native package")
     parser.add_argument("--notarized", action="store_true",
                         help="Only for a separately verified Developer ID signed and notarized build")
     parser.add_argument("--signed", action="store_true",
