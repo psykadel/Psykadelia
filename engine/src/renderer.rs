@@ -140,7 +140,7 @@ impl Renderer {
         width: u32,
         height: u32,
     ) -> Meter {
-        self.draw(
+        self.draw_lit(
             Frame {
                 time,
                 style,
@@ -150,6 +150,7 @@ impl Renderer {
             },
             |latest| {
                 latest.update_from(&input.shared.music.lock().unwrap());
+                input.shared.accents.latest()
             },
         )
     }
@@ -161,18 +162,29 @@ impl Renderer {
     }
 
     pub fn draw(&mut self, frame: Frame, snapshot: impl FnOnce(&mut Music)) -> Meter {
+        self.draw_lit(frame, |latest| {
+            snapshot(latest);
+            Default::default()
+        })
+    }
+
+    pub(crate) fn draw_lit(
+        &mut self,
+        frame: Frame,
+        snapshot: impl FnOnce(&mut Music) -> gpu::RoomLight,
+    ) -> Meter {
         // Predict only the pipelines. Take the live spectrum, pulse and
         // animation state as late as possible, after building the commands.
         let expected = SpectralTide::plan(&self.latest, frame.style);
         let mut commands = self.commands(&frame, expected);
-        snapshot(&mut self.latest);
+        let light = snapshot(&mut self.latest);
         let actual = SpectralTide::plan(&self.latest, frame.style);
         if expected != actual {
             // A transition opened or closed. Discard the unused commands
             // and issue the correct ones on this same frame.
             commands = self.commands(&frame, actual);
         }
-        self.visual.upload(&self.queue, &self.latest, &frame);
+        self.visual.upload(&self.queue, &self.latest, &frame, light);
         self.queue.submit([commands]);
         self.latest.meter
     }

@@ -43,6 +43,7 @@ struct Shared {
     quit: AtomicBool,
     dropped: AtomicU64,
     music: Mutex<Music>,
+    accents: hue::AccentFeed,
 }
 pub struct Input {
     shared: Arc<Shared>,
@@ -150,6 +151,7 @@ fn make_input(wake: Option<Wake>) -> Input {
         quit: AtomicBool::new(false),
         dropped: AtomicU64::new(0),
         music: Mutex::new(Music::default()),
+        accents: Default::default(),
     });
     let s = shared.clone();
     let worker = thread::Builder::new()

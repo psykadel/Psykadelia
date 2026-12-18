@@ -16,9 +16,18 @@ enum Path {
     Rise,
 }
 
+// Keep the screen projection with the lamp when reversing, repeating or
+// handing off between routes. XY is screen position (+Y up), Z is ring
+// radius, W elongates the light across the direction of a linear sweep.
+#[derive(Default, Clone, Copy)]
+struct Stop {
+    channel: usize,
+    focus: [f32; 4],
+}
+
 struct Route {
     path: Path,
-    order: Vec<usize>,
+    order: Vec<Stop>,
 }
 
 impl Route {
@@ -81,7 +90,20 @@ impl Route {
             }
             start = end;
         }
-        let mut order: Vec<_> = points.into_iter().map(|p| p.3).collect();
+        let mut order: Vec<_> = points
+            .into_iter()
+            .map(|(axis, radius, _, channel)| {
+                let p = channels[channel].position;
+                let u = (axis - first) / (last - first);
+                let focus = match path {
+                    Path::Orbit | Path::Chase => [0.84 * p.x / radius, 0.84 * p.y / radius, 0., 0.],
+                    Path::Depth => [0., 0., 0.09 + 0.77 * u, 0.],
+                    Path::Across => [1.68 * u - 0.84, 0., 0., -1.],
+                    Path::Rise => [0., 1.68 * u - 0.84, 0., 1.],
+                };
+                Stop { channel, focus }
+            })
+            .collect();
         // Close only the last lap. Repeating an already closed loop would
         // leave the starting light on twice as long at every lap boundary.
         if path == Path::Chase {
@@ -131,15 +153,47 @@ fn tint(sequence: usize, t: f32) -> Rgb {
 
 #[derive(Default)]
 pub(super) struct Frame {
-    spots: [(usize, Rgb); 2],
+    spots: [(Stop, Rgb); 2],
     restore: f32,
     pub(super) solo: bool,
 }
 impl Frame {
+    // Read the actual clipped lamp colors. A blackout or a fully restored
+    // ambient frame must never leave a highlight on the screen.
+    pub(super) fn light(&self, lamps: &[Lamp]) -> crate::gpu::RoomLight {
+        let mut light = crate::gpu::RoomLight::default();
+        let mut total = 0.;
+        for (stop, target) in self.spots {
+            let power = target.into_iter().fold(0., f32::max);
+            if power == 0. {
+                continue;
+            }
+            let rgb = lamps[stop.channel].rgb;
+            let peak = rgb.into_iter().fold(0., f32::max);
+            if peak < 0.5 / 65535. {
+                continue;
+            }
+            let weight = power.min(peak);
+            for (v, c) in light.color.iter_mut().zip(rgb) {
+                *v += c * (weight / peak);
+            }
+            for (v, x) in light.focus.iter_mut().zip(stop.focus) {
+                *v += x * weight;
+            }
+            total += weight;
+        }
+        if total > 0. {
+            light.focus = light.focus.map(|x| x / total);
+            light.color = light.color.map(|c| c / total);
+            light.color[3] = (total * (1. - self.restore)).sqrt();
+        }
+        light
+    }
+
     pub(super) fn sample(&self, channel: usize, ambient: Rgb) -> Rgb {
         let mut rgb = [0.; 3];
         for (index, color) in self.spots {
-            if index == channel {
+            if index.channel == channel {
                 for (v, c) in rgb.iter_mut().zip(color) {
                     *v += c;
                 }
@@ -202,11 +256,11 @@ struct Pass {
     // None until a completely black frame has gone to the bridge.
     start: Option<f32>,
     pickup: f32,
-    previous: Option<(usize, Rgb)>,
+    previous: Option<(Stop, Rgb)>,
 }
 
 impl Pass {
-    fn spot(&self, route: &Route, index: usize) -> (usize, Rgb) {
+    fn spot(&self, route: &Route, index: usize) -> (Stop, Rgb) {
         let progress = index as f32 / self.steps as f32;
         let u = if self.reverse {
             1. - progress
@@ -249,7 +303,7 @@ impl Pass {
         };
         // A slight dip halfway through the handoff puts the brightest point
         // on the beat. At most two channels contribute before restoration.
-        let lit = |(id, color): (usize, Rgb), amount: f32| {
+        let lit = |(id, color): (Stop, Rgb), amount: f32| {
             let weight = amount * (0.6 + 0.4 * amount);
             (id, color.map(|c| c * weight * power))
         };
@@ -295,7 +349,23 @@ impl Accents {
             order.sort_by_key(|&i| channels[i].channel_id);
             routes.push(Route {
                 path: Path::Across,
-                order,
+                order: order
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, channel)| {
+                        let focus = if channels.len() == 1 {
+                            [0., 0., 0.44, 0.]
+                        } else {
+                            [
+                                1.68 * i as f32 / (channels.len() - 1) as f32 - 0.84,
+                                0.,
+                                0.,
+                                -1.,
+                            ]
+                        };
+                        Stop { channel, focus }
+                    })
+                    .collect(),
             });
         }
         // Pick one subdivision for the room. This keeps the pulse and the
@@ -322,7 +392,7 @@ impl Accents {
         }
     }
 
-    fn begin(&mut self, score: &Score, continuation: Option<(f32, (usize, Rgb))>, always: bool) {
+    fn begin(&mut self, score: &Score, continuation: Option<(f32, (Stop, Rgb))>, always: bool) {
         let sequence = self.sequence;
         self.sequence = sequence.wrapping_add(1);
         let index = sequence % self.routes.len();
@@ -367,7 +437,9 @@ impl Accents {
             self.clock.beats -= whole;
             pass.start = Some(end - whole + self.stride);
             pass.previous = Some(last);
-            if pass.spot(route, 0).0 == last.0 && !matches!(route.path, Path::Orbit | Path::Chase) {
+            if pass.spot(route, 0).0.channel == last.0.channel
+                && !matches!(route.path, Path::Orbit | Path::Chase)
+            {
                 pass.reverse = !pass.reverse;
             }
         }

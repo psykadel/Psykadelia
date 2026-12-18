@@ -1,32 +1,28 @@
-// Labyrinth • enter a hall of opposed mirrors. Logarithmic distance
-// provides forward motion at any radius. Facets are turned inside out
-// across the same boundaries as the moving live harmonics.
+// Labyrinth • follow Ariadne's thread out of a moving spiral.
 struct Tunnel { eye:vec2f, spin:f32, drive:f32, count:f32, facet:f32, lean:f32, swell:f32 }
 fn tunnel()->Tunnel{
     let t=s.orbit.x;
-    let count=5.+floor(1.731+1.531*sin(edition(34.)*1.81));
+    let alt=edition(34.);
+    let count=5.+floor(1.731+1.531*sin(alt*1.81));
     let drift=TAU*fract(s.wheel.z/6.);
-    let eye=vec2f(0.251*sin(drift+0.16*t)+0.093*s.poise.w,0.131*cos(0.411*t)+0.039*s.pose.y);
-    let spin=TAU*fract(s.wheel.x/32.)+0.071*t;
-    let drive=0.125*s.wheel.x+0.113*t;
-    let facet=0.107+0.051*sin(0.49*t)+0.047*s.poise.z+0.061*s.climate.y;
-    let lean=0.319*sin(0.271*t)+0.143*s.pose.x;
+    let eye=vec2f(0.203*sin(drift+0.16*t)+0.093*s.poise.w,0.081*cos(0.411*t)+0.217*s.melody.x);
+    let spin=TAU*fract(s.wheel.x/48.)+0.027*t+0.041*s.tone.y;
+    let drive=0.125*s.wheel.x+0.058*t;
+    let facet=0.071+0.031*sin(0.49*t)+0.063*s.chord.y;
+    let lean=0.257*sin(0.218*t+alt)+0.117*s.melody.y+0.157*s.tone.x;
     let swell=0.061*s.chapter.w+0.049*s.pose.z;
     return Tunnel(eye,spin,drive,count,facet,lean,swell);
 }
 fn tunnelShape(a:f32,h:Tunnel,r:f32)->f32{
-    let t=s.orbit.x;
-    let theta=a-h.spin+(0.173+0.131*s.climate.y)*sin(2.*a+0.31*t)+0.237*r;
-    let flute=cos(theta*h.count)+0.34*cos(theta*2.*h.count+0.57*t);
-    let side=0.109*cos(2.*theta+0.531*t);
-    return 1.+h.facet*flute+side;
+    let theta=a-h.spin+h.lean*log(r+0.12);
+    let flute=cos(theta*h.count)+0.24*cos(theta*2.*h.count+0.31*s.orbit.x);
+    return 1.+h.facet*flute+0.04*cos(2.*theta+0.531*s.orbit.x);
 }
 fn labyrinthFold(x:f32,z:f32,note:f32)->Fold{
     let h=tunnel();
-    let t=s.orbit.x;
-    let a=PI*x+h.spin+2.21*z;
-    let f=0.5+0.5*cos(4.*a+4.731*z+0.52*t);
-    let r=0.571+0.164*f+0.561*note+h.swell;
+    let a=PI*x+h.spin+1.491*z;
+    let f=0.5+0.5*cos(4.*a+4.731*z+0.52*s.orbit.x);
+    let r=0.571+0.164*f+0.537*note+h.swell;
     let w=r*(1.-0.893*z);
     let radius=w*tunnelShape(a,h,w);
     let p=h.eye+vec2f(cos(a),sin(a))*radius;
@@ -39,86 +35,105 @@ fn labyrinthOrbit(u:f32,k:f32,note:f32,scatter:f32)->vec2f{
     let radius=w*tunnelShape(a,h,w)+scatter;
     return h.eye+vec2f(cos(a),sin(a))*radius;
 }
-fn mazeLight(angle:f32)->vec3f{
-    let c=0.5+0.5*cos(vec3f(0.,2.081,4.271)+angle);
-    return c*c*c*vec3f(1.37,0.847,1.377)+vec3f(0.021,0.007,0.039);
+
+// Each flight returns the closest point offset and distance along
+// Ariadne's thread. Its length is measured before the knots loosen.
+fn mazeFlight(p:vec2f,start:vec2f,axis:vec2f,len:f32,at:f32,arch:f32)->vec3f{
+    let q=p-start;
+    let u=clamp(dot(q,axis),0.,len);
+    return vec3f((q-u*axis)*vec2f(1.,arch),at+u);
 }
-fn mirroredHall(p:vec2f,h:Tunnel,t:f32,band:f32)->vec3f{
-    let a=atan2(p.y,p.x);
-    let r=max(0.011,length(p));
-    let shape=tunnelShape(a,h,r);
-    let radius=r/max(0.43,shape);
-    let depth=-1.375*log(radius)+h.drive;
-    let high=depth+0.057*cos(h.count*(a-h.spin)+0.31*t);
-    let whirl=a-h.spin+h.lean*log(0.13+r)+0.037*sin(TAU*high);
-    let step=whirl*h.count/TAU;
-    let scale=fieldPixel()*(1.731+2.17*h.facet)/r;
-    let shade=0.5+0.5*cos(PI*0.5*depth-0.247*t);
-    let grain=0.5+0.5*sin(0.391*t+3.*a+TAU*high);
-    let tile=vec2f(step,high);
-    let origin=fract(tile)-0.5;
-    let cell=abs(origin)*2.;
-    let axis=min(cell.x,cell.y);
-    let dart=max(cell.x,cell.y);
-    let fold=vec2f(dart,axis);
-    let blue=mazeLight(2.43+0.911*shade+0.67*s.climate.x);
-    let red=mazeLight(5.61+1.39*shade+0.51*grain);
-    let mica=mazeLight(5.61*shade+1.53*grain-0.61*t);
-    let pearl=vec3f(1.039,0.731,0.291);
-    let violet=vec3f(0.251,0.041,1.047);
-    // A flute in every chamber. Its smaller leaves mirror about the
-    // chamber diagonal and are removed when the pixel footprint is large.
-    let breathing=sin(0.491*t+0.61*s.pose.y);
-    let stem=fold.y-0.471*fold.x-0.097*sin(4.71*fold.x+0.713*breathing);
-    let leaf=abs(stem)-(0.181+0.049*band)*sin(PI*fold.x);
-    let mouth=length((fold-vec2f(0.637,0.281))*vec2f(1.13,1.43));
-    let petal=abs(leaf)+0.041*grain;
-    let facet=0.5+0.5*cos(7.291*dart+3.91*axis+band);
-    let edge=thread(leaf,0.011,scale)+0.371*thread(leaf+0.043,0.007,scale);
-    let center=thread(mouth-0.081-0.031*breathing,0.014,scale);
-    let gild=thread(dart-axis,0.019,scale)+thread(1.-dart,0.017,scale);
-    let ring=thread(stem,0.009,scale);
-    let waves=sin(23.*leaf+2.21*sin(9.*dart+0.711*t));
-    let gem=thread(waves,0.091,scale*31.);
-    let split=0.149+0.761*smoothstep(-0.049,0.037,-leaf);
-    let field=mix(blue,red,0.31+0.69*split);
-    let stone=field*(0.053+0.286*split)*(0.141+0.859*facet);
-    let silver=(blue*0.73+pearl*0.36)*(0.631*edge+0.793*center)+0.217*gild*red;
-    let vein=pearl*0.271*ring+field*0.361*gem+violet*0.171*pin(petal-0.073,0.091);
-    let path=0.5+0.49*cos(TAU*depth+1.701*sin(h.count*whirl));
-    let view=0.341+0.713*sq(path)+0.347*band;
-    let depthLight=0.811+0.131*grain+0.261*h.swell;
-    let gate=0.083*pin(dart-0.86,0.121)*blue;
-    let panel=stone+silver+vein+gate;
-    let wedge=fract(high+0.067*cell.x)-0.5;
-    let inner=thread(wedge,0.009,scale)+0.47*thread(wedge-0.032,0.004,scale);
-    let slit=pin(wedge+0.041,0.069);
-    let cavity=0.29+0.711*smoothstep(0.,0.291,abs(wedge));
-    let corner=0.091*pin(wedge-0.091,0.071);
-    let brass=(0.511+0.631*grain)*(0.711*inner+0.081*slit+corner);
-    return panel*cavity*view*depthLight+brass*mica;
+fn closerKey(v:vec3f,w:vec3f)->vec3f{
+    return select(v,w,dot(w.xy,w.xy)<dot(v.xy,v.xy));
 }
+fn keyway(uv:vec2f,arch:f32)->vec3f{
+    let p=vec2f(uv.x,(uv.y-0.5)/arch+0.5);
+    let x=vec2f(1.,0.);
+    let y=x.yx;
+    var k=mazeFlight(p,vec2f(0.,0.875),x,0.125,0.,arch);
+    k=closerKey(k,mazeFlight(p,vec2f(0.125,0.875),-y,0.75,0.125,arch));
+    k=closerKey(k,mazeFlight(p,vec2f(0.125,0.125),x,0.75,0.875,arch));
+    k=closerKey(k,mazeFlight(p,vec2f(0.875,0.125),y,0.5,1.625,arch));
+    k=closerKey(k,mazeFlight(p,vec2f(0.875,0.625),-x,0.25,2.125,arch));
+    k=closerKey(k,mazeFlight(p,vec2f(0.625,0.625),-y,0.25,2.375,arch));
+    k=closerKey(k,mazeFlight(p,vec2f(0.625,0.375),-x,0.25,2.625,arch));
+    k=closerKey(k,mazeFlight(p,vec2f(0.375,0.375),y,0.5,2.875,arch));
+    return closerKey(k,mazeFlight(p,vec2f(0.375,0.875),x,0.625,3.375,arch));
+}
+
 @fragment fn labyrinth(pixel:Pixel)->@location(0) vec4f{
     let q=domain(pixel,29u);
     if q.gain<=0.{return vec4f(0.);}
     let h=tunnel();
     let p=q.p-h.eye;
     let t=s.orbit.x;
-    let r=length(p);
+    // Let the live spectrum surge closer than the distant masonry.
+    // Otherwise the same kick pulls every course forward by a full groove.
+    let r=max(0.009,length(p))/(1.-0.65*BASS_PUSH*s.pressure[1].w);
     let a=atan2(p.y,p.x);
-    let pitch=0.5+0.49*cos(h.count*(a-h.spin)+0.77*r);
-    let note=height(127.*pitch,0);
-    let response=0.31*q.band+0.69*note;
-    let scene=mirroredHall(p,h,t,response);
-    let near=1.-0.39*smoothstep(0.879,1.991,r);
-    let pupil=0.191-0.127*s.climate.y+0.177*h.swell+0.037*s.poise.z;
-    let iris=pupil*(1.+0.087*cos(h.count*(a-h.spin)+0.371*t));
-    let halo=pin(r-iris,0.071);
-    let ring=pin(r-iris,0.006);
-    let dawn=vec3f(1.691,0.371,0.061);
-    let core=dawn*(0.143*halo+0.411*ring)+vec3f(0.071,0.187,1.037)*pin(r-iris,0.097)*0.21;
-    let fade=smoothstep(iris,iris+0.417-0.151*s.climate.y,r);
-    let dark=vec3f(0.003,0.001,0.014);
-    let gem=mix(dark,scene*near*(1.11+0.119*s.climate.y),fade)+core*(0.569+response);
-    return expose(q,gem);
+    let theta=a-h.spin+h.lean*log(r+0.12);
+    let sector=theta*h.count/TAU;
+    let wall=fract(sector+0.5)-0.5;
+    let ridge=cos(wall*TAU/h.count);
+    let radial=-1.38*log(r*ridge);
+    let z=radial+h.drive;
+    // Crossing the angular seam advances by one full course. Both
+    // coordinates remain periodic for either handedness of the stair.
+    let hand=select(1.,-1.,sin(edition(34.)*2.39)<0.);
+    let uv=fract(vec2f(sector,z-hand*theta/TAU));
+    let pixelSpan=fieldPixel()*1.69/r;
+    let flow=0.5+0.5*cos(2.*theta-0.71*t+2.1*radial);
+    let pitch=0.5+0.49*cos(theta*h.count+0.77*r);
+    let response=0.31*q.band+0.69*height(127.*pitch,0);
+    // The melodic contour moves the vanishing point. Harmonic tension
+    // raises the walls, leaving a wider open passage as the chord settles.
+    let arch=clamp(0.511+0.96*s.chord.y-0.19*s.melody.w,0.379,1.);
+    let k=keyway(uv,arch);
+    let dist=length(k.xy);
+    let normal=k.xy/max(dist,0.001);
+    let light=turn(vec2f(0.911,0.41),theta-0.319*t);
+    let face=dot(normal,light);
+    let relief=0.5+0.49*cos(5.*a-0.63*t+0.87*wall+radial);
+    let marble=noise2(19.*p+0.23*t);
+    let wallColor=mix(vec3f(0.013,0.171,0.58),vec3f(0.511,0.021,0.371),flow);
+    let stone=wallColor*(0.043+0.139*relief)*(0.49+0.67*marble);
+    let brass=vec3f(1.41,0.379,0.037);
+    let jade=vec3f(0.014,0.691,1.431);
+    let flame=mix(brass,jade,0.5+0.5*cos(1.13*radial+2.*a+0.43*t));
+    let width=0.3+0.7*arch;
+    let d=dist/width;
+    let px=pixelSpan/width;
+    let lip=thread(d-0.061,0.005,px);
+    let edge=thread(d-0.091,0.003,px);
+    let rim=pin(d-0.071,0.021);
+    let gleam=(0.39+0.76*relief+0.49*response)*sq(0.69+0.63*face);
+    let bevel=0.491*lip+0.291*edge+0.119*rim;
+    let cornice=min(uv.y,1.-uv.y);
+    let wallLight=thread(cornice-0.027,0.004,pixelSpan);
+    let angle=fract(uv.x*12.)-0.5;
+    let gilt=thread(abs(angle)*0.05+cornice-0.017,0.005,pixelSpan);
+    let carving=(0.107*wallLight+0.27*gilt)*(0.29+relief+0.371*s.kit.z);
+    let surface=stone+flame*((0.113+gleam)*bevel+carving);
+    let path=floor(sector)+0.25*k.z;
+    // One bright bead per revolution advances on the swung beat.
+    let trail=fract(path/h.count-s.wheel.y/8.+0.5)-0.5;
+    let gem=pin(trail,0.006);
+    let stream=pin(trail,0.053);
+    let run=0.5+0.5*cos(theta+1.47*radial+0.51*t);
+    let ring=radialWake(r*ridge-0.09);
+    let shine=0.107+0.23*sq(run)+0.21*response+0.17*s.melody.z+1.31*s.chord.w+0.89*ring;
+    let braid=thread(dist,0.005,pixelSpan)+0.077*pin(dist,0.021);
+    let wire=braid*(shine+0.93*stream+2.71*gem);
+    let bead=thread(length(vec2f(dist,trail*h.count*1.961)),0.024,pixelSpan);
+    let silk=mix(flame,brass,0.39+0.39*s.melody.z);
+    let line=wire*(0.39*vec3f(1.41,0.81,0.47)+silk)+vec3f(2.1,1.41,0.79)*bead;
+    let iris=0.119+0.023*s.pose.z+0.019*s.chord.y-0.033*s.tone.x;
+    let opening=r*ridge-iris;
+    let halo=pin(opening,0.043);
+    let border=thread(opening,0.003,fieldPixel());
+    let inset=thread(opening-0.021,0.0017,fieldPixel());
+    let crown=0.54+0.45*cos(TAU*sector);
+    let core=brass*(0.073*halo+0.471*border+0.31*inset*crown)*(1.+0.93*ring);
+    let visible=smoothstep(0.,0.239,opening);
+    return expose(q,(surface+line)*visible+core);
 }

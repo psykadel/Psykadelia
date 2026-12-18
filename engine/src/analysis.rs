@@ -64,6 +64,7 @@ pub struct Music {
     pub journey: Journey,
     pub voice: Voice,
     pub harmony: Harmony,
+    pub upper: [f32; 12],
     pub waveform: [f32; HOP],
     pub spectrum: [f32; BANDS],
     /// Full spectrum plus new energy that has not reached the main window yet.
@@ -86,6 +87,7 @@ impl Music {
         self.journey = source.journey;
         self.voice = source.voice;
         self.harmony = source.harmony;
+        self.upper = source.upper;
         self.spectrum = source.spectrum;
         self.edge = source.edge;
         self.bands = source.bands;
@@ -106,6 +108,7 @@ impl Default for Music {
             journey: Journey::default(),
             voice: Voice::default(),
             harmony: Harmony::default(),
+            upper: [0.; 12],
             waveform: [0.; HOP],
             spectrum: [0.; BANDS],
             edge: [0.; BANDS],
@@ -338,10 +341,12 @@ impl Analyzer {
             block,
             |tones, delta| {
                 self.voice.step(tones, air, delta, &mut m.voice);
+                crate::harmony::upper_notes(tones, delta, &mut m.upper);
                 m.pitch_track[0] = m.voice.contour();
             },
             |tones, delta| self.harmony.step(tones, delta, &mut m.harmony),
         );
+        self.harmony.glide(dt, &mut m.harmony);
         m.fraction += dt * 60.;
         if m.fraction >= 1. {
             m.history[m.next] = m.spectrum;

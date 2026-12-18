@@ -201,6 +201,8 @@ fn replay() {
         bloom: 1.,
         trails: 1.,
     };
+    let mut room = (option("HUE_PREVIEW", 0) != 0).then(hue::preview);
+    let mut cue = gpu::RoomLight::default();
     for frame in 0..end {
         let block: [_; PER_FRAME] = std::array::from_fn(|j| {
             let index = frame * PER_FRAME + j;
@@ -210,6 +212,11 @@ fn replay() {
         });
         a.push(&block, (frame + 1) as f64 / FPS as f64);
         let m = &a.music;
+        if let Some(tick) = &mut room {
+            if (frame + 1) * 40 / FPS != frame * 40 / FPS {
+                cue = tick(m);
+            }
+        }
         if last_world != m.journey.next {
             println!(
                 "world={} at {:.3} s, lock {:.2} bpm {:.1}",
@@ -240,7 +247,7 @@ fn replay() {
         {
             continue;
         }
-        renderer.draw(
+        renderer.draw_lit(
             Frame {
                 time: phase,
                 style,
@@ -287,6 +294,7 @@ fn replay() {
                     };
                     chapters.observe(frame - start, id as usize);
                 }
+                cue
             },
         );
         let bytes = renderer.readback(&texture);
@@ -1663,4 +1671,184 @@ fn transition_endpoints() {
         println!("seam {from} to {to} near {id} mean={mean:.6} area={area:.7}");
     }
     assert!(worst[0].0 < 0.2 && strongest < 0.002);
+}
+
+/// Swap the channel of a burst, drum or sustained note. Light should follow the
+/// listener's channels, even when the mesh curls back across the screen.
+#[test]
+#[ignore = "Metal stereo response in transitions and mirrored worlds"]
+fn stereo_lighting() {
+    let (width, height) = (672, 420);
+    let mut renderer = unsafe { Renderer::new(std::ptr::null_mut()).unwrap() };
+    let texture = renderer.offscreen(width, height);
+    let target = texture.create_view(&Default::default());
+    let style = Style {
+        motion: 1.,
+        curl: 1.,
+        hue: 0.,
+        bloom: 1.,
+        trails: 1.,
+    };
+    let details = [0, 1].map(|side| {
+        let mut a = Analyzer::new(48000.);
+        // Same deterministic burst on either channel, including the treble.
+        let burst: [_; 4096] = std::array::from_fn(|i| {
+            let mut frame = [0.; 2];
+            let h = (i as u32).wrapping_mul(2654435761);
+            frame[side] = (((h ^ (h >> 16)) >> 8) as f32 / 8388608. - 1.) * 0.18;
+            frame
+        });
+        a.push(&burst, burst.len() as f64 / 48000.);
+        a.music.detail
+    });
+    let held = [0, 1].map(|side| {
+        let mut a = Analyzer::new(48000.);
+        let notes: Vec<_> = (0..24000)
+            .map(|i| {
+                let mut note = [0.; 2];
+                note[side] = 0.21 * (TAU * 625. * i as f32 / 48000.).sin();
+                note
+            })
+            .collect();
+        a.push(&notes, 0.5);
+        a.music
+    });
+    #[derive(Debug, Clone, Copy)]
+    enum Sound {
+        Burst,
+        Held,
+        Drum(usize, f32),
+    }
+    use Sound::*;
+    let quiet = Analyzer::new(48000.).music;
+    let mut check = |current, next, family: u32, edition, sound: Sound| {
+        let light = [0, 1].map(|channel| {
+            renderer.draw(
+                Frame {
+                    time: 7.31,
+                    style,
+                    target: &target,
+                    width,
+                    height,
+                },
+                |m| {
+                    m.update_from(&quiet);
+                    match sound {
+                        Burst => m.detail = details[channel],
+                        Drum(lane, age) => {
+                            let stroke = &mut m.journey.movement;
+                            stroke.marks[2 * lane][0] = age;
+                            stroke.marks[2 * lane + 1][0] = 1.;
+                            stroke.side[lane][0] = [-1., 1.][channel];
+                            // A bright cymbal near 10.4 kHz on the log axis.
+                            stroke.glint[0] = 0.913;
+                        }
+                        Held => {
+                            // Keep the same levels and pose. Swap the stereo
+                            // detail in the live edge and the receding rows.
+                            m.edge = held[0].edge;
+                            m.history.copy_from_slice(&held[0].history);
+                            m.next = held[0].next;
+                            m.fraction = held[0].fraction;
+                            m.detail = held[channel].detail;
+                            m.retained.copy_from_slice(&held[channel].retained);
+                        }
+                    }
+                    m.rhythm.life = 1.;
+                    m.journey.current = current;
+                    m.journey.next = next;
+                    m.journey.mix = if current == next { 0. } else { 0.51 };
+                    m.journey.bridge = [family as f32, 0.67];
+                    m.journey.appearance = [edition; 2];
+                },
+            );
+            let mut halves = [0u64; 2];
+            for (i, pixel) in renderer.readback(&texture).chunks_exact(4).enumerate() {
+                let side = 2 * (i % width as usize) / width as usize;
+                halves[side] += pixel[..3].iter().map(|c| u64::from(*c)).sum::<u64>();
+            }
+            halves
+        });
+        let [left, right] = light;
+        // Average at least 1/16 of an 8-bit step over each half. This leaves
+        // room for quantization and rejects incidental changes to the wires.
+        let minimum = u64::from(width * height) * 3 / 2 / 16;
+        assert!(
+            left[0] > right[0] + minimum && right[1] > left[1] + minimum,
+            "lost stereo light in {current} to {next}, opening {family}, edition {edition}, {sound:?}: {light:?}"
+        );
+    };
+    // Quasar and Lotus leave both sides of each opening visible.
+    for family in 0..6 {
+        check(2, 4, family, 0, Burst);
+    }
+    // Leviathan changes direction on alternate visits. The bubble net
+    // should still light up on the same side as the burst.
+    for edition in 0..12 {
+        check(36, 36, 0, edition, Burst);
+    }
+    // All three arch counts, in both directions, after the camera settles.
+    for edition in 0..12 {
+        check(12, 12, 0, edition, Drum(0, 0.252));
+    }
+    for edition in 0..3 {
+        check(45, 45, 0, edition, Drum(2, 0.036));
+    }
+    for edition in 0..4 {
+        // The heads swap depth and the whole coil can change handedness.
+        check(29, 29, 0, edition, Burst);
+        // A kick during camera recoil, a snare in the rolling tunnel
+        // and a cymbal on two crossing fish.
+        check(4, 4, 0, edition, Drum(0, 0.026));
+        check(46, 46, 0, edition, Drum(1, 0.047));
+        check(19, 19, 0, edition, Drum(2, 0.036));
+        // Both treble ends can sit on the same side of the hummingbird
+        // or the singer. A bright stroke must still answer either ear.
+        check(13, 13, 0, edition, Drum(2, 0.041));
+        check(14, 14, 0, edition, Drum(2, 0.041));
+        // Magnolia and Koi both reverse the spectrum across the frame.
+        check(10, 10, 0, edition, Held);
+        check(19, 19, 0, edition, Held);
+    }
+}
+
+#[test]
+#[ignore = "Offscreen Hue packet to screen direction and gating"]
+fn room_lighting() {
+    let (width, height) = (640, 400);
+    let mut renderer = unsafe { Renderer::new(std::ptr::null_mut()).unwrap() };
+    let texture = renderer.offscreen(width, height);
+    let target = texture.create_view(&Default::default());
+    let input = Input::start();
+    let mut capture = |motion, cue| {
+        let style = Style {
+            motion,
+            curl: 1.,
+            hue: 0.,
+            bloom: 1.,
+            trails: 1.,
+        };
+        input.shared.accents.publish(cue);
+        renderer.draw_latest(&input, 3., style, &target, width, height);
+        renderer.readback(&texture)
+    };
+    let dark = gpu::RoomLight::default();
+    let base = capture(1., dark);
+    for (x, y) in [(-0.84, 0.), (0.84, 0.), (0., 0.84), (0., -0.84)] {
+        let cue = gpu::RoomLight {
+            color: [1., 0., 0., 0.7],
+            focus: [x, y, 0., 0.],
+        };
+        let lit = capture(1., cue);
+        let mut sides = [0_u64; 2];
+        for (i, (a, b)) in base.chunks_exact(4).zip(lit.chunks_exact(4)).enumerate() {
+            let u = (i as u32 % width) as f32 / width as f32 - 0.5;
+            let v = 0.5 - (i as u32 / width) as f32 / height as f32;
+            assert_eq!(a[..2], b[..2]); // BGRA, only red should change
+            sides[usize::from(x * u + y * v > 0.)] += b[2].saturating_sub(a[2]) as u64;
+        }
+        assert!(sides[1] > sides[0] * 3, "wrong side for {x},{y}: {sides:?}");
+        assert!(capture(1., dark) == base, "light persisted after clearing");
+        assert!(capture(0., cue) == capture(0., dark), "reduced motion");
+    }
 }

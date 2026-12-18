@@ -57,7 +57,7 @@ const LIGHTS: [[usize; 2]; crate::choreography::WORLDS] = [
     [6, 1],
     [1, 3],
     [7, 2],
-    [4, 8],
+    [0, 10],
     [2, 7],
     [6, 11],
     [8, 3],

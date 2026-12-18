@@ -39,6 +39,8 @@ fn metal() {
     // would extend the very gap the test is trying to understand.
     let mut slow = Vec::with_capacity(128);
     let mut previous_frame = (0., 0., [0u32; 2]);
+    let mut room = (std::env::var("HUE_PREVIEW").as_deref() == Ok("1")).then(hue::preview);
+    let mut tick = 0;
     let start = Instant::now();
     let sender = input.clone();
     let producer = thread::spawn(move || {
@@ -60,6 +62,13 @@ fn metal() {
             }
         }
         prev = t;
+        if let Some(next) = &mut room {
+            if (t * 40.) as u64 >= tick {
+                let cue = next(&input.shared.music.lock().unwrap());
+                input.shared.accents.publish(cue);
+                tick = (t * 40.) as u64 + 1;
+            }
+        }
         let before = Instant::now();
         let meter = r.draw_latest(&input, t as f32, style, &target, w, h);
         let submitted = before.elapsed().as_secs_f64() * 1000.;
@@ -124,6 +133,7 @@ fn partial_tail_publishes_latest_hop() {
         quit: AtomicBool::new(false),
         dropped: AtomicU64::new(0),
         music: Mutex::new(Music::default()),
+        accents: Default::default(),
     });
     for end in [256, 512, 768, 800] {
         assert!(shared

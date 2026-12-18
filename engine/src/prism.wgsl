@@ -16,10 +16,12 @@ fn hasInlay(id:u32)->bool {
 fn sculptureWeight()->f32 {
     let a = hasInlay(u32(s.form.x));
     let b = hasInlay(u32(s.form.y));
-    if a && b {return 1.;}
-    if a {return 1.-smoothstep(0.47,1.,s.form.z);}
-    if b {return smoothstep(0.,0.53,s.form.z);}
-    return 0.;
+    if a==b {return select(0.,1.,a);}
+    // The flower spans both wings, so transfer its light a little
+    // earlier to keep the emerging picture visible through the middle.
+    let flower=s.variant.z==0.;
+    if a {return 1.-smoothstep(select(0.47,0.273,flower),select(1.,0.887,flower),s.form.z);}
+    return smoothstep(select(0.,0.113,flower),select(0.53,0.727,flower),s.form.z);
 }
 fn shapeBlend()->f32 {
     let a = hasInlay(u32(s.form.x));
@@ -137,19 +139,41 @@ fn vanishingPoint(t:f32)->vec2f {
     return vec2f(0.39*sin(0.37*t),0.184*cos(0.43*t+0.71));
 }
 
+fn passageOrder(e:f32)->f32 {
+    let visit=u32(e)%3u;
+    return select(select(8.,12.,visit==1u),6.,visit==2u);
+}
+
+fn passageHand(e:f32)->f32 {
+    return select(1.,-1.,fract(0.25*e)>=0.5);
+}
+// The same relief bends the spectrum and places the enamel on its ridges.
+// Five courses slide past as the beat groups advance.
+fn passageCell(x:f32,h:f32,count:f32)->vec3f {
+    let local=2.*fract(x*count*0.5+0.5)-1.;
+    let mark=abs(local);
+    let wall=mark*(0.53+0.47*mark);
+    return vec3f(local,wall,h*5.-s.wheel.z-0.39*wall);
+}
+
 fn through(x:f32,h:f32,note:f32,broad:f32)->vec3f {
-    // New notes illuminate the far aperture, then flow past the listener.
-    let t = s.orbit.x;
-    let a = PI*x;
-    let corkscrew = sin(4.51*h-0.37*t);
-    let b = a+1.71*h-0.124*t+0.28*corkscrew;
-    let arch = 0.041*cos(15.*a+h*13.-0.51*t)+0.108*cos(5.*a-0.37*t)+0.064*sin(8.*a-12.*h+0.52*t);
-    let r = 1.+arch+0.067*broad+0.36*note;
-    let pulse = 1.+0.116*sin(29.*h-3.14*t+1.2*sin(6.*a+0.57*t));
-    let radius = (0.18+0.361*h+2.34*h*h+0.52*note*(1.-h))*r*pulse;
-    let xy = vec2f(cos(b),sin(b))*radius;
-    let pov = -0.49+1.56*h;
-    let focusPt = vanishingPoint(t-1.747*h)*(1.-h);
+    // The new spectrum lies inside the smallest lantern. Each panel
+    // carries that ridge toward us, through successive courses of arches.
+    let t=s.orbit.x;
+    let e=edition(12.);
+    let count=passageOrder(e);
+    let hand=passageHand(e);
+    let a=PI*x;
+    let corkscrew=sin(4.51*h-0.37*t+e);
+    let b=a+hand*(1.77*h-0.119*t+0.24*corkscrew)+0.37*e;
+    let cell=passageCell(x,h,count);
+    let arch=0.114*(0.39-cell.y)+0.039*cos(2.*count*a+11.*h-0.42*t);
+    let r=1.+arch+0.08*broad+0.39*note;
+    let pulse=1.+0.054*cos(TAU*cell.z)+0.058*sin(4.*a+13.*h-0.56*t);
+    let radius=(0.187+0.313*h+2.301*h*h+0.49*note*(1.-h))*r*pulse;
+    let xy=vec2f(cos(b),sin(b))*radius;
+    let pov=-0.49+1.56*h;
+    let focusPt=vanishingPoint(t-1.747*h)*(1.-h);
     return vec3f(xy+focusPt*(1.-pov/3.28),pov);
 }
 
@@ -177,8 +201,8 @@ fn glaze(id:u32,light:f32,foil:f32)->vec3f {
         }
         case 12u:{
             a=vec3f(0.024,0.073,0.51);
-            b=vec3f(0.5,0.03,1.27);
-            c=vec3f(0.034,1.69,0.92);
+            b=vec3f(0.581,0.031,1.61);
+            c=vec3f(0.019,2.061,0.93);
         }
         default:{}
     }
@@ -399,25 +423,28 @@ fn gild(id:u32,uv:vec2f,foot:vec2f)->Inlay {
             return Inlay(0.41+0.91*abs(silk),0.86*rub+0.48*fine+0.77*stroke,rub*(fine+0.37*stroke),0.5+0.5*bend);
         }
         default:{
-            // Stained glass cathedral in a spiraling acoustic well.
-            let t0=8.*a+2.94*z+0.97*sin(a*4.-t*0.19);
-            let t1=19.*z-1.86*t+0.88*sin(4.*a+0.43*t);
-            let cell=sin(t0)*cos(t1);
-            let u0=sin(2.*t0+1.21*cos(t1-0.24*t));
-            let pixel=13.*w+19.*b;
-            let vein=thread(abs(cell)-0.34,0.039,pixel)+0.39*thread(cell,0.028,pixel);
-            let rib=thread(u0,0.069,2.*pixel);
-            let aperture=thread(cell-0.81,0.054,pixel);
-            let lacet=2.*cos(2.*t0)*sin(1.28*t1)+0.71*cos(4.*t0+0.19*t1+sin(3.*cell));
-            let rosette=sin(t1*4.+lacet)*cos(3.*t0+0.43*t+1.31*sin(t1));
-            let lace=thread(rosette-0.14,0.078,5.31*pixel);
-            let pearl=thread(abs(rosette)-0.83,0.039,pixel*4.51);
-            let filament=thread(sin(12.*t0+0.98*cos(t1*4.+lacet)),0.099,pixel*11.);
-            let gild=vein+0.48*rib+0.46*lace+0.27*filament;
-            let key=0.5+0.5*cos(9.*a+2.31*sin(2.*a+0.31*t)-8.3*z-0.23*t);
-            let shade=0.39+0.87*sq(key);
-            let glass=0.086+0.416*sq(u0)+0.517*abs(cell)+0.178*lace;
-            return Inlay(glass*shade,gild*(0.54+0.46*shade),0.53*aperture+0.13*rib*vein+0.26*pearl*lace,0.5+0.5*sin(5.*cell+t0));
+            let count=passageOrder(edition(12.));
+            let p=passageCell(u,z,count);
+            let x=abs(p.x);
+            let skew=p.x*(1.-smoothstep(0.763,1.,x));
+            let y=fract(p.z);
+            let d=0.5-abs(y-0.5);
+            let span=foot.x*count+5.*foot.y;
+            let shade=smoothstep(0.,0.24,y)*(1.-smoothstep(0.61,1.,y));
+            let facet=0.54+0.46*smoothstep(-0.081-span,0.081+span,skew);
+            let trim=thread(d,0.019,span);
+            let rail=thread(x-0.964,0.013,span);
+            let gem=abs(y-0.48)+0.53*abs(x-0.49);
+            let bevel=thread(gem-0.201,0.019,span);
+            let gold=thread(d-0.083,0.011,span);
+            let lancet=abs(y-0.51)+0.39*x;
+            let crown=thread(lancet-0.207,0.014,span);
+            let canopy=sin(18.*(lancet+0.32*p.y)+0.14*t);
+            let light=thread(canopy,0.14,18.*span);
+            let glass=0.189+shade*facet*(0.72+0.34*sq(canopy));
+            let wire=0.37*trim+0.53*rail+0.67*bevel+0.46*crown+0.11*light*shade;
+            let jewel=thread(gem,0.067,span);
+            return Inlay(glass,wire,1.07*trim+0.32*gold+0.84*jewel,0.53+0.37*skew);
         }
     }
 }

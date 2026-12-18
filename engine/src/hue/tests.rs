@@ -92,6 +92,12 @@ fn height_and_stereo_sweeps_follow_position_and_tempo() {
             for i in 0..90 {
                 lamps.next(&score, settings(Level::High), 0.025);
                 for lamp in &lamps.lamps {
+                    if lamp.rgb[2] > 0.9 && lamps.cue.color[3] > 0.95 {
+                        let axis = usize::from(vertical);
+                        let expected = 0.84 * (lamp.id as f32 - 1.);
+                        assert!((lamps.cue.focus[axis] - expected).abs() < 0.1);
+                        assert_eq!(lamps.cue.focus[3], if vertical { 1. } else { -1. });
+                    }
                     let peak = &mut peaks[lamp.id as usize];
                     if lamp.rgb[2] > peak.0 {
                         *peak = (lamp.rgb[2], i as f32 * 0.025);
@@ -305,7 +311,11 @@ fn synthetic_song_has_sparse_medium_accents_and_an_overlapping_white_orbit() {
         let score = Score::from_music(&analyzer.music);
         lamps.next(&score, medium, 0.025);
         plain.next(&score, off, 0.025);
+        assert_eq!(plain.cue, Default::default());
         let time = i as f32 * 0.025;
+        if (8. ..12.).contains(&time) || (20. ..27.).contains(&time) {
+            assert_eq!(lamps.cue, Default::default(), "idle at {time}");
+        }
         let changed = lamps.lamps.iter().zip(&plain.lamps).any(|(l, r)| {
             l.rgb
                 .into_iter()
@@ -561,6 +571,17 @@ fn chase_runs_three_complete_laps_with_one_channel_per_packet() {
                     .unwrap();
                 assert!(peak > 12000);
                 assert!(!capped || peak <= 16383);
+                let angle = std::f32::consts::TAU * lamp[0] as f32 / 8.;
+                let rgb: [f32; 3] = std::array::from_fn(|i| {
+                    u16::from_be_bytes([lamp[1 + 2 * i], lamp[2 + 2 * i]]) as f32 / 65535.
+                });
+                let cue = lamps.cue;
+                assert_eq!(cue.focus[2..], [0., 0.]);
+                assert!((cue.focus[0] - 0.84 * angle.sin()).abs() < 0.0001);
+                assert!((cue.focus[1] - 0.84 * angle.cos()).abs() < 0.0001);
+                for (c, sent) in cue.color.iter().zip(rgb) {
+                    assert!((c * cue.color[3].powi(2) - sent).abs() < 1. / 65535.);
+                }
             }
         }
     }
@@ -726,6 +747,11 @@ fn front_to_back_wave_and_live_return_to_original_colors() {
         }
         lamps.next(&score, lit, 0.025);
         plain.next(&score, off, 0.025);
+        if i >= 60 {
+            assert_eq!(lamps.cue, Default::default());
+        } else if i > 20 {
+            assert!(lamps.cue.focus[2] > 0.);
+        }
         for lamp in &lamps.lamps {
             if lamp.rgb[0] > 0.8 && order.last() != Some(&lamp.id) {
                 order.push(lamp.id);
@@ -738,4 +764,34 @@ fn front_to_back_wave_and_live_return_to_original_colors() {
             assert!((a - b).abs() < 0.001);
         }
     }
+}
+
+#[test]
+fn room_light_requires_a_live_lit_packet() {
+    let feed = super::super::AccentFeed::default();
+    let mut lamps = room(Level::High);
+    let mut score = Score::from_music(&Music::default());
+    let opts = Settings {
+        spatial: Spatial::Always,
+        ..settings(Level::High)
+    };
+    score.audible = true;
+    score.level = 1.;
+    for i in 0..=20 {
+        lamps.next(&score, opts, 0.025);
+        if i == 0 {
+            assert_eq!(lamps.cue, Default::default());
+        }
+    }
+    assert!(lamps.cue.color[3] > 0.);
+    assert_eq!(feed.latest(), Default::default());
+    feed.publish(lamps.cue);
+    assert_eq!(feed.latest(), lamps.cue);
+    feed.0.lock().unwrap().as_mut().unwrap().0 -= std::time::Duration::from_millis(150);
+    assert_eq!(feed.latest(), Default::default());
+    feed.publish(lamps.cue);
+    score.audible = false;
+    lamps.next(&score, opts, 0.025);
+    feed.publish(lamps.cue);
+    assert_eq!(feed.latest(), Default::default());
 }

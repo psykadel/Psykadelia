@@ -25,8 +25,8 @@ const SARI_LIGHTS: u32 = 20480;
 const CORONA_LIGHTS: u32 = 57344;
 const ARBOR_LIGHTS: u32 = 65536;
 const FACET_LIGHTS: u32 = 38912;
-const PLUME_LIGHTS: u32 = 114688;
-const HELIX_LIGHTS: u32 = 81920;
+const PLUME_LIGHTS: u32 = 73728;
+const HELIX_LIGHTS: u32 = 49152;
 const SEA_ROWS: u32 = 52;
 const IRIS_ROWS: u32 = 15;
 const ROW_COUNT: u32 = SEA_ROWS + IRIS_ROWS;
@@ -102,12 +102,13 @@ fn frame_fit([a, b, mix, _]: [f32; 4], width: u32, height: u32) -> f32 {
         return 1.;
     }
     let inset = |id: f32| match id as u32 {
-        0 => 0.18,
+        0 | 28 => 0.18,
         8 | 19 | 25 | 40 | 44 => 0.13,
         24 => 0.295,
         29 | 31 => 0.217,
         35 => 0.271,
         36 => 0.179,
+        45 => 0.298,
         47 => 0.311,
         _ => 0.,
     };
@@ -209,6 +210,13 @@ pub struct Style {
     pub trails: f32,
 }
 #[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
+pub struct RoomLight {
+    pub(crate) color: [f32; 4],
+    pub(crate) focus: [f32; 4],
+}
+
+#[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
 struct Scene {
     view: [f32; 4],
@@ -235,6 +243,7 @@ struct Scene {
     chord: [f32; 4],
     tonality: [f32; 4],
     notes: [[f32; 4]; 3],
+    upper: [[f32; 4]; 3],
     inks: crate::color::Pigments,
     marks: [[f32; 4]; 6],
     pressure: [[f32; 4]; 3],
@@ -250,6 +259,7 @@ struct Scene {
     variant: [f32; 4],
     wheel: [f32; 4],
     dream: [f32; 4],
+    room: RoomLight,
     clouds: [u32; 4],
     // Also consumed as DrawIndirectArgs. Keep it in the same queue write
     // as the scene, after acquiring the newest complete analysis snapshot.
@@ -300,7 +310,7 @@ pub trait Visual {
         frame: &Frame,
         plan: Self::Plan,
     );
-    fn upload(&self, queue: &Queue, music: &Music, frame: &Frame);
+    fn upload(&self, queue: &Queue, music: &Music, frame: &Frame, room: RoomLight);
 }
 struct Targets {
     size: (u32, u32),
@@ -870,7 +880,7 @@ impl Visual for SpectralTide {
         [a.min(b), a.max(b)]
     }
 
-    fn upload(&self, q: &Queue, m: &Music, f: &Frame) {
+    fn upload(&self, q: &Queue, m: &Music, f: &Frame, room: RoomLight) {
         let (w, h) = (f.width, f.height);
         let a = m.meter;
         let s = f.style;
@@ -909,6 +919,7 @@ impl Visual for SpectralTide {
             chord: [h0.quality, h0.tension, h0.change, h0.release],
             tonality: [h0.tint[0], h0.tint[1], h0.tonal, j.unison * motion],
             notes: bytemuck::cast(h0.chroma),
+            upper: bytemuck::cast(m.upper),
             inks: crate::color::palette(m, motion >= 0.5),
             marks: j.movement.marks,
             pressure: bass_pressure(m, motion, w, h),
@@ -917,6 +928,11 @@ impl Visual for SpectralTide {
             pose: j.movement.pose,
             tone: j.movement.tone,
             dream: dream_cues(m, motion),
+            room: if motion < 0.5 {
+                RoomLight::default()
+            } else {
+                room
+            },
             wheel: if motion < 0.5 {
                 [0.; 4]
             } else {
@@ -1146,9 +1162,12 @@ fn bass_pressure(m: &Music, motion: f32, w: u32, h: u32) -> [[f32; 4]; 3] {
         let push = hit * (1. - smooth(0.039, 0.21, age));
         forces[3] = forces[3].max(push);
         if age < 0.17 && velocity > 0.32 {
-            // Steer into the struck side. Centred drums rock across the bar.
+            // Let the bright side of the wave lead the pan. Swinging
+            // into a hit too soon slides the picture the other way.
+            // Centred drums still rock across the bar from the onset.
             let lean = (TAU * movement.wheel[2] + 0.91).sin() * 0.52;
-            let side = (movement.side[0][i] + lean).clamp(-1., 1.);
+            let pan = movement.side[0][i];
+            let side = lean * (1. - pan.abs()) + pan * smooth(0.018, 0.041, age);
             let weight = smooth(0.32, 0.99, velocity);
             // A short upward kick and a smaller counterstroke. The first
             // drum after a lull displaces more weight and springs back later.
@@ -1329,6 +1348,60 @@ mod tests {
     }
 
     #[test]
+    fn a_snare_neither_shakes_the_camera_nor_blocks_a_kick() {
+        use crate::analysis::{Analyzer, HOP};
+        use std::f32::consts::TAU;
+
+        for rate in [44100., 48000., 96000., 192000.] {
+            let offset = 158;
+            for lag in [None, Some(0.), Some(0.058)] {
+                let delay = lag.unwrap_or(0.);
+                let mut a = Analyzer::new(rate);
+                let mut peak = 0_f32;
+                let mut snare = 0_f32;
+                let mut early = 0_f32;
+                for n in 0..(rate * (delay + 0.09) / HOP as f32) as usize {
+                    let samples: [_; HOP] = std::array::from_fn(|i| {
+                        let t = (n * HOP + i).saturating_sub(offset) as f32 / rate;
+                        let shell = (TAU * (188. * t + 0.91 * (1. - (-37. * t).exp()))).sin();
+                        let wire = 0.47 * (TAU * 1777. * t).sin()
+                            + 0.43 * (TAU * 3379. * t).sin()
+                            + 0.4 * (TAU * 5340. * t).sin()
+                            + 0.35 * (TAU * 7733. * t).sin();
+                        let hit = 0.21 * (-11. * t).exp() * (shell + wire * (-9. * t).exp());
+                        let low = if lag.is_some() {
+                            let t = (t - delay).max(0.);
+                            let phase = 47. * t + 2.56 * (1. - (-48. * t).exp());
+                            0.35 * (-12. * t).exp() * (TAU * phase).sin()
+                        } else {
+                            0.
+                        };
+                        // The low drum cancels in mono.
+                        [hit + low, 0.4 * hit - low]
+                    });
+                    let end = (n + 1) * HOP;
+                    a.push(&samples, end as f64 / rate as f64);
+                    let push = bass_pressure(&a.music, 1., 1920, 1200)[1][3];
+                    let time = (end - offset) as f32 / rate - delay;
+                    if time < 0. || lag.is_none() {
+                        assert!(push < 0.05, "{rate} {lag:?} {time} {push}");
+                    } else {
+                        peak = peak.max(push);
+                        if time < 0.016 {
+                            early = early.max(push);
+                        }
+                    }
+                    snare = snare.max(a.music.rhythm.strikes[1]);
+                }
+                assert!(snare > 0.6, "{rate} {snare}");
+                if lag.is_some() {
+                    assert!(early > 0.05 && peak > 0.8, "{rate} {lag:?} {early} {peak}");
+                }
+            }
+        }
+    }
+
+    #[test]
     fn double_kick_keeps_both_fronts_but_bounds_the_push() {
         let mut m = Music::default();
         m.journey.movement.marks[0] = [0.04, 0.15, 0.26, 8.];
@@ -1349,7 +1422,15 @@ mod tests {
         movement.marks[1][0] = 0.3;
         assert_eq!(bass_pressure(&m, 1., 1920, 1200)[2], [0.; 4]);
         m.journey.movement.marks[1][0] = 1.;
+        m.journey.movement.marks[0][0] = 0.016;
+        let centred = bass_pressure(&m, 1., 1920, 1200);
         m.journey.movement.side[0][0] = -1.;
+        let onset = bass_pressure(&m, 1., 1920, 1200);
+        assert_eq!(onset[1], centred[1]);
+        assert_eq!(onset[2][1], centred[2][1]);
+        assert!(onset[2][1] > 0. && centred[2][0] > 0.);
+        assert_eq!(onset[2][0], 0.);
+        m.journey.movement.marks[0][0] = 0.022;
         let left = bass_pressure(&m, 1., 1920, 1200)[2];
         m.journey.movement.side[0][0] = 1.;
         let right = bass_pressure(&m, 1., 1920, 1200)[2];
@@ -1439,6 +1520,8 @@ mod tests {
         let fit = |a, b, mix, (w, h)| frame_fit([a, b, mix, 0.44], w, h);
         let tall = (570, 980);
         assert!(fit(47., 47., 0., tall) < 0.72);
+        assert!(fit(45., 45., 0., tall) < 0.74);
+        assert!(fit(28., 28., 0., tall) < 0.84);
         assert_eq!(fit(3., 3., 0., tall), 1.);
         for a in 0..crate::choreography::WORLDS {
             for b in 0..crate::choreography::WORLDS {
@@ -1608,12 +1691,14 @@ mod tests {
         src.meter.stamp = 12.34;
         src.meter.onset = 1.;
         src.spectrum[109] = 0.82;
+        src.upper[4] = 0.65;
         src.history[239][30] = 0.7;
         src.next = 0;
         dst.update_from(&src);
         assert_eq!(dst.history.as_ptr(), base);
         assert_eq!(dst.meter.stamp, 12.34);
         assert_eq!(dst.spectrum[109], 0.82);
+        assert_eq!(dst.upper[4], 0.65);
         assert_eq!(dst.history[239][30], 0.7);
         assert!(activity(&dst, 0., 1.).passage[2] > 0.);
     }

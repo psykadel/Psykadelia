@@ -108,7 +108,7 @@ impl Rise {
 }
 
 pub(super) struct Tap {
-    age: f32,
+    pub(super) age: f32,
     pub(super) peak: f32,
     previous: f32,
     reference: f32,
@@ -167,6 +167,13 @@ impl Tap {
     }
 }
 
+// Evidence for the camera only. The tempo taps still hear the unmodified kick.
+pub(super) struct BassAttack {
+    pub onset: f32,
+    pub depth: f32,
+    pub pickup: f32,
+}
+
 #[derive(Default)]
 pub(super) struct Kit {
     mid: Rise,
@@ -181,21 +188,10 @@ impl Kit {
         dt: f32,
         rms: f32,
         levels: [f32; 3],
-        support: f32,
+        bass: BassAttack,
         r: &mut Rhythm,
     ) -> [f32; 3] {
         let [low, middle, air] = levels;
-        // Use one gate for both kinds of low attack. A masked kick can move
-        // the picture without steering the tempo, bar or choice of scene.
-        r.impact = self.impact.tick(
-            r.kick.max(support),
-            low,
-            BASS_THRESHOLD,
-            dt,
-            BASS_GAP,
-            0.012,
-        );
-        r.impact_peak = self.impact.peak;
         let noise = 0.000009;
         let mid = self.mid.estimate(middle, dt, noise);
         let high = self.upper.estimate(air, dt, noise);
@@ -221,6 +217,29 @@ impl Kit {
                 accents[i] = 0.53 * strengths[i] + 0.47 * tap.peak;
             }
         }
+
+        // Qualify the hit before starting the 103 ms refractory period.
+        // A ringing snare can otherwise consume that entire window
+        // even when its camera movement is almost invisible.
+        let mask = 1. - unit(2.4 * r.percussion[1]) * (1. - bass.depth);
+        // Only use the decaying envelope to refine a hit already in flight.
+        let front = if self.impact.age < 0.032 {
+            r.kick.max(bass.onset)
+        } else {
+            bass.onset
+        };
+        // The first attack envelope lasts 33 ms. A second low edge can
+        // break through the snare tail before the normal detector rearms.
+        let second = if (0.033..0.12).contains(&self.taps[1].age) {
+            bass.pickup
+        } else {
+            0.
+        };
+        let accent = (front * mask).max(second);
+        r.impact = self
+            .impact
+            .tick(accent, low, BASS_THRESHOLD, dt, BASS_GAP, 0.012);
+        r.impact_peak = self.impact.peak;
         accents
     }
 }
@@ -252,7 +271,12 @@ mod tests {
                     } else {
                         0.
                     };
-                    kit.step(dt, 0.5, [0.5, 0., 0.], 0., &mut r);
+                    let bass = BassAttack {
+                        onset: r.kick,
+                        depth: 1.,
+                        pickup: 0.,
+                    };
+                    kit.step(dt, 0.5, [0.5, 0., 0.], bass, &mut r);
                     if r.impact > 0. {
                         times.push(t);
                     }

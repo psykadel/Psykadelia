@@ -24,7 +24,7 @@ For live music, choose **System Audio → Listen to the Room** and allow microph
 
 **Philips Hue** is optional. Click **Hue** on the same network as your Bridge, press its link button when prompted, then select an existing Entertainment area. **Off**, quitting, or 30 seconds of silence releases the area. Select it again to resume. Lighting starts off each launch.
 
-Each launch starts with **Spatial Accents Low** and **Medium** intensity. Choose Off, Low, Medium, High or **Always** for spatial accents. Always plays only the moving highlights. **Cap Brightness** limits Hue output to 25%.
+Each launch starts with **Spatial Accents Low** and **Medium** intensity. Choose Off, Low, Medium, High or **Always** for spatial accents. During each sequence, a glow on screen follows the lights’ color and movement. Always plays only the moving highlights. **Cap Brightness** limits Hue output to 25%.
 
 Play music. Double-click for full screen and press **Esc** to return. On Windows, **F11** also toggles full screen. Right-click the visuals for effects.
 

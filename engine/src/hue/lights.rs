@@ -112,7 +112,39 @@ struct Lamp {
     rgb: Rgb,
 }
 
+// Offline replay uses a synthetic eight-light room and the production
+// packet generator. No bridge, network or saved settings.
+#[cfg(test)]
+pub(crate) fn preview() -> impl FnMut(&Music) -> crate::gpu::RoomLight {
+    let channels = [0, 1, 2, 3, 4, 5, 6, 7].map(|id| {
+        let angle = std::f32::consts::TAU * id as f32 / 8.;
+        Channel {
+            channel_id: id,
+            position: Position {
+                x: angle.sin(),
+                y: angle.cos(),
+                z: id as f32 / 7.,
+            },
+        }
+    });
+    let mut room = Room::new(
+        "00000000-0000-0000-0000-000000000000",
+        &channels,
+        Level::High,
+    );
+    let settings = Settings {
+        level: Level::High,
+        spatial: Spatial::Always,
+        cap_brightness: false,
+    };
+    move |music| {
+        room.next(&Score::from_music(music), settings, 0.025);
+        room.cue
+    }
+}
+
 pub(super) struct Room {
+    pub(super) cue: crate::gpu::RoomLight,
     lamps: Vec<Lamp>,
     accents: accents::Accents,
     intensity: f32,
@@ -152,6 +184,7 @@ impl Room {
         frame.extend_from_slice(id.as_bytes());
         Self {
             lamps,
+            cue: Default::default(),
             accents: accents::Accents::new(channels),
             frame,
             silence: 0.,
@@ -302,6 +335,9 @@ impl Room {
                     .extend_from_slice(&((*value * 65535.).round() as u16).to_be_bytes());
             }
         }
+        self.cue = accent
+            .map(|frame| frame.light(&self.lamps))
+            .unwrap_or_default();
         &self.frame
     }
 }

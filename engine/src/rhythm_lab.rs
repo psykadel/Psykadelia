@@ -884,6 +884,47 @@ fn groove_profile() {
 }
 
 #[test]
+fn soft_roll_keeps_its_side_under_a_louder_mallet() {
+    for rate in [44100, 48000, 96000, 192000] {
+        let span = (rate as f32 * 0.119) as usize;
+        let mut analyzer = Analyzer::new(rate as f32);
+        let mut caught = [false; 16];
+        for k in 0..17 * span / HOP {
+            let samples: [_; HOP] = std::array::from_fn(|i| {
+                let n = k * HOP + i;
+                let beat = n / span;
+                if beat == 0 {
+                    return [0.; 2];
+                }
+                let t = (n % span) as f32 / rate as f32;
+                let mallet = 0.39 * (TAU * 1079. * t).sin() * (-14. * t).exp();
+                let wire = noise(n) + 0.38 * noise(n + 1);
+                let accent = if beat % 2 == 0 { 0.4 } else { 1. };
+                let hit = 0.32 * accent * wire * (-23. * t).exp();
+                [mallet + 0.36 * hit, hit]
+            });
+            let end = (k + 1) * HOP;
+            analyzer.push(&samples, end as f64 / rate as f64);
+            let beat = end / span;
+            let age = (end % span) as f32 / rate as f32;
+            if analyzer.music.rhythm.strikes[1] > 0. {
+                assert!(age < 0.022 && (1..=16).contains(&beat), "{rate} {end}");
+                assert!(!caught[beat - 1], "duplicate at {end}");
+                caught[beat - 1] = true;
+            }
+            if (1..=16).contains(&beat) && (0.034..0.042).contains(&age) && caught[beat - 1] {
+                let pan = analyzer.music.journey.movement.side[1][0];
+                assert!(pan > 0.5, "{rate} {beat} {pan}");
+            }
+        }
+        assert!(
+            caught.iter().filter(|&&v| v).count() >= 15,
+            "{rate} {caught:?}"
+        );
+    }
+}
+
+#[test]
 #[ignore = "Isolated wideband cracks and treble strikes in a common bass bed"]
 fn rate_sweep() {
     for rate in [44100, 48000, 88200, 96000, 176400, 192000] {

@@ -4,6 +4,8 @@ mod bridge;
 #[cfg(any(target_os = "macos", test))]
 mod ffi;
 mod lights;
+#[cfg(test)]
+pub(crate) use lights::preview;
 
 use crate::{Input, Shared};
 use bridge::{Area, Bridge, Client, Keys};
@@ -20,6 +22,27 @@ use tokio::{
     time::{self, Instant},
 };
 use webrtc_dtls::conn::DTLSConn;
+
+// Publish only after the bridge write succeeds. Expire a stalled stream
+// without making the render thread wait for I/O or the next packet.
+#[derive(Default)]
+pub(crate) struct AccentFeed(std::sync::Mutex<Option<(Instant, crate::gpu::RoomLight)>>);
+
+impl AccentFeed {
+    pub(crate) fn publish(&self, light: crate::gpu::RoomLight) {
+        *self.0.lock().unwrap() = (light.color[3] > 0.).then(|| (Instant::now(), light));
+    }
+
+    pub(crate) fn latest(&self) -> crate::gpu::RoomLight {
+        self.0
+            .try_lock()
+            .ok()
+            .and_then(|slot| *slot)
+            .filter(|(at, _)| at.elapsed() < Duration::from_millis(125))
+            .map(|(_, light)| light)
+            .unwrap_or_default()
+    }
+}
 
 type Result<T> = std::result::Result<T, &'static str>;
 const VAULT: &str = "Couldn’t access the secure credential store.";
@@ -231,10 +254,12 @@ impl Session {
                     if dtls.write(frame, Some(Duration::from_millis(100))).await.is_err() {
                         break Err(STOPPED)
                     }
+                    input.accents.publish(room.cue);
                     if room.finished() { break Ok(()) }
                 }
             }
         };
+        input.accents.publish(Default::default());
         // Verify ownership while this connection is still alive.
         client.stop_owned(&area.id).await;
         let _ = time::timeout(Duration::from_millis(300), dtls.close()).await;

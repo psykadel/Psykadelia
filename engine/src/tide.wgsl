@@ -5,10 +5,11 @@ struct Scene {
     rhythm:vec4f, rhythm2:vec4f, stereo:vec4f, orbit:vec4f,
     chapter:vec4f, feeling:vec4f, rings:vec4f, weights:vec4f, form:vec4f,
     lead:vec4f, diction:vec4f, gesture:vec4f, poise:vec4f,
-    chord:vec4f, tonality:vec4f, notes:array<vec4f,3>, inks:array<vec4f,7>,
+    chord:vec4f, tonality:vec4f, notes:array<vec4f,3>, upper:array<vec4f,3>, inks:array<vec4f,7>,
     marks:array<vec4f,6>, pressure:array<vec4f,3>, side:array<vec4f,3>, glint:vec4f,
     pose:vec4f, tone:vec4f, kit:vec4f, sync:vec4f, dynamics:vec4f, melody:vec4f,
-    climate:vec4f, variant:vec4f, wheel:vec4f, dream:vec4f, clouds:vec4u, particles:vec4u
+    climate:vec4f, variant:vec4f, wheel:vec4f, dream:vec4f,
+    hueLight:vec4f, hueFocus:vec4f, clouds:vec4u, particles:vec4u
 }
 @group(0) @binding(0) var<uniform> s: Scene;
 struct Atlas {
@@ -76,6 +77,18 @@ fn sampleHistory(u:f32,age:f32)->f32{
     let t=clamp(age+1.-s.transport.y,0.,238.);
     return mix(height(x,row(i32(t))),height(x,row(i32(t)+1)),fract(t));
 }
+// Smooth the tail of the melody without delaying the live syllable.
+// The first five rows transition from linear to quadratic interpolation.
+fn phraseAt(lag:f32)->vec4f{
+    let age=clamp(lag+smoothstep(0.,1.,lag)*(1.-s.transport.y),0.,237.);
+    let i=i32(age);
+    let u=fract(age);
+    let a=bands.pitch[u32(row(i))];
+    let b=bands.pitch[u32(row(i+1))];
+    let c=bands.pitch[u32(row(i+2))];
+    let bend=0.5*(sq(1.-u)*a+sq(u)*c)+(0.5+u-u*u)*b;
+    return mix(mix(a,b,u),bend,smoothstep(0.,5.,lag));
+}
 const TAU = 6.28318530718;
 const PI = 3.14159265359;
 const ROW_WIDTH = STEPS+1u;
@@ -125,16 +138,7 @@ fn orbitPoint(id:u32, u:f32, k:f32, note:f32, scatter:f32)->vec2f {
             let phase=a+0.104*t+0.32*log(r)+0.247*sin(1.51*log(r)+0.29*t);
             return d*r*(1.+0.14*cos(7.*phase)+0.043*sin(14.*phase));
         }
-        case 2u:{
-            let tt=t*0.86;
-            let roll=0.38*sin(0.39*tt)+0.26;
-            let h=0.209+0.118*cos(0.43*tt)+0.041*s.feeling.z;
-            let r=(0.52+0.75*k+scatter)*(0.95+0.166*note);
-            let bend=smoothstep(0.,0.38,k);
-            let rim=0.317+0.073*cos(tt*0.36)+0.039*s.feeling.w;
-            let plane=d*mix(vec2f(rim+0.053*note+scatter),vec2f(r,h*r),bend);
-            return turn(plane,-roll);
-        }
+        case 2u: {return quasarOrbit(d,k,note,scatter);}
         case 3u:{
             let tt=t*0.82;
             let bell=bellPose(tt,0.);
@@ -144,11 +148,7 @@ fn orbitPoint(id:u32, u:f32, k:f32, note:f32, scatter:f32)->vec2f {
             let flow=vec2f(0.051*sin(tt+4.*k),-k*(0.42+0.12*note));
             return bellPoint(bell,tt,brim+flow)+scatter*d/1.094;
         }
-        case 4u:{
-            let size=0.315+0.616*k+0.11*note+scatter;
-            let petals=0.18*cos(7.*a-0.36*t+4.2*k)+0.082*sin(14.*a+0.31*t);
-            return d*size*(0.97+petals+0.034*note);
-        }
+        case 4u:{return lotusOrbit(a,k,note,scatter);}
         case 6u:{
             let tt=t*0.374;
             let x=d.x*1.89;
@@ -177,7 +177,7 @@ fn orbitPoint(id:u32, u:f32, k:f32, note:f32, scatter:f32)->vec2f {
         case 22u: {return neonOrbit(u,k,note,scatter);}
         case 23u: {return dracoOrbit(u,k,note,scatter);}
         case 24u: {return helixOrbit(u,k,note,scatter);}
-        case 25u: {return plumeOrbit(u,k,note,scatter);}
+        case 25u: {return plumeOrbit(u,k,note);}
         case 26u: {return divinerOrbit(u,k,note,scatter);}
         case 27u: {return facetOrbit(u,k,note,scatter);}
         case 28u: {return mirageOrbit(u,k,note,scatter);}
@@ -326,6 +326,22 @@ fn fabricAt(rowId:u32,col:u32)->vec3f {
     let pearls = (0.12+edge)*(0.55*counterlight+0.40*goldleaf)*satur(2.15*detail.pearl)*detail.pearl;
     let falloff = (1.-smoothstep(0.91,1.,w.uv.y))*s.orbit.z;
     let lacquer = 0.39*detail.dye+0.91*sq(smoothstep(0.39,1.27,detail.dye));
+    // Let the luminous vault show through the spectrum. Its glass
+    // already carries a moving inlay. Additional engraving obscures it.
+    let nave=worldWeight(12.);
+    // Only a transition between two sculptures needs both finishes.
+    let paired=hasInlay(u32(s.form.x)) && hasInlay(u32(s.form.y));
+    let corridor=s.form.x==12. || s.form.y==12.;
+    let gate=select(smoothstep(0.061,0.831,nave),1.,corridor && !paired);
+    var portal=vec4f(0.);
+    if gate>0. {
+        // Fade layers seen edge-on before several reduce to a single pixel.
+        let cover=pin(foot.x+foot.y,1./121.);
+        let style=w.light*(0.021+0.49*lacquer)+(0.46*veins+0.16*pearls+w.stone.rgb*0.058)*falloff;
+        let stained=style-0.72*min(style.r,min(style.g,style.b));
+        portal=vec4f(mix(w.light,stained*cover,hero),w.opacity*(0.76*cover));
+        if gate>=1. {return portal;}
+    }
     // An interference band follows the scale of the inlay. The derivative
     // gate attenuates only detail that would shimmer in motion.
     let u=w.uv.x;
@@ -342,7 +358,6 @@ fn fabricAt(rowId:u32,col:u32)->vec3f {
     let shine=(0.28*inked+0.11*goldleaf+0.54*counterlight)*tendril;
     let carved = engraving(w.uv,foot,inked,detail.prism,bright);
     let enamel=w.light*lacquer+(veins+pearls+shine)*falloff;
-    let nave=worldWeight(12.);
     let shell=worldWeight(9.);
     let entering=nave*(1.-nave);
     let radiance=enamel*carved.a + carved.rgb*falloff;
@@ -354,7 +369,7 @@ fn fabricAt(rowId:u32,col:u32)->vec3f {
     // The two wings share a mesh, but light must never pass across the
     // interpolated strip that joins the left and right half at the root.
     let wings=mix(1.,smoothstep(0.012,0.031,abs(u)),worldWeight(47.));
-    return vec4f(mix(w.light,light,hero),alpha)*wings;
+    return mix(vec4f(mix(w.light,light,hero),alpha)*wings,portal,gate);
 }
 
 struct Wire { @builtin(position) pos:vec4f, @location(0) rgb:vec3f, @location(1) offset:f32, @location(2) width:f32, @location(3) halo:f32 }
@@ -402,8 +417,12 @@ fn column(r:u32, c:u32)->u32{
     let after=(knots[b].pos-p.pos)*s.view.xy;
     let u=before*inverseSqrt(max(dot(before,before),1e-6));
     let w=after*inverseSqrt(max(dot(after,after),1e-6));
-    // Cap miter extension at tight corners of the projected surface.
-    let tangent=(u+w)/max(0.5,1.+dot(u,w));
+    // Capping a sharp miter also squeezes the strip across the bend.
+    // Scale its light by the surviving width so a folded tip can't put
+    // a whole strand's brightness into one pixel during a slow pan.
+    let miter=1.+dot(u,w);
+    let tangent=(u+w)/max(0.5,miter);
+    alpha*=satur(2.*miter);
     let width=p.width*clamp(s.view.y/1140.,0.79,2.1);
     let off=select(-1.,1.,(v&1u)==1u)*(width+0.81+CAVE_FILTER*worldWeight(46.));
     let xy=p.pos+2.*vec2f(-tangent.y,tangent.x)*off/s.view.xy;
@@ -498,6 +517,18 @@ fn random(index:u32)->f32{
     g.pos=camera(g.pos.xy);
     return g;
 }
+// Dense clouds can hand their light to one another a few groups at
+// a time. Keep the small accents attached to their parent silhouettes.
+fn cloudParticle(v:u32,j:u32,world:u32)->Gem{
+    if world==29u{return helixDust(v,j);}
+    if world==30u{return plumeDust(v,j);}
+    if world==32u{return facetDust(v,j);}
+    if world==37u{return arborDust(v,j);}
+    if world==39u{return coronaDust(v,j);}
+    if world==41u{return axonDust(v,j);}
+    if world==45u{return nodalDust(v,j);}
+    return stardust(v,j);
+}
 fn particle(v:u32,id:u32)->Gem{
     if id>=4816u {
         let n=id-4816u;
@@ -506,17 +537,34 @@ fn particle(v:u32,id:u32)->Gem{
         let j=n-select(0u,s.clouds.y,second);
         if world==3u{return medusaDust(v,j);}
         if world==9u{return nacreDust(v,j);}
-        if world==29u{return helixDust(v,j);}
-        if world==30u{return plumeDust(v,j);}
-        if world==32u{return facetDust(v,j);}
-        if world==37u{return arborDust(v,j);}
-        if world==39u{return coronaDust(v,j);}
         if world==40u{return dancerDust(v,j);}
-        if world==41u{return axonDust(v,j);}
-        if world==45u{return nodalDust(v,j);}
         if world==46u{return grottoDust(v,j);}
         if world==47u{return phoenixDust(v,j);}
-        return stardust(v,j);
+        // Each block of 48 is a full set of stereo rungs in Helix.
+        // A fixed golden-ratio order spreads the fade across the whole
+        // cloud. No frame noise or resampling of the fractal addresses.
+        let weight=worldWeight(f32(world));
+        let rank=fract((f32(j/48u)+0.5)*0.618034);
+        let density=0.23+0.94*weight;
+        let fade=smoothstep(-0.17,0.17,density-rank);
+        if weight==0. || fade==0. {
+            return Gem(vec4f(-2.,-2.,0.,1.),vec3f(0.),vec2f(0.),1.);
+        }
+        var c=cloudParticle(v,j,world);
+        if weight==1. {return c;}
+        // Rebalance the thinning cloud without amplifying its last few
+        // glints. Both sides turn in the direction set by the phrase.
+        c.rgb*=fade/clamp(density,0.33,1.);
+        let loose=world==23u || world==29u || world==30u;
+        let roll=s.variant.w*select(1.,-1.,second);
+        let bend=(1.-weight)*s.transport.w;
+        let spin=select(0.17,0.55,loose)+0.23*rank;
+        let radius=1.-select(0.09,0.21,loose)*bend;
+        let aspect=vec2f(s.view.x/s.view.y,1.);
+        let pivot=center();
+        let uv=(c.pos.xy-pivot)*aspect;
+        c.pos=vec4f(pivot+turn(uv,roll*bend*spin)*radius/aspect,0.,1.);
+        return c;
     }
     let ring=id>=4048u;
     let seed=select(id,(id-4048u)%192u+4048u,ring);
@@ -677,6 +725,27 @@ fn quad(uv:vec2f,d:vec2f)->vec3f {
     let uv=corner+drift.xy+(corner.yx-0.5)*drift.zw;
     return Pixel(vec4f(corner*vec2f(2.,-2.)+vec2f(-1.,1.),0.,1.),uv);
 }
+// The room stays fixed while the camera moves. Bend the rim around the
+// scene's own highlights and let its filaments catch the lamp color.
+fn roomGlow(uv:vec2f, art:vec3f)->vec3f {
+    let f=s.hueFocus;
+    let aspect=vec2f(s.view.x/s.view.y,1.);
+    let stretch=1.-0.83*max(vec2f(f.w,-f.w),vec2f(0.));
+    let point=(uv-0.5)*vec2f(2.,-2.);
+    let offset=(point-f.xy)*aspect*stretch;
+    let distanceToLight=length(offset)-f.z*length(aspect);
+    let relief=max(art.r,max(art.g,art.b));
+    let d=abs(distanceToLight)+0.08*relief;
+    let pool=pin(d,0.42);
+    let rim=pin(d-0.24,0.033)+0.42*pin(d-0.32,0.015);
+    // A chase spills in from the edge, even over empty sky. Keep fine
+    // reflections on the artwork itself instead of drawing floating rings.
+    let edge=max(abs(point.x),abs(point.y));
+    let spill=0.14+0.28*sq(edge)*sq(edge);
+    let illumination=pool*(spill+0.64*relief)+rim*0.39*relief;
+    return s.hueLight.rgb*(s.hueLight.a*illumination);
+}
+
 @fragment fn finish(p:Pixel)->@location(0) vec4f {
     // Push the entire scene at once, then send a compression wave through
     // the image. Use the existing three focal planes for the refracted wake.
@@ -692,10 +761,16 @@ fn quad(uv:vec2f,d:vec2f)->vec3f {
         let band=max(vec3f(0.),1.-d*d);
         let profile=band*band;
         crest=dot(profile,force.xyz);
-        edge=dot(profile*profile*profile,force.xyz);
         let shift=delta*crest/(0.48+r);
         uv-=delta*(BASS_PUSH*force.w)+shift*0.185;
         wake=shift*0.095;
+        // Each kick brightens its own side of the wave. Keep the lens
+        // radial and the vertical recoil independent of the stereo mix.
+        let bearing=clamp(3.43*delta.x*2.*s.view.x/min(s.view.x,s.view.y),-1.,1.);
+        let tail=clamp(1.63-2.08*r,0.26,1.);
+        let light=force.xyz*(1.+s.side[0].xyz*(0.837*bearing*tail));
+        edge=dot(profile*profile*profile,light);
+        crest=dot(profile,light);
     }
     let wire=textureSample(ink,linearClamp,uv).rgb;
     let light=textureSample(glow,linearClamp,uv+wake).rgb;
@@ -704,5 +779,8 @@ fn quad(uv:vec2f,d:vec2f)->vec3f {
     let color=max(vec3f(0.),wire*(1.96+0.9*crest)+light*s.style.z*(0.235+1.2*edge)+veil+flare*(0.06+veil));
     let layer=textureSample(visions,linearClamp,uv);
     let output=1.-exp(-pigment(color*(1.-layer.a)+layer.rgb*2.));
+    if s.hueLight.a>0. {
+        return vec4f(output+(1.-output)*roomGlow(p.pos.xy/s.view.xy,output),1.);
+    }
     return vec4f(output,1.);
 }

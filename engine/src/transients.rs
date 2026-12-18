@@ -31,6 +31,21 @@ impl Range {
         let level = mean * self.gain;
         level * level
     }
+
+    fn pan(&self, spectrum: &[Stereo]) -> f32 {
+        // Unpack the two real channels of the existing complex transform.
+        // Sum magnitudes before squaring so one pitched overtone doesn't
+        // drag an otherwise wideband stroke to the opposite speaker.
+        let (mut left, mut right) = (0., 0.);
+        for i in self.first..self.last {
+            let x = spectrum[i];
+            let mirror = spectrum[spectrum.len() - i].conj();
+            left += (x + mirror).norm();
+            right += (x - mirror).norm();
+        }
+        let (l, r) = (left * left, right * right);
+        (r - l) / (r + l + 1e-12)
+    }
 }
 
 pub(super) struct Detail {
@@ -140,7 +155,17 @@ impl Detail {
         // heard. There is no wait for the next hop or for the beat clock.
         let overlap = snare.min(self.last_crack).max(0.);
         self.last_crack = snare;
-        let snare = snare.max(overlap * 1.39);
+        let mut snare = snare.max(overlap * 1.39);
+        // A soft stroke in a roll can sit far below the loudest backbeat.
+        // While the last stroke is audible, listen for a fresh rise above
+        // the local tail in all three bands. A bright hat alone won't do.
+        if (0.055..0.19).contains(&self.taps[0].age) {
+            let roll = (m / (0.12 * level + 0.18 * b0 + floor))
+                .min(h / (0.052 * level + 0.107 * c0 + floor))
+                .min(air / (0.019 * level + 0.126 * d0 + floor))
+                .min((0.7 * a + 0.3 * b) / (0.77 * d + floor));
+            snare = snare.max(roll);
+        }
 
         // A soft high-frequency tap can be masked by other instruments.
         // Accept it if the transient tilts high, cuts through in level,
@@ -160,6 +185,15 @@ impl Detail {
             let tap = &mut self.taps[i];
             r.strikes[i + 1] = tap.tick(unit(0.61 * value), amplitude, 0.61, dt, gap, 0.);
             r.percussion[i + 1] = tap.peak;
+            // Refine only during the attack, as long as the mark can move.
+            // The crack and the shimmer can have different stereo origins.
+            // Keep the broad estimate if the recording lacks that band.
+            if tap.age < 0.033 {
+                let (band, signal, bed) = if i == 0 { (1, b, a.max(c)) } else { (3, d, c) };
+                let focus = unit(3.5 * (signal / (bed + floor) - 0.08));
+                let pan = &mut r.placement[i + 1];
+                *pan += focus * (self.range[band].pan(&self.bins) - *pan);
+            }
         }
         // The treble wave starts at the brightness of this actual strike.
         // Read only on an onset. Updating a travelling wave's centre during

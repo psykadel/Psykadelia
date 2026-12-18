@@ -52,20 +52,25 @@ fn expose(q:Domain,rgb:vec3f)->vec4f{
 // A handoff bends both materials through the same lens. Its leading edge
 // carries a spectrum contour. Keep the entire crest inside the frame interval
 // so neither surface is exposed before the first or after the last frame.
-struct Gate { share:f32, spin:f32, relief:f32, light:vec3f }
-fn opening(delta:vec2f, angle:f32, time:f32, stage:f32, level:f32)->Gate {
+fn crestBand(angle:f32,time:f32)->f32 {
+    let u=0.5-0.49*cos(3.*angle+0.29*time);
+    return height(127.*u,0);
+}
+struct Gate { share:f32, spin:f32, relief:f32, light:vec3f, band:f32 }
+fn opening(delta:vec2f, angle:f32, time:f32, stage:f32, incoming:bool)->Gate {
     let tilt=s.variant.w;
     let k=u32(s.variant.z);
     let v=turn(delta,0.61*tilt);
     let r=length(delta);
     let a=angle-tilt;
     let yaw=sign(tilt);
+    let travel=mix(-0.059,1.059,stage);
     let beat=s.chapter.w;
     let response=0.118*s.climate.z+0.127*s.climate.w+0.056*beat;
     var line=a;
     var gate=0.;
     var torque=yaw*0.111;
-    var edge=0.083;
+    var edge=0.044;
     var strength=1.;
     if k==0u {
         // A flower which opens petal by petal. The centre opens first.
@@ -81,21 +86,21 @@ fn opening(delta:vec2f, angle:f32, time:f32, stage:f32, level:f32)->Gate {
         gate=0.096+0.57*abs(tide)+0.17*v.x*v.x;
         line=v.x*6.21;
         torque=0.116*sin(3.9*v.x-0.5*time);
-        edge=0.071;
+        edge=0.038;
     }else if k==2u{
         // A three-armed, flaring spiral is drawn through the sub-bass.
         line=3.*a-yaw*(r*8.7+time*0.73);
         let ray=smoothstep(0.,0.4,r);
         gate=0.091+0.571*r+ray*(0.139*sin(line)+0.041*sin(2.*line+0.58));
         torque=0.229*yaw;
-        edge=0.097;
+        edge=0.051;
     }else if k==3u{
         // A call on one side is answered by a countercurrent on the other.
         let coil=sin(4.5*v.y-time*0.52+tilt);
         line=3.9*v.y+1.6*v.x;
         gate=0.509+yaw*0.34*v.x+0.067*coil+0.037*sin(9.8*v.y+time);
         torque=-yaw*0.141*coil;
-        edge=0.11;
+        edge=0.058;
     }else if k==4u{
         // The facets grow from a common centre, like a crystal seed.
         let tiled=turn(v,0.15*time*0.247)*3.43;
@@ -104,7 +109,7 @@ fn opening(delta:vec2f, angle:f32, time:f32, stage:f32, level:f32)->Gate {
         line=6.*a;
         gate=0.094+0.49*r+0.253*crystal;
         torque=yaw*(0.097+0.047*cos(line));
-        edge=0.062;
+        edge=0.033;
         strength=0.74;
     }else{
         // A refrain folds the borders inwards around the old silhouette.
@@ -114,18 +119,46 @@ fn opening(delta:vec2f, angle:f32, time:f32, stage:f32, level:f32)->Gate {
         torque=-0.153*yaw;
     }
     let start=smoothstep(0.,0.184,stage)*(1.-smoothstep(0.815,1.,stage));
-    let dye=0.5+0.5*cos(line+0.23*time+1.91*level);
-    let live=height(127.*dye,0);
+    // The crest can move by at most 0.011 * 1.31 + 0.007. The
+    // soft ends below never cross the shoulder. Skip both spectrum
+    // lookups only where the entire displaced band is already hidden.
+    let shoulder=0.303;
+    let reach=0.022;
+    if (incoming && min(gate-reach,0.5+shoulder)>travel+edge)
+      || (!incoming && max(gate+reach,0.5-shoulder)<travel-edge) {
+        return Gate(0.,0.,0.,vec3f(0.),0.);
+    }
+    // Sample a band along the crest. A panned note lights its
+    // own side, passing through a neutral region at the centre.
+    let dye=0.5+0.493*cos(line+0.23*time+0.491*s.melody.x);
+    let detail=sampleDetail(127.*dye,0);
+    let bank=clamp(delta.x*3.71,-1.,1.)*(2.*detail.x-1.);
+    let live=satur((0.91*detail.w+0.37*detail.z)*(1.+0.67*bank));
     let crest=sin(2.*line-0.48*time)*live;
-    let resonance=0.041*level+0.031*crest;
-    let travel=mix(-0.059,1.059,stage);
-    let d=clamp(gate+resonance*start,0.068,0.932)-travel;
+    let level=crestBand(angle,time);
+    let resonance=0.011*min(level,1.31)+0.007*crest;
+    // Roll off the extremes instead of clamping all four corners to
+    // the same arrival time. The range (0.024,0.976) leaves room for
+    // the widest overlap at both endpoints of the transition.
+    let signedGate=gate+resonance*start-0.5;
+    let over=max(0.,abs(signedGate)-shoulder);
+    let d=0.5+signedGate-sign(signedGate)*over*over/(0.173+over)-travel;
     let t=1.-smoothstep(-edge,edge,d);
+    let share=select(1.-t,t,incoming);
+    if share<=0. {return Gate(0.,0.,0.,vec3f(0.),0.);}
     let arc=start*pin(d,0.126);
-    let flash=0.27*pin(d,0.049)+0.55*pin(d,0.006)+0.18*pin(d+0.027,0.0031);
-    let fringe=gem(line*2.+0.24*time+1.37*dye,0.87);
-    let radiance=fringe*flash*(0.044+0.235*live+0.127*level+response)*start*strength;
-    return Gate(t,torque*arc,(0.077+0.043*live)*arc,radiance);
+    // Two colours straddle the shadow. Percussion and emphasis on
+    // the lead open them apart, then a chord release changes the hue.
+    let fringe=gem(line*2.+0.24*time+1.37*dye+0.91*s.chord.w,0.87);
+    let depth=pin(d,0.024);
+    let space=0.014+0.008*beat+0.006*s.melody.z;
+    let key=pin(d+space,0.007);
+    let echo=pin(d-space,0.006);
+    let luster=0.063*pin(d,0.069)+0.073*depth;
+    let hollow=1.-depth*(0.349*start*strength);
+    let pair=fringe*(key+luster)+fringe.brg*echo*0.493;
+    let radiance=pair*(0.047+0.381*live+0.067*level+0.77*response)*start*strength;
+    return Gate(share*hollow,torque*arc,(0.077+0.043*live)*arc,radiance,level);
 }
 
 // The incoming world opens through a moving, refractive iris. Only pixels
@@ -138,8 +171,20 @@ fn domain(p:Pixel,id:u32)->Domain {
     let delta=uv-focus();
     let xy=delta*vec2f(aspect,1.)/lensScale();
     let a=atan2(xy.y,xy.x);
-    let u=0.5-0.49*cos(3.*a+0.29*time);
-    let band=height(127.*u,0);
+    let timeMix=s.chapter.z;
+    var step=timeMix;
+    if s.chapter.y==7. {step=smoothstep(0.085,1.,timeMix);}
+    if s.chapter.x==7. {step=smoothstep(0.,0.915,timeMix);}
+    let incoming=u32(s.chapter.y);
+    let current=u32(s.chapter.x);
+    var gate=Gate(1.,0.,0.,vec3f(0.),0.);
+    if incoming!=current {
+        gate=opening(delta,a,time,step,id!=current);
+        if gate.share<=0. {return Domain(vec2f(0.),0.,0.,vec3f(0.));}
+    } else {
+        gate.band=crestBand(a,time);
+    }
+    let band=gate.band;
     // Sound waves push a localized deformation through the current material.
     // A low note moves more mass, a high note lights a narrow filament.
     let radius=length(xy);
@@ -162,22 +207,11 @@ fn domain(p:Pixel,id:u32)->Domain {
     let landscape=(xy-vec2f(0.,lift))*scaleNote;
     let ripple=0.054*front;
     let refraction=0.15*smoothstep(0.12,0.21,radius)*dot(wavefront,vec4f(1.)/(1.+q2*207.11));
-    let timeMix=s.chapter.z;
-    var step=timeMix;
-    if s.chapter.y==7. {step=smoothstep(0.085,1.,timeMix);}
-    if s.chapter.x==7. {step=smoothstep(0.,0.915,timeMix);}
-    let incoming=u32(s.chapter.y);
-    let current=u32(s.chapter.x);
-    var gate=Gate(0.,0.,0.,vec3f(0.));
-    if incoming!=current {
-        gate=opening(delta,a,time,step,band);
-    }
     let warped=turn(landscape*(1.+gate.relief-ripple),gate.spin+0.017*front-tip);
-    let share=select(1.-gate.share,gate.share,id!=current);
     let edge=exp(-0.39*dot(uv,uv));
     let bottom=1.-0.42*smoothstep(0.74,1.16,abs(uv.y));
     let scale=(0.112+0.888*bottom)*edge*(0.084+1.026*life);
-    return Domain(warped,scale*share*(1.+refraction+0.12*high),band,gate.light);
+    return Domain(warped,scale*gate.share*(1.+refraction+0.12*high),band,gate.light);
 }
 @fragment fn wings(p:Pixel)->@location(0) vec4f {
     let q=domain(p,0u);
@@ -202,7 +236,7 @@ fn domain(p:Pixel,id:u32)->Domain {
 @fragment fn flower(p:Pixel)->@location(0) vec4f {
     let q=domain(p,4u);
     if q.gain<=0. {return vec4f(0.);}
-    return expose(q,dahlia(q.p,s.orbit.x,q.band));
+    return expose(q,lotus(q.p,s.orbit.x,q.band));
 }
 @fragment fn vision(p:Pixel)->@location(0) vec4f {
     let q=domain(p,5u);
@@ -283,6 +317,80 @@ fn vapourField(p:vec2f, r:f32, a:f32, band:f32)->vec3f {
     return tint*(lattice*pulse*depth);
 }
 
+// Two staggered rows of projecting niches. The next arch hides a
+// different depth of glass on each side as you pass under the crown.
+fn passageHall(d:f32,a:f32,t:f32,band:f32)->vec3f {
+    if d<=0.153 {return vec3f(0.);}
+    let e=edition(12.);
+    let n=passageOrder(e);
+    let hand=passageHand(e);
+    let z=log2(d/0.148);
+    let spiral=hand*(0.013*t+0.034*z+0.005*cos(2.7*z-0.47*t))+0.137*e;
+    let theta=a/TAU+spiral;
+    let x=2.*fract(n*theta+0.5)-1.;
+    let w=abs(x);
+    let angle=0.5+0.5*cos(3.*a-0.34*t+1.91*z);
+    let key=pitchLight(12.*fract(theta))*s.tonality.z;
+    let course=0.772*z-0.25*s.wheel.z-0.051*t;
+    let width=0.241+0.05*s.chord.x;
+    // Alternate rows sit half a cell apart. Measure both faces from
+    // the same arch so their bevels meet at the same height.
+    let v0=width*(1.-w)*(0.93-0.19*w);
+    let v1=0.5+width*w*(0.74+0.19*w);
+    let f=fract(course-v0);
+    let span=v1-v0;
+    let layer=f>span;
+    let tall=select(span,1.-span,layer);
+    let h=select(f,f-span,layer);
+    let k=h/tall;
+    let u=select(x,x-select(-1.,1.,x>=0.),layer);
+    let b=abs(u);
+    let pixel=fieldPixel()/d;
+    let px=min(0.13,pixel*1.79);
+    // The intrados falls into shadow. The upper bevel catches the light of
+    // the next row, with a second, narrower reflection inside each recess.
+    let skew=u*(1.-smoothstep(0.73,1.,b));
+    let face=0.5+0.5*skew/(0.12+abs(skew));
+    let seam=min(k,1.-k);
+    let rib=min(h,tall-h);
+    let wall=max(0.88*b+0.57*abs(k-0.59),abs(k-0.59)+0.37*b)-0.314;
+    let inner=smoothstep(-0.087,0.012,wall);
+    let crown=thread(wall,0.012,2.*px);
+    let inset=thread(wall+0.079,0.008,1.73*px);
+    let arc=thread(rib,0.008,1.33*px);
+    let rim=thread(seam-0.081,0.013,1.64*px);
+    let fret=thread(wall-0.056,0.013,1.62*px);
+    let cut=abs(0.8-k-0.49*b);
+    let shoulder=thread(cut,0.017,2.2*px)*smoothstep(0.14,0.19,b);
+    let d2=abs(k-0.591)+0.711*b;
+    let jewel=thread(d2,0.071,1.81*px);
+    let shade=smoothstep(0.,0.29,k)*(1.-smoothstep(0.77,1.,k));
+    let plane=0.5+0.5*cos(1.87*z+3.*a-0.21*t+1.9*skew);
+    let panel=smoothstep(-0.096,0.073,0.531*b+0.29-k);
+    let under=0.029+0.971*sq(1.-smoothstep(0.12,0.973,b));
+    let lip=pin(wall-0.055,0.082);
+    let gem=thread(0.62*abs(b-0.642)+abs(k-0.41),0.059,1.83*px);
+    let gleam=sq(sq(plane));
+    let blue=mix(vec3f(0.104,0.011,0.37),vec3f(0.023,0.11,0.39),angle);
+    let sun=vec3f(1.27,0.177,0.051);
+    let ice=vec3f(0.023,1.43,1.38);
+    let dye=mix(ice,vec3f(0.16,0.032,1.191),angle);
+    let lit=0.14+0.86*sq(angle);
+    // The kick reaches each facet from the vanishing point. Use the
+    // stereo position of that strike even if the next one has arrived.
+    let beat=front(0u,vec4f(0.13*z+0.079),0.21,0.63,cos(a))*s.transport.w;
+    let molten=0.21+1.27*key+0.29*band+0.57*beat;
+    let edge=mix(sun,dye,0.49+0.471*cos(5.*a-0.41*t+5.*z));
+    let tile=blue*(0.013+0.27*panel*face+0.193*sq(lip))+0.217*dye*gleam*face*under;
+    let recess=ice*0.07*face+0.26*edge*inset;
+    let rimlight=(edge*0.581*arc+ice*0.114*rim)*(0.24+0.51*lit+0.61*key+0.21*beat);
+    let facet=0.19*shoulder+0.26*crown+0.19*fret+0.41*gem;
+    let glint=(sun*facet+sq(jewel)*1.13*(ice+0.65*sun))*molten;
+    let relief=shade*(mix(recess,tile,inner)+glint);
+    let edgeFade=1.-0.48*smoothstep(0.79,1.69,d);
+    return (rimlight+relief)*smoothstep(0.153,0.382,d)*edgeFade;
+}
+
 // Indigo void and an animated diffraction pattern seen through the live opening.
 @fragment fn nocturne(p:Pixel)->@location(0) vec4f {
     let q=domain(p,7u);
@@ -297,7 +405,10 @@ fn vapourField(p:vec2f, r:f32, a:f32, band:f32)->vec3f {
     let edge=(0.071+0.85*q.band)*(0.017+0.023*st*st)*pin(r-0.839,0.38);
     var color=centerMist+vec3f(0.86,0.26,0.92)*edge;
     let tunnel=mix(select(0.,1.,s.form.x==12.),select(0.,1.,s.form.y==12.),smoothstep(0.085,0.92,s.form.z));
-    if tunnel<0.999 {
+    // Skyward and Passage supply complete skies of their own.
+    // Keep the third backdrop out of a direct crossing between them.
+    let direct=(s.form.x==11. && s.form.y==12.) || (s.form.x==12. && s.form.y==11.);
+    if tunnel<0.999 && !direct {
         color+=vapourField(q.p,r,a,q.band);
     }
     if tunnel>0. {
@@ -311,7 +422,7 @@ fn vapourField(p:vec2f, r:f32, a:f32, band:f32)->vec3f {
         let ray=pin(sin(angle*4.+0.27*t+0.83*sqrt(d)),0.082);
         let shaft=(0.36+0.64*q.band)*ray*pin(d,0.242);
         let lamp=vec3f(1.87,0.19,0.073)*ring+vec3f(0.981,0.119,0.391)*(eye+0.81*shaft);
-        color+=tunnel*(lamp+vec3f(0.19,0.72,0.99)*pin(d,0.043));
+        color+=tunnel*(passageHall(d,angle,t,q.band)*1.42+lamp+vec3f(0.19,0.72,0.99)*pin(d,0.043));
     }
     if sanctuary>0. {
         color=mix(color,skyward(q.p,t,q.band),sanctuary);

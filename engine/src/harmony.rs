@@ -23,6 +23,9 @@ pub struct Harmony {
 #[derive(Default)]
 pub struct HarmonicTracker {
     tuning: [f32; 2],
+    tint_goal: [f32; 2],
+    quality_goal: f32,
+    turn: f32,
     notes: Chroma,
     bass: Chroma,
     last: Chroma,
@@ -43,6 +46,9 @@ fn rise(a: f32, b: f32, x: f32) -> f32 {
 }
 fn follow(y: &mut f32, x: f32, dt: f32, tau: f32) {
     *y += (x - *y) * (1. - (-dt / tau).exp());
+}
+fn cap(x: f32) -> f32 {
+    x.min(0.241)
 }
 fn similarity(a: &Chroma, b: &Chroma) -> f32 {
     let (mut aa, mut ab, mut bb) = (0., 0., 0.);
@@ -100,6 +106,36 @@ fn normalize(x: &mut Chroma) {
     let total = x.iter().sum::<f32>().max(0.0001);
     for value in x {
         *value /= total;
+    }
+}
+
+/// Fast, octave-folded upper partials. The short window can resolve a
+/// treble note sooner than a whole chord. Preserve simultaneous voices
+/// and taper between neighbouring lamps as a note bends.
+pub fn upper_notes(p: &Peaks, dt: f32, lights: &mut Chroma) {
+    let mut level = [0.0_f32; 12];
+    // C4 through B7. The peak list is ordered by frequency.
+    let floor = (p.level * 0.061).max(0.000029);
+    let gain = 1. / p.loudest.max(0.000081);
+    for peak in p.tones() {
+        if peak.hz > 4100. {
+            break;
+        }
+        if peak.hz < 248. || peak.level < floor {
+            continue;
+        }
+        let pitch = midi(peak.hz);
+        let i = pitch as usize % 12;
+        let j = (i + 1) % 12;
+        let u = rise(0.08, 0.92, pitch.fract());
+        let power = unit(gain * peak.level).sqrt() * rise(0.26, 0.91, peak.clarity);
+        level[i] = level[i].max(power * (1. - u));
+        level[j] = level[j].max(power * u);
+    }
+    let attack = 1. - (-dt / 0.012).exp();
+    let release = 1. - (-dt / 0.074).exp();
+    for (light, goal) in lights.iter_mut().zip(level) {
+        *light += (goal - *light) * if goal > *light { attack } else { release };
     }
 }
 
@@ -180,9 +216,42 @@ impl HarmonicTracker {
         result
     }
 
+    // Chord estimates arrive every 24 ms. Move the petals and palette on
+    // every short audio hop so a fast change doesn't skip display frames.
+    pub fn glide(&self, dt: f32, h: &mut Harmony) {
+        let blend = 1. - (-dt / 0.023).exp();
+        for (light, &note) in h.chroma.iter_mut().zip(&self.notes) {
+            *light += (unit(note * 3.14) - *light) * blend;
+        }
+        for (y, x) in h.tint.iter_mut().zip(self.tint_goal) {
+            follow(y, x, dt, 0.384 - 0.254 * self.turn);
+        }
+        let tau = if self.quality_goal.abs() > h.quality.abs() {
+            0.26
+        } else {
+            0.39
+        };
+        follow(
+            &mut h.quality,
+            self.quality_goal,
+            dt,
+            tau + (0.134 - tau) * self.turn,
+        );
+    }
+
     pub fn step(&mut self, p: &Peaks, dt: f32, h: &mut Harmony) {
         let f = self.field(p, dt);
         self.since += dt;
+        let old = colour(&self.last, &self.low);
+        // A new triad can speak before the old notes finish fading. Check
+        // in both directions so adding a melody note or dropping a voice
+        // from a sustained chord cannot by itself get the fast response.
+        let replacement = if self.active && self.since > 0.18 {
+            let live = colour(&f.notes, &f.bass);
+            old.replaced_by(live, &self.last, &f)
+        } else {
+            0.
+        };
         let attack = f.tonal > h.tonal;
         follow(
             &mut h.tonal,
@@ -192,10 +261,11 @@ impl HarmonicTracker {
         );
         h.change *= (-dt / 0.31).exp();
         h.release *= (-dt / 0.61).exp();
+        let note_tau = 0.098 - 0.077 * replacement;
+        let bass_tau = 0.105 - 0.076 * replacement;
         for i in 0..12 {
-            follow(&mut self.notes[i], f.notes[i] * f.tonal, dt, 0.119);
-            follow(&mut self.bass[i], f.bass[i] * f.tonal, dt, 0.199);
-            h.chroma[i] = unit(self.notes[i] * 3.14);
+            follow(&mut self.notes[i], f.notes[i] * f.tonal, dt, note_tau);
+            follow(&mut self.bass[i], f.bass[i] * f.tonal, dt, bass_tau);
         }
         let mut notes = self.notes;
         normalize(&mut notes);
@@ -207,26 +277,26 @@ impl HarmonicTracker {
         let chord = colour(&notes, &bass);
         let influence = rise(0.124, 0.563, h.tonal);
         let mut vector = [0.; 2];
+        let pull = rise(0.021, 0.648, chord.confidence);
         for (k, weight) in notes.iter().enumerate() {
             let phase = TAU * ((k * 7) % 12) as f32 / 12.;
             let (y, x) = phase.sin_cos();
-            let pull = rise(0.021, 0.648, chord.confidence);
             let v = (weight + 0.21 * bass[k]) * (1. - 0.76 * pull)
                 + if k == chord.root { 0.971 * pull } else { 0. };
             vector[0] += v * x;
             vector[1] += v * y;
         }
+        // Carry the faster colour response through the attack after the
+        // reference chord changes. Leave ambiguous passages free to drift.
+        self.turn = if self.since < 0.24 && h.events != 0 {
+            replacement.max(rise(0.14, 0.71, chord.confidence))
+        } else {
+            replacement
+        };
         let norm = vector[0].hypot(vector[1]).max(0.586);
-        for (y, x) in h.tint.iter_mut().zip(vector) {
-            follow(y, x * influence / norm, dt, 0.384);
-        }
+        self.tint_goal = vector.map(|x| x * influence / norm);
         let signed = if chord.minor { -1. } else { 1. };
-        follow(
-            &mut h.quality,
-            signed * influence * chord.confidence,
-            dt,
-            0.327,
-        );
+        self.quality_goal = signed * influence * chord.confidence;
         follow(&mut h.tension, tension(&notes) * influence, dt, 0.16);
         let tau = if h.tension > self.strained {
             0.193
@@ -259,7 +329,6 @@ impl HarmonicTracker {
         // Compare sustained harmonic support, not just whichever melody
         // note occupies the highest peak. A stable bass and all three
         // surviving chord tones can explain a very different top line.
-        let old = colour(&self.last, &self.low);
         let old_support = old.support(&notes);
         let kept = rise(0.019, 0.112, old_support) * rise(0.11, 0.64, old.confidence);
         let low_diff = 1. - similarity(&bass, &self.low);
@@ -272,13 +341,15 @@ impl HarmonicTracker {
             0.
         };
         let anchored = trust * (1. - low_diff) * (1. - pivot);
-        let cap = |x: f32| x.min(0.241);
         let raw = 1. - similarity(&notes.map(cap), &self.last.map(cap));
-        let delta = raw * (1. - 0.64 * kept) * (1. - 0.511 * anchored) + 0.187 * bottom;
-        follow(&mut self.distance, delta, dt, 0.044);
+        // A walking bass may play several inversions of the same triad.
+        let held = kept * old.confidence * chord.confidence;
+        let delta = raw * (1. - 0.64 * kept) * (1. - 0.511 * anchored)
+            + 0.187 * bottom * (1. - 0.62 * held);
+        follow(&mut self.distance, delta, dt, 0.039 - 0.025 * replacement);
         if self.distance > 0.124 && self.since > 0.247 {
             self.stable += dt;
-            if self.stable > 0.046 {
+            if self.stable > 0.046 - 0.028 * replacement {
                 h.change = unit(0.312 + 1.71 * self.distance).max(h.change);
                 h.events = h.events.wrapping_add(1);
                 self.last = notes;
@@ -290,7 +361,7 @@ impl HarmonicTracker {
         } else {
             self.stable = 0.;
             // Let the new chord finish forming after its first attack.
-            let tau = if self.since < 0.247 { 0.064 } else { 2.173 };
+            let tau = if self.since < 0.247 { 0.072 } else { 1.15 };
             for (old, x) in self.last.iter_mut().zip(notes) {
                 follow(old, x, dt, tau);
             }
@@ -309,6 +380,15 @@ struct Chord {
 }
 
 impl Chord {
+    fn replaced_by(&self, next: Chord, previous: &Chroma, field: &Field) -> f32 {
+        if next.root == self.root && next.minor == self.minor {
+            return 0.;
+        }
+        let shared = self.support(&field.notes).max(next.support(previous));
+        let confidence = self.confidence * next.confidence * field.tonal;
+        rise(0.13, 0.65, confidence) * (1. - rise(0.035, 0.123, shared))
+    }
+
     fn support(&self, notes: &Chroma) -> f32 {
         let first = notes[self.root];
         let third = notes[(self.root + if self.minor { 3 } else { 4 }) % 12];
@@ -318,6 +398,11 @@ impl Chord {
 }
 
 fn colour(notes: &Chroma, bass: &Chroma) -> Chord {
+    // Keep a soloist from outvoting the accompaniment. Limit the gain on
+    // quieter notes so a lone overtone cannot supply a missing third.
+    let capped = notes.map(cap);
+    let mass = capped.iter().sum::<f32>().max(0.74);
+    let notes = capped.map(|v| v / mass);
     let mut best = 0.;
     let mut next = 0.;
     let mut chord = Chord::default();

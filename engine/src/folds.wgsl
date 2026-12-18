@@ -39,20 +39,7 @@ fn foldShape(id: u32, x: f32, z: f32, pressure: f32) -> Fold {
             let xy = vec2f(cos(phi), sin(phi))*r;
             return Fold(xy,0.61+0.39*flair,1.36+2.3*u-3.8*z+0.41*flair);
         }
-        case 2u: {
-            // Accretion ring. A note lifts gas out of the tilted lens plane.
-            let tt=t*0.86;
-            let tilt=0.38*sin(0.39*tt)+0.26;
-            let h=0.209+0.118*cos(0.43*tt)+0.041*s.feeling.z;
-            let orbit = theta-1.19+0.42*sin(tt*0.33)+1.51*z;
-            let ray = vec2f(cos(orbit),sin(orbit));
-            let e = 1.49-1.01*z+0.086*sin(3.*orbit+0.33*t+0.42*z);
-            let lift = -ray.y;
-            let curve = 0.12*ray.x*sin(2.35*ray.x+0.61*t-2.7*z)*radiant;
-            let xy=ray*(e+0.62*pulse)*vec2f(1.,h)+vec2f(0.,curve+ray.y*(0.071+0.79*pulse));
-            let behind=smoothstep(-0.07,0.11,ray.y)*(1.-smoothstep(0.32,0.57,length(xy)));
-            return Fold(turn(xy,-tilt), (0.79+0.21*lift)*(1.-0.995*behind),-0.7+2.8*u+1.79*z);
-        }
+        case 2u: {return quasarFold(x,z,pulse);}
         case 3u: {
             let tt=t*0.82;
             let bell=bellPose(tt,0.);
@@ -66,16 +53,7 @@ fn foldShape(id: u32, x: f32, z: f32, pressure: f32) -> Fold {
             let silk=vec2f(spread+0.19*motion+0.12*lip.y*motion*radiant,edge);
             return Fold(bellPoint(bell,tt,silk),0.61-0.37*lip.y,0.44+2.2*u+0.27*lip.y+1.9*z);
         }
-        case 4u: {
-            // A whorl of seven sepals, opening from an off-axis knot.
-            let rot = 0.052*t-0.74*z;
-            let loom = cos(7.*theta+0.24*sin(t*0.63)+0.77*z);
-            let vein = sin(14.*theta-0.19*t+1.84*z);
-            let shape = (0.26+0.08*radiant)*loom+0.074*vein;
-            let phi = theta+rot+0.09*sin(7.*theta+0.47*t)*swell;
-            let r = (0.72+shape)*(1.-0.77*z)+pulse*0.71+0.052*breath;
-            return Fold(vec2f(cos(phi),sin(phi))*r,0.72+0.27*loom,3.*u+0.72*loom+1.7*z-1.09);
-        }
+        case 4u: {return lotusFold(theta,z,pulse);}
         case 5u: {
             // The upper and lower lids of a dreaming eye.
             let tt=t*0.57;
@@ -186,7 +164,7 @@ fn pitchLight(pitch:f32)->f32 {
 // lanes can sustain four overlapping waves, with a lifetime just below
 // four times its minimum inter-onset interval. A new stroke never cuts
 // off the tail of the previous one.
-fn front(i:u32,d:vec4f,width:f32,span:f32,side:f32)->f32 {
+fn fronts(i:u32,d:vec4f,width:f32,span:f32)->vec4f {
     let age=s.marks[i]/span;
     let phase=(age-d)/width;
     let wave=max(vec4f(0.),1.-phase*phase);
@@ -195,22 +173,33 @@ fn front(i:u32,d:vec4f,width:f32,span:f32,side:f32)->f32 {
     // wash onto the glass over two frames, particularly on overlapping coils.
     let onset=select(0.19,0.53,i==4u);
     let opening=onset+(1.-onset)*smoothstep(vec4f(0.),vec4f(0.042),s.marks[i]);
-    let loud=s.marks[i+1u]*(1.+s.side[i/2u]*side)*opening;
-    return dot(loud*fall,wave*wave);
+    return s.marks[i+1u]*opening*fall*wave*wave;
 }
-fn strokes(x:f32,z:f32)->vec3f {
+fn front(i:u32,d:vec4f,width:f32,span:f32,side:f32)->f32{
+    return dot(fronts(i,d,width,span),1.+s.side[i/2u]*side);
+}
+// Split the moving fronts into total energy and signed stereo energy.
+// The fold bends before its position on the screen is known. Colour
+// and width follow its final position, even when the two wings cross.
+struct Strokes { energy:vec3f, balance:vec3f }
+fn strokes(x:f32,z:f32)->Strokes {
     let q=abs(x);
-    let side=0.73*sign(x)*smoothstep(0.,0.073,q)*(1.-smoothstep(0.94,1.,q));
     let root=0.091+0.077*s.tone.x;
     let thump=length(vec2f(0.81*(q-root),0.89*z));
     let crack=abs(q-0.61)*1.28+0.73*z;
     // A high strike splits into two fronts around its own measured
     // frequency. Starting at the mesh seam hides the initial impact.
     let glint=abs(s.glint-q)*2.24+1.13*z;
-    let a=front(0u,vec4f(thump),0.31,0.407,side);
-    let b=front(2u,vec4f(crack),0.181,0.318,side);
-    let c=front(4u,glint,0.244,0.221,side);
-    return vec3f(a,b,c)*s.transport.w;
+    let a=fronts(0u,vec4f(thump),0.31,0.407);
+    let b=fronts(2u,vec4f(crack),0.181,0.318);
+    let c=fronts(4u,glint,0.244,0.221);
+    let full=vec4f(1.);
+    let energy=vec3f(dot(a,full),dot(b,full),dot(c,full));
+    let pan=vec3f(dot(a,s.side[0]),dot(b,s.side[1]),dot(c,s.side[2]));
+    return Strokes(energy*s.transport.w,pan*s.transport.w);
+}
+fn speaker(pos:vec2f)->f32 {
+    return clamp(3.31*pos.x*s.view.x/min(s.view.x,s.view.y),-1.,1.);
 }
 // The live FFT itself forms a temporary hinge between two instruments.
 // Each hinge keeps all frequencies in order on both stereo wings.
@@ -226,10 +215,14 @@ fn crossingShape(x:f32,z:f32,pressure:f32,t:f32,phase:f32)->vec2f {
     let d=vec2f(cos(a),sin(a));
     var path=vec2f(0.);
     if family==0u {
+        // Run the two channels up either side of the flower. Invert
+        // the fluting on the opening so the two rims curl together.
         let petals=select(5.,7.,abs(angle)>0.54);
-        let rib=cos(petals*(a-angle)-t*0.39);
-        let ray=0.55+0.17*rib+0.07*cos(2.*petals*(a-angle)+0.24*t);
-        path=d*(ray+bright+sweep*0.48)*taper;
+        let az=u-0.5*PI+angle2+0.23*sin(2.*u-0.371*t+3.17*z);
+        let p=petals*(az-angle);
+        let rib=1.+0.246*cos(p-t*0.39)+0.037*cos(2.*p+0.24*t);
+        let ray=(0.62+0.57*bright+0.21*sweep+0.027*z)/rib;
+        path=vec2f(1.279*cos(az),sin(az))*ray*taper;
     }else if family==1u {
         let q=sin(0.5*u);
         let arch=cos(0.5*u);
@@ -262,10 +255,9 @@ fn tide(u:f32,z:f32) -> Point {
     let q = abs(x);
     let tonal = sampleHistory(q,age);
     let info = detailHistory(q,age);
-    let pan = (info.x*2.-1.)*sign(x)*smoothstep(0.,0.08,q)*(1.-smoothstep(0.966,1.,q));
-    let stereo = 1.+0.41*pan;
+    let balance=info.x*2.-1.;
     let attack = info.z;
-    let level = clamp(tonal*stereo,0.,1.28);
+    let level = clamp(tonal,0.,1.28);
     let song = singing(q,age,level);
     let held = degree(q)*smoothstep(0.031,0.421,level)*s.tonality.z;
     let lead = song.x+song.y;
@@ -273,31 +265,34 @@ fn tide(u:f32,z:f32) -> Point {
     let live = s.orbit.z;
     let flow = s.orbit.x;
     let zeta = z*(1.58/(1.+0.58*z));
-    let hit=strokes(x,zeta);
-    let pulse=dot(hit,vec3f(0.152,0.071,0.032));
+    let stroke=strokes(x,zeta);
+    let strike=stroke.energy;
+    let pulse=dot(strike,vec3f(0.152,0.071,0.032));
     let curl = sin(TAU*(2.1*q-0.6*z)+0.27*flow);
     let voicePressure=lead*(0.271+0.174*s.melody.z+0.107*s.diction.y);
     let volume = mix(tonal,info.w,0.28)+0.092*attack+voicePressure+0.081*held+pulse;
-    let pressure = s.view.w*volume*stereo*(0.28+0.061*curl)*(1.-0.39*zeta);
+    let pressure = s.view.w*volume*(0.28+0.061*curl)*(1.-0.39*zeta);
     let a = surface(u32(s.form.x),x,zeta,pressure,info);
     var fold = a;
     if s.form.x != s.form.y {
         let b = surface(u32(s.form.y),x,zeta,pressure,info);
         let blend = shapeBlend();
         let inside = blend*(1.-blend);
+        let knot=4.*inside;
+        let flower=s.variant.z==0.;
         let delta = b.pos.xy-a.pos.xy;
         // Travel on arcs rather than reducing opposing curves to a point.
         let curlPath = 0.91+0.22*cos(2.*PI*x-4.6*zeta+0.36*flow);
         let direction = select(-1.,1.,s.form.x<s.form.y);
-        let arc = vec2f(-delta.y,delta.x)*direction*curlPath*inside;
+        let arc = vec2f(-delta.y,delta.x)*direction*curlPath*inside*select(1.,1.-0.77*knot,flower);
         let ribbon=mix(a.pos,b.pos,blend)+vec3f(arc,0.);
         let bridge=crossingShape(x,zeta,pressure,flow,blend);
-        let knot=4.*inside;
         let both=hasInlay(u32(s.form.x)) && hasInlay(u32(s.form.y));
         let solid=select(0.,1.,both);
-        let shell=turn(bridge*vec2f(1.39,1.134),solid*(0.81*zeta-0.27));
+        let span=select(vec2f(1.39,1.134),vec2f(1.131,1.037),flower);
+        let shell=turn(bridge*span,solid*(0.81*zeta-0.27));
         let passage=mix(bridge,shell,solid);
-        let stretch=knot*knot*(0.858-0.146*zeta);
+        let stretch=knot*knot*select(0.858-0.146*zeta,0.959-0.111*zeta,flower);
         let hill=0.41*sin(PI*x*3.+4.61*zeta+0.59*flow);
         let raw=mix(ribbon.xy,passage,stretch);
         // Keep a tall or broad intermediate sculpture within the view.
@@ -316,18 +311,26 @@ fn tide(u:f32,z:f32) -> Point {
         if !hasInlay(u32(s.form.y)) {color=a.color;}
         let shadow=mix(vec3f(0.19,0.026,1.38),vec3f(1.41,0.38,0.037),0.5+hill);
         color+=solid*knot*(0.17+0.11*tonal)*shadow;
-        let value = mix(a.value,b.value,blend)*(1.+knot*(0.31*solid-0.075));
+        let value = mix(a.value,b.value,blend)*(1.+knot*select(0.31*solid-0.075,0.329*solid-0.19,flower));
         fold = Surface(position,mix(a.hue,b.hue,blend),color,value);
     }
     let phrasing = s.transport.w*s.gesture.z;
     let lift = 0.18*phrasing*s.poise.y;
-    let torque = sin(PI*x)*(0.061*hit.x-0.026*hit.y+0.139*s.pose.z*(1.-zeta)*s.transport.w);
+    let torque = sin(PI*x)*(0.061*strike.x-0.026*strike.y+0.139*s.pose.z*(1.-zeta)*s.transport.w);
     let contour=pin(q-0.417,0.178)*(0.14*s.melody.x+0.069*s.melody.y);
     let phraseLift=contour*s.transport.w*(1.-zeta)*(1.-worldWeight(13.)-worldWeight(14.));
     let shape = turn(fold.pos.xy,lean()+torque)+vec2f(0.,lift+phraseLift);
     var pt = center()+shape*lensScale()*vec2f(s.view.y/s.view.x,1.);
+    // Lean both copies of the same note toward its source. A surface
+    // can invert several times between the bass and treble ends.
+    pt.x+=0.031*info.w*balance*min(1.,s.view.y/s.view.x)*(1.-zeta)*s.transport.w;
     let cave = worldWeight(46.);
     if cave>0. {pt=grottoFit(pt,cave);}
+    let side=speaker(pt);
+    let hit=stroke.energy+0.79*side*stroke.balance;
+    let pan=balance*side;
+    let gate=satur(2.13*tonal+0.79*attack+0.871*info.w);
+    let liftSide=1.+0.71*gate*pan;
     let hero = sculptureWeight();
     // The two fish carry independent spectra. Fade both the thread and
     // reflected accents across the hidden bridge between their mouths.
@@ -355,9 +358,12 @@ fn tide(u:f32,z:f32) -> Point {
     let accent = held*(0.088+0.163*s.chord.z+0.19*s.chord.w)*(1.-zeta);
     let ember=vec3f(1.89,0.51,0.036)*hit.x+vec3f(0.38,1.29,1.69)*hit.y+vec3f(1.12,0.29,1.97)*hit.z;
     let sheenKit=ember*(0.086+0.18*level+0.173*attack+0.18*spec)*(1.-z*z)*(1.-0.38*worldWeight(9.));
-    let shine = (sheen+light*accent+sheenKit)*presence;
+    let glint=max(0.,pan)*gate*(0.061+0.219*edge)*(1.-zeta);
+    let shine = ((sheen+light*accent)*liftSide+sheenKit+glint*metal)*presence;
     let silver=hit.z*edge*connected*(0.32-0.14*live)*vec3f(0.91,0.81,1.73);
-    let wire = (tint*energy+shine*(0.31+0.89*edge)+silver)*(1.-0.12*cave*(1.-edge));
-    let cloth = fabric+shine*(1.36+0.44*s.lead.w);
+    let fine=1.-smoothstep(491.,1179.,s.view.x);
+    let silk=1.-worldWeight(30.)*fine*(0.777-0.071*edge);
+    let wire = (tint*energy*liftSide+shine*(0.31+0.89*edge)+silver)*(1.-0.12*cave*(1.-edge))*silk;
+    let cloth = fabric*liftSide+shine*(1.36+0.44*s.lead.w);
     return Point(pt,width+0.33*max(hit.x,hit.y),flare,pigment(wire),level,cloth,fold.pos.z);
 }

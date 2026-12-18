@@ -28,7 +28,7 @@ case "${1:-}" in
     suite response::equal_energy
     exit ;;
   --transitions)
-    suite transition_endpoints
+    suite transition_endpoints stereo_lighting room_lighting
     exit ;;
   --motion)
     suite subpixel_walk

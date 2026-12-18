@@ -85,22 +85,20 @@ fn cavernSky(d:vec3f,t:f32)->vec3f {
     return wisp*ether+(0.059*band+0.231*fire)*glow*sq(light)+points;
 }
 // Measure the same outgoing drum front on the walls and in the dust.
-fn grottoWave(d:vec3f)->f32 {
+fn grottoWave(d:vec3f,side:f32)->f32 {
     let r=length(d.xy);
-    let side=clamp(d.x*2.31,-1.,1.);
     let dist=0.061+1.41*r/(1.+1.11*r);
     return front(0u,vec4f(dist),0.139,0.408,0.71*side)*s.transport.w;
 }
 // Travel uniformly in log radius. The perceived gaps expand as we
 // approach each arch. A sung phrase opens the central aperture.
-fn grottoDeep(d:vec3f,t:f32,px:f32,wake:f32)->vec3f {
+fn grottoDeep(d:vec3f,t:f32,px:f32,wake:f32,side:f32)->vec3f {
     let p=d.xy;
     let r=length(p);
     let tag=2.39996*edition(46.);
     var far=vec3f(0.);
     if r>0.281 {far=cavernSky(d,t);}
     if r>0.578 {return far;}
-    let side=clamp(6.*p.x,-1.,1.);
     let gust=front(4u,abs(s.glint-3.71*r)*0.73,0.24,0.193,0.42*side);
     let swell=smoothstep(0.081,0.87,0.81*s.gesture.z+0.73*s.poise.z)*s.transport.w;
     let pitch=1.+0.169*s.melody.x+0.138*s.feeling.w+0.076*wake+0.086*swell;
@@ -171,7 +169,7 @@ fn etching(p:vec3f)->vec4f {
     let b=cos(p);
     return vec4f(b*b.yzx-a*a.zxy,dot(a,b.yzx));
 }
-fn grottoLight(g:Grotto,p:vec3f,d:vec3f,z:f32,t:f32,px:f32,band:f32,n:vec3f,wake:f32)->vec3f{
+fn grottoLight(g:Grotto,p:vec3f,d:vec3f,z:f32,t:f32,px:f32,band:f32,n:vec3f,wake:f32,side:f32)->vec3f{
     let facing=satur(-dot(n,d));
     let rim=sq(1.-facing);
     let tag=2.39996*edition(46.);
@@ -212,7 +210,6 @@ fn grottoLight(g:Grotto,p:vec3f,d:vec3f,z:f32,t:f32,px:f32,band:f32,n:vec3f,wake
     let flow=0.5+0.49*cos(1.29*p.x+2.71*p.y+2.*p.z+0.31*t);
 
     let chord=pitchLight(12.*flow)*s.tonality.z;
-    let side=clamp(d.x*1.8,-1.,1.);
     let crack=front(2u,vec4f(0.11+0.79*flow),0.17,0.321,0.71*side);
     let glass=front(4u,0.78*abs(s.glint-flow),0.19,0.21,0.61*side);
     // Thin-film tint slides with incidence and with the shell's thickness.
@@ -319,14 +316,16 @@ fn grottoLight(g:Grotto,p:vec3f,d:vec3f,z:f32,t:f32,px:f32,band:f32,n:vec3f,wake
     let shaft=smoothstep(2.01,6.13,z)*(1.-smoothstep(0.28,0.52,angle));
     let solid=(1.-smoothstep(0.003,0.083+0.71*step*z,d))*(1.-smoothstep(6.39,9.41,z));
     let coverage=(1.-0.819*shaft)*solid;
-    let wake=grottoWave(dir);
+    // Keep the light tied to the speakers through a full roll.
+    let side=clamp((pixel.uv.x-0.5)*3.19*s.view.x/s.view.y,-1.,1.);
+    let wake=grottoWave(dir,side);
     var color=vec3f(0.);
     if coverage>0. {
         z+=d/max(0.37,-slope);
         let pos=g.eye+dir*z;
-        color=coverage*grottoLight(g,pos,dir,z,t,z*step,q.band,normalize(lastGradient),wake);
+        color=coverage*grottoLight(g,pos,dir,z,t,z*step,q.band,normalize(lastGradient),wake,side);
     }
-    if coverage<1. { color+=(1.-coverage)*grottoDeep(dir,t,step,wake); }
+    if coverage<1. { color+=(1.-coverage)*grottoDeep(dir,t,step,wake,side); }
     let haze=vec3f(0.0021,0.001,0.0069);
     let cover=pin(clearance,2.74);
     let halo=pin(clearance,12.91);
@@ -381,9 +380,9 @@ fn grottoDust(v:u32,id:u32)->Gem {
     let eye=g.eye.xy-vec2f(0.5*PI,0.);
     let ray=(spiral-eye)/max(0.11,z);
     let point=turn(g.lens*(ray-g.sway),g.tilt);
-    let side=clamp(point.x,-1.,1.);
+    let side=clamp(1.51*turn(point,lean()).x,-1.,1.);
     let tap=front(4u,abs(s.glint-f32(lane)/11.)*1.13+0.13*z,0.21,0.21,0.74*side);
-    let wake=grottoWave(normalize(vec3f(ray,1.)));
+    let wake=grottoWave(normalize(vec3f(ray,1.)),side);
     let near=1./(z+0.31);
     let color=0.5+0.5*cos(2.*angle+delta+tag+0.19*t);
     let light=mix(vec3f(0.023,1.284,1.91),vec3f(1.83,0.069,0.291),color);

@@ -50,6 +50,33 @@ fn direction(h: &Harmony) -> usize {
 }
 
 #[test]
+fn treble_lights_separate_chord_tones_and_release_in_silence() {
+    for rate in [44100., 48000., 96000., 192000.] {
+        for root in 60..96 {
+            let mut a = Analyzer::new(rate);
+            let notes = triad(root, root % 2 == 0, 0);
+            let pitches = notes.map(|note| note as usize % 12);
+            let tones = notes.map(|note| note + if root % 3 == 0 { -0.16 } else { 0.13 });
+            let count = (rate * 0.068) as usize;
+            let samples: Vec<_> = (0..count).map(|j| blend(&tones, j as f32 / rate)).collect();
+            a.push(&samples, count as f64 / rate as f64);
+            let lights = a.music.upper;
+            for (i, light) in lights.into_iter().enumerate() {
+                assert_eq!(
+                    light > 0.4,
+                    pitches.contains(&i),
+                    "{rate} {notes:?} {lights:?}"
+                );
+            }
+            if root == 60 {
+                a.push(&vec![[0.; 2]; (rate * 0.42) as usize], 0.488);
+                assert!(a.music.upper.iter().all(|light| *light < 0.01));
+            }
+        }
+    }
+}
+
+#[test]
 fn chords_keep_their_colour_through_inversions() {
     for (rate, root, minor, inv, cents) in [
         (44100., 48, false, 0, -0.28),
@@ -338,4 +365,43 @@ fn progression_lab() {
         assert!(times.len() >= 14 && last <= 18, "passage {mode}");
         assert!((0.08..0.39).contains(&mid), "passage {mode}, median {mid}");
     }
+}
+
+#[test]
+fn rapid_thirds_change_colour_over_a_held_bass() {
+    // Only one note changes. The bass, stereo placement and levels stay put.
+    for rate in [44100., 48000., 96000.] {
+        let beat = 0.375;
+        let path = listen(rate, 10. * beat, |t, _| {
+            let bar = (t / beat) as usize;
+            let third = if bar % 2 == 0 { 52. } else { 51. };
+            blend(&[48., third, 55., 36.], t)
+        });
+        for bar in 1..10 {
+            let at = |fraction: f32| {
+                let sample = (bar as f32 + fraction) * beat * rate;
+                path[(sample as usize / HOP) - 1]
+            };
+            let sign = if bar % 2 == 0 { 1. } else { -1. };
+            assert_eq!(at(0.).events, bar - 1);
+            assert_eq!(at(0.61).events, bar, "rate {rate}, change {bar}");
+            assert!(at(0.99).quality * sign > 0.21, "rate {rate}, change {bar}");
+        }
+    }
+}
+
+#[test]
+fn a_passing_sixth_does_not_recolour_a_held_triad() {
+    // A louder A above a sustained C major chord also spells A minor.
+    let path = listen(48000., 3.6, |t, _| {
+        let chord = blend(&[48., 52., 55.], t);
+        let high = [67., 69., 71., 69.][(t / 0.45) as usize % 4];
+        let lead = 0.28 * (TAU * hz(high) * t).sin();
+        let bass = 0.18 * (TAU * hz(36.) * t).sin();
+        chord.map(|x| x + lead + bass)
+    });
+    let held = &path[path.len() / 4..];
+    let low = held.iter().map(|h| h.quality).fold(1., f32::min);
+    assert!(low > 0.18, "weakest colour {low}");
+    assert_eq!(held.last().unwrap().events, 0);
 }

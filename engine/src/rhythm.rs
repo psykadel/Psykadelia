@@ -145,7 +145,7 @@ pub struct Listener {
     residual: percussion::BassResidual,
     kit: percussion::Kit,
     detail: transients::Detail,
-    attack_power: [f32; 3],
+    attack_power: [f32; 4],
     envelopes: [Envelope; 4],
     average: [f32; 4],
     pulse: Pulse,
@@ -174,7 +174,7 @@ impl Listener {
             residual: percussion::BassResidual::new(rate),
             kit: percussion::Kit::default(),
             detail: transients::Detail::new(rate),
-            attack_power: [0.; 3],
+            attack_power: [0.; 4],
             envelopes: Default::default(),
             average: [0.; 4],
             pulse: Pulse::new(),
@@ -266,7 +266,8 @@ impl Listener {
         // real bass content, but its attack usually carries much more
         // energy in the two brighter bands than in the punch band.
         let upper = 0.77 * sum[3] + 1.58 * middle;
-        for (p, v) in self.attack_power.iter_mut().zip([sum[1], upper, strike]) {
+        let attack = [sum[1], upper, strike, sum[0]];
+        for (p, v) in self.attack_power.iter_mut().zip(attack) {
             follow(p, v * norm, dt, 0.0054, 0.014);
         }
         let authority = |lane: usize, threshold: f32| {
@@ -300,11 +301,28 @@ impl Listener {
             self.average[1].sqrt(),
             self.average[2].sqrt(),
         );
+        // A held sub note under a snare can sound like a second drum.
+        // Look for new sub energy or a strong low component below the
+        // narrower punch band. Both reuse the existing stereo filters.
+        let sub_rise =
+            unit((self.attack_power[3].sqrt() / (self.average[0].sqrt() + 0.00008) - 1.24) * 5.);
+        let strength = unit((bass_level / (e[2].peak + 0.0001) - 0.20) * 4.);
+        let low_share =
+            unit((0.91 - self.attack_power[2].sqrt() / (bass_level + 0.00001)) * 12.) * strength;
+        let depth = authority(0, 1.39).max(authority(3, 0.225).sqrt() * low_share.max(sub_rise));
+        // A kick just behind the snare may share its onset envelope.
+        // Require a new rise above both the recent bass and the high bands.
+        let bass_rise = unit((bass_level / (self.average[1].sqrt() + 0.0001) - 1.24) * 4.);
+        let pickup = bass_rise * strength * authority(0, 1.68);
         let accents = self.kit.step(
             dt,
             rms,
             [bass_level, (middle * norm).sqrt(), (sum[3] * norm).sqrt()],
-            support,
+            percussion::BassAttack {
+                onset: impact.max(support),
+                depth,
+                pickup,
+            },
             r,
         );
         self.pulse.process(dt, accents, r);

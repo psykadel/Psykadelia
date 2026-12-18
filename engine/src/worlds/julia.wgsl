@@ -51,9 +51,12 @@ fn juliaOrbit(u:f32,k:f32,note:f32,scatter:f32)->vec2f{
     let r=0.169+0.147*k+0.081*cos(4.*angle+g.tendril)+0.29*note+0.13*scatter;
     return g.pivot+g.zoom*(turn(g.c,g.tilt)*0.217+ray*r);
 }
+fn orbitPin(d:f32,w:f32,pixelArea:f32)->f32{
+    let area=w*w+pixelArea;
+    return w*sqrt(area)/(area+d*d);
+}
 fn gardenPin(d:f32,w:f32,pixel:f32)->f32{
-    let m=sqrt(w*w+pixel*pixel);
-    return w*m/(m*m+d*d);
+    return orbitPin(d,w,pixel*pixel);
 }
 fn fern(a:vec2f,g:Garden,band:f32,t:f32)->vec3f{
     let spin=vec2f(cos(g.tendril+0.131*t),sin(g.tendril+0.131*t));
@@ -61,6 +64,7 @@ fn fern(a:vec2f,g:Garden,band:f32,t:f32)->vec3f{
     // A full pixel in the folded plane spans several in a single Julia
     // copy. Bound the time derivative near a bifurcation separately.
     let footprint=fieldPixel()*(0.47+0.94*g.order)/g.zoom;
+    let scaleSquared=vec2f(footprint*footprint,0.0011*0.0011);
     var change=vec2f(0.);
     var w=vec2f(1.,0.);
     var decay=1.;
@@ -71,30 +75,36 @@ fn fern(a:vec2f,g:Garden,band:f32,t:f32)->vec3f{
     for(var layer=0;layer<34;layer++){
         let z=point;
         let r2=dot(z,z);
-        if r2>121. || dot(w,w)>100000000. || dot(change,change)>100000000. {break;}
-        let r=sqrt(r2);
-        let width=max(footprint*length(w),0.0011*length(change));
+        let span=vec2f(dot(w,w),dot(change,change));
+        if r2>121. || max(span.x,span.y)>100000000. {break;}
+        let pixelSize=scaleSquared*span;
+        let area=max(pixelSize.x,pixelSize.y);
         let square=complexProduct(z,z);
-        let q=complexProduct(square,spin)/(r2+0.001);
-        let ray=complexProduct(q,q);
-        let green=0.51+0.477*q.y;
-        let line=0.571+0.179*ray.x+0.117*q.y;
-        let glow=0.51+0.487*ray.y;
-        let flare=0.5+0.497*q.x;
-        let droplet=length(vec2f(abs(z.x)-0.491,z.y+0.171*q.y));
-        let shell=gardenPin(r-line,0.011,width)+0.51*gardenPin(r-line-0.073,0.007,width);
-        let rim=gardenPin(r-line+0.039,0.014,width);
-        let cut=gardenPin(droplet-0.24,0.013,width)+gardenPin(droplet,0.027,width);
-        let iris=gardenPin(abs(z.y)-r*0.281,0.011,width)*pin(r-0.431,0.261);
-        let stroke=0.81*shell+0.54*cut+0.417*iris;
-        let fog=gardenPin(r-line,0.093,width);
-        let fade=decay*(1.-smoothstep(0.139,0.611,width));
-        let lives=fade*(0.63+0.371*flare);
-        let pearl=vec4f(stroke*green,rim*sq(glow),iris+cut,stroke*(1.-green));
-        let lit=vec3f(shell,0.61*rim+0.38*cut,0.19*iris*glow)*lives;
-        trap=max(trap,pearl*lives);
-        silk+=lit;
-        cloud+=fade*fog;
+        // Beyond this filter width the orbit contributes exactly zero
+        // pigment. Continue the orbit for the final distance estimate.
+        if area<0.611*0.611 {
+            let r=sqrt(r2);
+            let q=complexProduct(square,spin)/(r2+0.001);
+            let ray=complexProduct(q,q);
+            let green=0.51+0.477*q.y;
+            let line=0.571+0.179*ray.x+0.117*q.y;
+            let glow=0.51+0.487*ray.y;
+            let flare=0.5+0.497*q.x;
+            let droplet=length(vec2f(abs(z.x)-0.491,z.y+0.171*q.y));
+            let shell=orbitPin(r-line,0.011,area)+0.51*orbitPin(r-line-0.073,0.007,area);
+            let rim=orbitPin(r-line+0.039,0.014,area);
+            let cut=orbitPin(droplet-0.24,0.013,area)+orbitPin(droplet,0.027,area);
+            let iris=orbitPin(abs(z.y)-r*0.281,0.011,area)*pin(r-0.431,0.261);
+            let stroke=0.81*shell+0.54*cut+0.417*iris;
+            let fog=orbitPin(r-line,0.093,area);
+            let fade=decay*(1.-smoothstep(0.139,0.611,sqrt(area)));
+            let lives=fade*(0.63+0.371*flare);
+            let pearl=vec4f(stroke*green,rim*sq(glow),iris+cut,stroke*(1.-green));
+            let lit=vec3f(shell,0.61*rim+0.38*cut,0.19*iris*glow)*lives;
+            trap=max(trap,pearl*lives);
+            silk+=lit;
+            cloud+=fade*fog;
+        }
         decay*=0.887;
         change=2.*complexProduct(change,z)+vec2f(1.,0.);
         w=2.*complexProduct(w,z);
@@ -156,7 +166,8 @@ fn fern(a:vec2f,g:Garden,band:f32,t:f32)->vec3f{
     let center=g.c*off;
     let a=vec2f(cos(theta),sin(theta))*r*scale+center;
     let activeBand=q.band*smoothstep(0.019,0.193,r);
-    let inside=fern(a,g,activeBand,t);
+    var inside=vec3f(0.);
+    if r>0.117 {inside=fern(a,g,activeBand,t);}
     let shadow=(0.913-0.63*outer)*smoothstep(0.117,0.283,r);
     let black=vec3f(0.003,0.001,0.019);
     let stars=dust(q.p*17.11-vec2f(0.041,-0.173)*t,t);

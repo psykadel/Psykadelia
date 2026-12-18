@@ -179,6 +179,60 @@ fn dreamFace(p:vec2f,tint:vec3f,id:vec2f,seed:f32,open:f32,pulse:f32,centerUV:ve
     return DreamFold(max(pigment,vec3f(0.)),alpha,normal*ridgePull);
 }
 
+// The outline of a singing profile is also the wall of a vessel.
+// Transfer the light across this shared edge as the voice opens.
+// A wider stereo image gives each face a different light.
+fn dreamDuet(p:vec2f,tint:vec3f,seed:f32,open:f32)->DreamFold {
+    let t=s.orbit.x;
+    let vowel=s.lead.z*s.lead.w;
+    let word=0.56*s.poise.z+0.36*vowel+0.08*s.diction.y*s.lead.z;
+    let song=smoothstep(0.04,0.853,word);
+    let wide=smoothstep(0.049,0.51,s.stereo.y);
+    let side=clamp(11.*p.x,-1.,1.);
+    // Let the chin move with the lower lip, keeping the nose still.
+    let part=0.051*song;
+    let x=abs(p.x);
+    let y=p.y+0.014+part*smoothstep(0.101,0.286,-p.y);
+    if abs(y)>=0.572 || x>=0.71 {return DreamFold();}
+    let lip=y+0.118;
+    let bridge=0.076*(1.-smoothstep(-0.03,0.159,y));
+    let nose=(bridge+0.051*pin(y-0.012,0.042))*smoothstep(-0.069,-0.008,y);
+    let mouth=0.069*pin(lip-0.019+0.007*song,0.024)+0.069*pin(lip+0.023+part,0.029);
+    let brow=0.039*pin(y-0.204,0.076);
+    let chin=0.089*pin(y+0.289,0.087);
+    let base=0.209+0.016*sin(seed*TAU)+0.029*(1.-open);
+    let contour=base+0.152*smoothstep(0.245,0.539,y)+0.218*smoothstep(0.315,0.509,-y);
+    let d=x-contour+brow+mouth+chin+nose;
+    let veil=smoothstep(-0.026,0.026,d);
+
+    let high=1.-smoothstep(0.35,0.572,abs(y));
+    let hum=0.5+0.5*sin(1.12*t+TAU*seed+1.93*s.dream.y);
+    let shift=0.5+side*(0.41*wide+0.23*s.poise.w);
+    let solo=satur(0.063+0.684*song+0.269*hum+0.28*shift);
+    let amber=mix(tint,vec3f(1.47,0.475,0.107),0.446);
+    let opal=mix(tint,vec3f(0.074,0.91,1.48),0.49);
+    let enamel=mix(amber,opal,0.19+shift*0.577);
+    let band=cos(y*26.+2.18*cos(6.*x+1.91*y)+0.576*t);
+    let vessel=opal*(0.083+0.57*pin(d+0.067,0.046)+0.094*sq(band)+0.613*pin(y-0.334,0.019))*high;
+    let silhouette=mix(0.074,1.,solo)*enamel*(0.043+0.63*pin(d-0.049,0.062)+0.16*sq(band)+0.18*pin(d-0.173,0.087));
+    let eye=vec2f(x-0.304,y-0.132-0.071*(x-0.304));
+    let lid=eye.y-2.7*sq(eye.x)+0.016;
+    let shadow=pin(lid-0.021,0.061)*pin(eye.x,0.089);
+    let lashes=pin(lid,0.011)*pin(eye.x,0.081);
+    let browLight=pin(eye.y-0.093+3.*sq(eye.x),0.014)*pin(eye.x-0.046,0.104);
+    let kiss=pin(lip+0.52*part,0.012+0.024*song)*pin(d-0.021,0.061);
+    let jewel=pin(length(eye-vec2f(0.018,0.117)),0.028);
+    let profile=silhouette*(1.-0.91*shadow)*(1.-0.93*kiss)+solo*high*
+        (opal*(1.31*lashes+0.647*browLight)+amber*(0.61*jewel+0.081*kiss));
+    let rim=pin(d,0.019)*high;
+    let wick=pin(x,0.034)*pin(y-0.257-0.146*song,0.114);
+    let color=mix(vessel*(1.31-1.12*solo)+amber*(1.09+0.67*s.diction.y)*wick,profile,veil)
+        +mix(amber,opal,solo)*0.674*rim*(1.-0.953*kiss);
+    let coverage=high*(1.-smoothstep(0.49,0.71,x));
+    let pull=vec2f(side*(0.24+0.094*band),y*0.21);
+    return DreamFold(color,coverage,pull*pin(d,0.115)*coverage);
+}
+
 fn dreamMask(cell:vec2f,axis:f32,id:vec2f,tint:vec3f,depth:f32,centerUV:vec2f)->DreamFold {
     let seed=seedAt(id);
     let lens=0.73+0.29*seedAt(id+7.32);
@@ -198,7 +252,11 @@ fn dreamMask(cell:vec2f,axis:f32,id:vec2f,tint:vec3f,depth:f32,centerUV:vec2f)->
     let cycle=floor(clock)-48.*floor(clock/48.);
     let kind=seedAt(id+vec2f(3.04,cycle+1.93));
     var fold:DreamFold;
-    if kind<0.36 {
+    // Take a few cells from the eyes and flowers. The other seeds keep
+    // their positions and their original eight-bar cycle.
+    if kind<0.094 || kind>=0.943 {
+        fold=dreamDuet(p,tint,seed,open);
+    } else if kind<0.36 {
         fold=dreamFace(p,tint,id,seed,open,pulse,centerUV);
     } else if kind<0.63 {
         fold=dreamMushroom(p,tint,seed,open);
@@ -296,8 +354,11 @@ fn dreamBud(v:vec2f,id:vec2f,seed:f32,open:f32,shade:vec3f,centerUV:vec2f)->vec4
         let seed=seedAt(motif);
         let q=2.*fract(small)-1.;
         let openness=smoothstep(0.54,0.96,budDepth-0.266*seed);
-        let v=turn(vec2f(q.x,-q.y),a+0.25*TAU-q.x*(TAU*0.5/period)+seed-0.5);
-        bud=dreamBud(v,motif,seed,openness,shade,centerUV);
+        // Rotation preserves the radius. Skip closed and invisible buds.
+        if openness>0. && dot(q,q)<1. {
+            let v=turn(vec2f(q.x,-q.y),a+0.25*TAU-q.x*(TAU*0.5/period)+seed-0.5);
+            bud=dreamBud(v,motif,seed,openness,shade,centerUV);
+        }
     }
 
     // Echo the painting along its own contours. Re-sampling the current

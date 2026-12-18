@@ -74,7 +74,6 @@ fn opalescence(p:vec2f,h:SeraphWing,t:f32)->vec3f{
     let tone=s.notes[i/4u][i%4u];
     let u=fract(sector)-0.5;
     let blade=cos(12.*theta+PI);
-    let f=sin(33.*d-2.31*blade+1.1*t+0.39*cos(36.*theta));
     let inside=1.-smoothstep(0.349,0.431,d);
     let stem=pin(u,0.119);
     let tip=0.93+0.23*blade+0.341*tone;
@@ -88,7 +87,11 @@ fn opalescence(p:vec2f,h:SeraphWing,t:f32)->vec3f{
     let core=pin(d,0.127);
     let pupil=pin(length(q-vec2f(0.041,0.033)),0.009);
     let inner=smoothstep(0.29,0.59,d)*(1.-smoothstep(0.83,1.437,d));
-    let vein=inner*(0.21+0.17*f+0.36*stem);
+    var vein=0.;
+    if inner>0. {
+        let f=sin(33.*d-2.31*blade+1.1*t+0.39*cos(36.*theta));
+        vein=inner*(0.21+0.17*f+0.36*stem);
+    }
     let soft=0.5+0.497*sin(2.1*s.climate.x+0.517*t+0.117);
     let colour=mix(vec3f(0.036,0.091,1.77),vec3f(0.003,1.241,0.86),soft);
     let gold=vec3f(1.671,0.579,0.091);
@@ -98,6 +101,40 @@ fn opalescence(p:vec2f,h:SeraphWing,t:f32)->vec3f{
     let shell=vein*lamp*(0.43+0.79*tone)+gold*(0.337*light+0.291*pearl)+edge*0.17*wake;
     let interior=colour*(0.43*disk+0.541*core)+pink*0.177*pin(d-0.17,0.093);
     return shell*(1.-0.731*inside)+interior+vec3f(1.37,1.673,1.83)*pupil;
+}
+// Seven turns of the same map. Advance a single local state so each
+// turn can use constant phase offsets without copying the previous layers.
+struct WingInk { point:vec2f, ink:vec3f, glow:vec3f, flux:f32 }
+fn seraphTurn(paint:ptr<function,WingInk>,i:f32,q:vec2f,t:f32,violet:vec3f,ice:vec3f,honey:vec3f){
+    let prev=(*paint).point;
+    let z0=dot(prev,prev);
+    let mag=1.24/(0.67+z0);
+    let spin=1.27+0.53*cos(0.5*t+0.66*i)-0.39*z0;
+    let z=turn(vec2f(abs(prev.x),prev.y),spin)*mag+0.38*vec2f(abs(q.x),q.y)-vec2f(0.37,0.42);
+    let swirl=sin(3.8*z.y+sin(2.6*z.x+i)+0.24*t);
+    let v=vec2f(z.x-0.23*swirl,z.y);
+    let a=length(v-vec2f(0.13,0.25));
+    let b=length(v+vec2f(0.1,0.15));
+    let trap=abs(a-0.53);
+    let w=0.0015+0.0003*i;
+    let shade=exp(-2.23*b);
+    let mask=0.17+0.83*shade;
+    let phase=0.5+0.5*sin(0.84*i+2.9*z.y+0.9*sin(t*0.32)+0.36*z.x);
+    let tint=mix(mix(violet,ice,smoothstep(0.12,0.6,phase)),honey,smoothstep(0.69,0.95,phase));
+    let bright=vec3f(1.,0.76,0.55);
+    let antique=pin(trap,0.067);
+    let root=v.y+0.085*cos(v.x*5.+t*0.59)-0.09;
+    let filament=pin(trap,w)+0.54*pin(trap-0.042,w)+0.6*pin(root,w);
+    let glint=satur(cos(137.*b+3.*swirl));
+    let bead=0.2+0.8*sq(sq(glint*glint*glint));
+    let barb=0.5+0.5*cos(74.*a+4.9*swirl);
+    let plumes=sq(barb*barb*barb)*antique;
+    let veins=0.13*antique+0.19*plumes+0.042*pin(root,0.09);
+    let flare=0.016/(0.0062+trap)+0.018/(0.014+abs(root));
+    (*paint).point=z;
+    (*paint).ink+=(*paint).flux*mask*(tint*(veins+0.57*filament+0.157*flare)+bright*0.56*bead*filament);
+    (*paint).glow+=(*paint).flux*tint*shade*exp(-12.*trap);
+    (*paint).flux*=0.839;
 }
 fn seraph(xy:vec2f,time:f32,band:f32)->vec3f{
     let h=plumage();
@@ -112,46 +149,24 @@ fn seraph(xy:vec2f,time:f32,band:f32)->vec3f{
     let orb=vec2f(x,p.y)-h.axis;
     let breath=turn(orb,-h.roll);
     let lens=vec2f(breath.x,breath.y/h.height)+h.axis;
-    let az=atan2(p.y,x);
-    let bend=sin(7.*az+0.74*t)*h.unison;
+    var bend=0.;
+    if h.unison>0. {bend=sin(7.*atan2(p.y,x)+0.74*t)*h.unison;}
     let q=lens*(1.+0.11*bend);
     let wing=mix(h.axis,vec2f(open+0.271*h.unison,0.117+0.078*sin(t)),0.21+0.771*h.unison);
-    var z=turn(q-wing,0.47*sin(0.87*t)+0.21)*scale;
-    var ink=vec3f(0.);
-    var glow=vec3f(0.);
-    var flux=1.0;
-
+    let z=turn(q-wing,0.47*sin(0.87*t)+0.21)*scale;
+    var layer=WingInk(z,vec3f(0.),vec3f(0.),1.);
     let violet=mix(vec3f(0.08,0.021,1.131),vec3f(1.117,0.002,0.43),balance);
     let ice=mix(vec3f(0.02,0.671,1.779),vec3f(0.009,1.67,1.19),balance);
     let honey=mix(vec3f(1.93,0.119,0.023),vec3f(1.831,0.419,0.071),balance);
-    for(var k=0;k<7;k++){
-        let i=f32(k);
-
-        let z0=dot(z,z);
-        let mag=1.24/(0.67+z0);
-        let spin=1.27+0.53*cos(0.5*t+0.66*i)-0.39*z0;
-        z=turn(vec2f(abs(z.x),z.y),spin)*mag+0.38*vec2f(abs(q.x),q.y)-vec2f(0.37,0.42);
-        let swirl=sin(3.8*z.y+sin(2.6*z.x+i)+0.24*t);
-        let v=vec2f(z.x-0.23*swirl,z.y);
-        let a=length(v-vec2f(0.13,0.25));
-        let b=length(v+vec2f(0.1,0.15));
-        let trap=abs(a-0.53);
-        let w=0.0015+0.0003*i;
-        let shade=exp(-2.23*b);
-        let mask=0.17+0.83*shade;
-        let phase=0.5+0.5*sin(0.84*i+2.9*z.y+0.9*sin(t*0.32)+0.36*z.x);
-        let tint=mix(mix(violet,ice,smoothstep(0.12,0.6,phase)),honey,smoothstep(0.69,0.95,phase));
-        let bright=vec3f(1.,0.76,0.55);
-        let antique=pin(trap,0.067);
-        let root=v.y+0.085*cos(v.x*5.+t*0.59)-0.09;
-        let filament=pin(trap,w)+0.54*pin(trap-0.042,w)+0.6*pin(root,w);
-        let bead=0.2+0.8*pow(satur(cos(137.*b+3.*swirl)),12.);
-        let plumes=pow(0.5+0.5*cos(74.*a+4.9*swirl),6.)*antique;
-        let veins=0.13*antique+0.19*plumes+0.042*pin(root,0.09);
-        let flare=0.016/(0.0062+trap)+0.018/(0.014+abs(root));
-        ink+=flux*mask*(tint*(veins+0.57*filament+0.157*flare)+bright*0.56*bead*filament);
-        glow+=flux*tint*shade*exp(-12.*trap);
-        flux*=0.839;
+    // The inner disk is entirely covered by the iris.
+    if dot(orb,orb)>0.141*0.141 {
+        seraphTurn(&layer,0.,q,t,violet,ice,honey);
+        seraphTurn(&layer,1.,q,t,violet,ice,honey);
+        seraphTurn(&layer,2.,q,t,violet,ice,honey);
+        seraphTurn(&layer,3.,q,t,violet,ice,honey);
+        seraphTurn(&layer,4.,q,t,violet,ice,honey);
+        seraphTurn(&layer,5.,q,t,violet,ice,honey);
+        seraphTurn(&layer,6.,q,t,violet,ice,honey);
     }
     let line=length(q*vec2f(1.45,0.82));
     let nucleus=vec2f(x,p.y-0.15);
@@ -172,6 +187,6 @@ fn seraph(xy:vec2f,time:f32,band:f32)->vec3f{
     let glitter=dust(xy*10.14,t);
     let sky=vec3f(0.071,0.009,0.173)*sq(0.117+clouds)+glitter*ice;
     let mask=smoothstep(0.141,0.41,r);
-    let main=ink*(0.809+0.39*band)*mask+0.051*glow*mask+veilJewel*(1.+0.281*h.unison);
+    let main=layer.ink*(0.809+0.39*band)*mask+0.051*layer.glow*mask+veilJewel*(1.+0.281*h.unison);
     return sky+main*blur+((mist+amber)*honey+(filigree+aurora)*mix(ice,honey,veil))*(1.-0.981*h.unison);
 }

@@ -13,7 +13,7 @@ $filters = switch ($Suite) {
     graphics { 'first_light onset_pixels clock_seams event_to_frame background_compilation cancel_startup musical_reach' }
     motion { 'subpixel_walk' }
     expression { 'response::equal_energy' }
-    transitions { 'transition_endpoints' }
+    transitions { 'transition_endpoints stereo_lighting room_lighting' }
     loopback { $target = @('--bin','Psykadelia'); 'prepare_loopback' }
     window { $target = @('--bin','Psykadelia'); 'window_smoke' }
 }
