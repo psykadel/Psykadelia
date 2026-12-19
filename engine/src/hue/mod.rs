@@ -12,6 +12,7 @@ use bridge::{Area, Bridge, Client, Keys};
 use lights::{Level, Room, Score, Settings, Spatial};
 use serde::{Deserialize, Serialize};
 use std::{
+    ffi::{c_char, CString},
     sync::{mpsc, Arc},
     thread,
     time::Duration,
@@ -100,7 +101,7 @@ impl View {
 }
 
 // The view is also the mapping from a native menu index to a concrete area ID.
-// Private actions (addresses, IDs) never cross the Swift bridge.
+// Private actions (addresses, area IDs) stay out of the menu snapshots.
 pub struct Controller {
     tx: Option<channel::UnboundedSender<Action>>,
     rx: mpsc::Receiver<View>,
@@ -111,6 +112,13 @@ pub struct Controller {
 
 impl Controller {
     pub fn open(input: &Input) -> Self {
+        Self::open_with(input, None, None)
+    }
+    fn open_with(
+        input: &Input,
+        initial: Option<Preferences>,
+        save_prefs: Option<SavePreferences>,
+    ) -> Self {
         let (tx, commands) = channel::unbounded_channel();
         let (events, rx) = mpsc::channel();
         let input = input.shared.clone();
@@ -121,7 +129,20 @@ impl Controller {
                     .enable_all()
                     .build()
                 {
-                    rt.block_on(Worker::default().run(input, commands, events));
+                    let prefs =
+                        match Preferences::restore(initial, save_prefs, || load("preferences")) {
+                            Ok(prefs) => prefs,
+                            Err(message) => {
+                                let _ = events.send(View::message(message));
+                                return;
+                            }
+                        };
+                    let worker = Worker {
+                        prefs,
+                        save_prefs,
+                        ..Default::default()
+                    };
+                    rt.block_on(worker.run(input, commands, events));
                 }
             })
             .ok();
@@ -174,17 +195,46 @@ impl Drop for Controller {
     }
 }
 
+type SavePreferences = extern "C" fn(*const c_char);
+
+// Keep this separate from Keys. On Mac only these settings go to UserDefaults.
 #[derive(Clone, Default, Serialize, Deserialize)]
 struct Preferences {
     bridge: String,
+    #[cfg(windows)]
     area: String,
     #[serde(default)]
     cap_brightness: bool,
 }
 impl Preferences {
-    async fn persist(&self) -> Result<()> {
-        // Native credential stores can prompt or block. Keep streaming while
-        // persisting the brightness cap or the most recently selected area.
+    fn restore(
+        initial: Option<Self>,
+        save_prefs: Option<SavePreferences>,
+        legacy: impl FnOnce() -> Result<Option<Self>>,
+    ) -> Result<Self> {
+        if let Some(prefs) = initial {
+            return Ok(prefs);
+        }
+        // Import once on Mac, including an empty store. Never replace a
+        // denied or failed read with defaults that could remove the cap.
+        let prefs = legacy()?.unwrap_or_default();
+        if let Some(write) = save_prefs {
+            prefs.write_defaults(write)?;
+        }
+        Ok(prefs)
+    }
+
+    fn write_defaults(&self, write: SavePreferences) -> Result<()> {
+        let json = CString::new(serde_json::to_vec(self).map_err(|_| VAULT)?).map_err(|_| VAULT)?;
+        write(json.as_ptr());
+        Ok(())
+    }
+
+    async fn persist(&self, save_prefs: Option<SavePreferences>) -> Result<()> {
+        if let Some(write) = save_prefs {
+            return self.write_defaults(write);
+        }
+        // Windows credential storage can block. Keep the stream running.
         let prefs = self.clone();
         tokio::task::spawn_blocking(move || save("preferences", &prefs))
             .await
@@ -270,6 +320,7 @@ impl Session {
 #[derive(Default)]
 struct Worker {
     prefs: Preferences,
+    save_prefs: Option<SavePreferences>,
     // Per-launch choices survive menu refreshes and area changes.
     level: Level,
     spatial: Spatial,
@@ -313,6 +364,7 @@ impl Worker {
                 Action::Start(area.id.clone()),
             ));
         }
+        rows[1..].sort_by_cached_key(|row| row.text.to_lowercase());
         rows.push(Row::divider());
         let settings = self.lighting();
         for level in [Level::Low, Level::Medium, Level::High] {
@@ -365,9 +417,15 @@ impl Worker {
     }
 
     async fn connect(&mut self, bridge: Bridge, pair: bool) -> Result<View> {
+        let previous = self.client.take();
         let keys = if pair {
             let keys = bridge.pair().await?;
             save(&bridge.id, &keys)?;
+            keys
+        } else if let Some(keys) = previous
+            .and_then(Arc::into_inner)
+            .and_then(|c| c.into_keys_for(&bridge))
+        {
             keys
         } else if let Some(keys) = load::<Keys>(&bridge.id)? {
             keys
@@ -385,11 +443,11 @@ impl Worker {
             return Err("Create an Entertainment area in the Philips Hue app, then try again.");
         }
         if self.prefs.bridge != bridge.id {
-            self.prefs.area.clear()
+            #[cfg(windows)]
+            self.prefs.area.clear();
+            self.prefs.bridge = bridge.id;
+            self.prefs.persist(self.save_prefs).await?;
         }
-        self.prefs.bridge = bridge.id;
-        areas.sort_by_key(|a| (a.id != self.prefs.area, a.metadata.name.to_lowercase()));
-        self.prefs.persist().await?;
         self.client = Some(Arc::new(client));
         self.areas = areas;
         Ok(self.menu(true))
@@ -401,7 +459,7 @@ impl Worker {
                 let cap_changed = self.prefs.cap_brightness != settings.cap_brightness;
                 self.set_lighting(settings);
                 if cap_changed {
-                    self.prefs.persist().await?;
+                    self.prefs.persist(self.save_prefs).await?;
                 }
             }
             Action::Off => {
@@ -411,10 +469,10 @@ impl Worker {
                 }
             }
             Action::Discover => {
-                self.client = None;
+                let previous = self.client.take();
                 self.areas.clear();
-                self.prefs = load("preferences")?.unwrap_or_default();
                 let mut bridges = bridge::discover().await?;
+                self.client = previous;
                 if bridges.len() == 1 {
                     return self.connect(bridges.remove(0), false).await;
                 }
@@ -452,11 +510,15 @@ impl Worker {
                     client.stop_owned(&id).await;
                     return Err(STOPPED);
                 }
-                self.prefs.area = id.clone();
+                #[cfg(windows)]
+                {
+                    self.prefs.area = id.clone();
+                }
                 let (control, rx) = watch::channel(Some(self.lighting()));
                 let task = tokio::spawn(Session::run(input.clone(), client, area, dtls, rx));
                 self.session = Some(Session { id, control, task });
-                self.prefs.persist().await?;
+                #[cfg(windows)]
+                self.prefs.persist(self.save_prefs).await?;
             }
         }
         Ok(self.menu(false))

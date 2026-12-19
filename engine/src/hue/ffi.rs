@@ -1,10 +1,21 @@
 //! Swift owns the opaque controller. JSON snapshots contain display data only.
-use super::{Controller, Input};
-use std::ffi::{c_char, CString};
+use super::{Controller, Input, Preferences};
+use std::ffi::{c_char, CStr, CString};
 
+// The host owns the optional input string only for the duration of this call.
+// The callback is a static function and copies the output before returning.
 #[no_mangle]
-pub extern "C" fn tide_hue_open(input: &Input) -> *mut Controller {
-    Box::into_raw(Box::new(Controller::open(input)))
+pub unsafe extern "C" fn tide_hue_open(
+    input: &Input,
+    preferences: *const c_char,
+    save: extern "C" fn(*const c_char),
+) -> *mut Controller {
+    let initial = if preferences.is_null() {
+        None
+    } else {
+        serde_json::from_slice::<Preferences>(CStr::from_ptr(preferences).to_bytes()).ok()
+    };
+    Box::into_raw(Box::new(Controller::open_with(input, initial, Some(save))))
 }
 #[no_mangle]
 pub extern "C" fn tide_hue_poll(hue: &mut Controller) -> *mut c_char {

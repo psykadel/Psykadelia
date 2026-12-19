@@ -1838,17 +1838,54 @@ fn room_lighting() {
         let cue = gpu::RoomLight {
             color: [1., 0., 0., 0.7],
             focus: [x, y, 0., 0.],
+            trail: [[x, y, 0., 0.]; 2],
+            echo: [1., 0., 0., 0.24],
         };
         let lit = capture(1., cue);
         let mut sides = [0_u64; 2];
+        let mut channels = [0_u64; 3];
         for (i, (a, b)) in base.chunks_exact(4).zip(lit.chunks_exact(4)).enumerate() {
             let u = (i as u32 % width) as f32 / width as f32 - 0.5;
             let v = 0.5 - (i as u32 / width) as f32 / height as f32;
-            assert_eq!(a[..2], b[..2]); // BGRA, only red should change
+            for c in 0..3 {
+                channels[c] += b[c].saturating_sub(a[c]) as u64;
+            }
             sides[usize::from(x * u + y * v > 0.)] += b[2].saturating_sub(a[2]) as u64;
         }
+        // Refraction moves all channels, but the red lamp must dominate in BGRA.
+        assert!(
+            channels[2] > 3 * channels[0].max(channels[1]),
+            "{channels:?}"
+        );
         assert!(sides[1] > sides[0] * 3, "wrong side for {x},{y}: {sides:?}");
         assert!(capture(1., dark) == base, "light persisted after clearing");
         assert!(capture(0., cue) == capture(0., dark), "reduced motion");
     }
+    // The same white lamp on the right should leave a violet trail only
+    // on the side it arrived from. Check both directions on a frozen scene.
+    let mut cue = gpu::RoomLight {
+        color: [1., 1., 1., 0.8],
+        focus: [0.78, 0., 0., 0.],
+        echo: [1., 1., 1., 0.],
+        ..Default::default()
+    };
+    let mut render_from = |y| {
+        cue.trail = [[0.68, y * 0.5, 0., 0.], [0.5, y, 0., 0.]];
+        capture(1., cue)
+    };
+    let up = render_from(0.8);
+    let down = render_from(-0.8);
+    for (i, (a, b)) in [(&up, &down), (&down, &up)].into_iter().enumerate() {
+        let row = height as usize * [3, 7][i] / 10;
+        let pixel = 4 * (row * width as usize + width as usize * 84 / 100);
+        assert!(a[pixel] > b[pixel].saturating_add(50), "missing trail {i}");
+    }
+    cue.echo[3] = 0.5;
+    let wave = capture(1., cue);
+    let changed = wave
+        .iter()
+        .zip(&down)
+        .filter(|(a, b)| a.abs_diff(**b) > 20)
+        .count();
+    assert!(changed > (width * height / 50) as usize, "missing wave");
 }

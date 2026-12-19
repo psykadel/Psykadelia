@@ -9,7 +9,8 @@ struct Scene {
     marks:array<vec4f,6>, pressure:array<vec4f,3>, side:array<vec4f,3>, glint:vec4f,
     pose:vec4f, tone:vec4f, kit:vec4f, sync:vec4f, dynamics:vec4f, melody:vec4f,
     climate:vec4f, variant:vec4f, wheel:vec4f, dream:vec4f,
-    hueLight:vec4f, hueFocus:vec4f, clouds:vec4u, particles:vec4u
+    hueLight:vec4f, hueFocus:vec4f, hueTrail:array<vec4f,2>, hueEcho:vec4f,
+    clouds:vec4u, particles:vec4u
 }
 @group(0) @binding(0) var<uniform> s: Scene;
 struct Atlas {
@@ -725,25 +726,66 @@ fn quad(uv:vec2f,d:vec2f)->vec3f {
     let uv=corner+drift.xy+(corner.yx-0.5)*drift.zw;
     return Pixel(vec4f(corner*vec2f(2.,-2.)+vec2f(-1.,1.),0.,1.),uv);
 }
-// The room stays fixed while the camera moves. Bend the rim around the
-// scene's own highlights and let its filaments catch the lamp color.
-fn roomGlow(uv:vec2f, art:vec3f)->vec3f {
-    let f=s.hueFocus;
+// Project the lamp, sweep or depth ring into the same screen space as
+// the moving light. The projection stays fixed when the camera kicks.
+fn lampOffset(point:vec2f,aspect:vec2f,radial:vec2f,f:vec4f)->vec2f {
+    let stretch=1.-0.94*max(vec2f(f.w,-f.w),vec2f(0.));
+    return (point-f.xy)*aspect*stretch-radial*f.z;
+}
+
+// Tapered light between two recent lamp positions.
+fn lampStrand(a:vec2f,b:vec2f)->f32 {
+    let v=b-a;
+    let t=satur(-dot(a,v)/max(0.00001,dot(v,v)));
+    let q=a+t*v;
+    let r2=dot(q,q);
+    return (1.-0.46*t)*(0.58/(1.+r2*70.)+1.22/(1.+r2*4200.));
+}
+
+struct LightWave { shift:vec2f, glow:vec3f }
+fn roomWave(uv:vec2f)->LightWave {
     let aspect=vec2f(s.view.x/s.view.y,1.);
-    let stretch=1.-0.83*max(vec2f(f.w,-f.w),vec2f(0.));
     let point=(uv-0.5)*vec2f(2.,-2.);
-    let offset=(point-f.xy)*aspect*stretch;
-    let distanceToLight=length(offset)-f.z*length(aspect);
-    let relief=max(art.r,max(art.g,art.b));
-    let d=abs(distanceToLight)+0.08*relief;
-    let pool=pin(d,0.42);
-    let rim=pin(d-0.24,0.033)+0.42*pin(d-0.32,0.015);
-    // A chase spills in from the edge, even over empty sky. Keep fine
-    // reflections on the artwork itself instead of drawing floating rings.
-    let edge=max(abs(point.x),abs(point.y));
-    let spill=0.14+0.28*sq(edge)*sq(edge);
-    let illumination=pool*(spill+0.64*relief)+rim*0.39*relief;
-    return s.hueLight.rgb*(s.hueLight.a*illumination);
+    let p=point*aspect;
+    let radial=p*(length(aspect)*inverseSqrt(max(dot(p,p),0.0001)));
+    let head=lampOffset(point,aspect,radial,s.hueFocus);
+    let near=lampOffset(point,aspect,radial,s.hueTrail[0]);
+    let far=lampOffset(point,aspect,radial,s.hueTrail[1]);
+    let phase=s.hueEcho.w;
+    // Sweeps span the frame. A depth ring also grows in circumference
+    // as it travels out, so give the fine crest more weight than the wash.
+    let spread=max(abs(s.hueFocus.w)*0.65,satur(2.*s.hueFocus.z));
+    let power=s.hueLight.a*(1.-0.20*spread);
+    // Let the wave follow the handoff while the hot core lands immediately.
+    let r=length(near);
+    let normal=near/max(0.045,r);
+    // Split the travelling wave into a fluted lip and coloured echo.
+    // Both lobes die away at the beat boundary before the next wave.
+    let spin=6.2831853*phase;
+    let flute=sin(8.*p.x+4.*p.y+spin)*sin(6.*p.y-3.*p.x-spin);
+    let front=r+0.066*flute-0.055-0.78*phase;
+    let envelope=16.*sq(phase*(1.-phase));
+    let crest=envelope*pin(front,0.061);
+    let lip=envelope*pin(front,0.012);
+    let ripple=envelope*pin(front+0.080+0.042*flute,0.017);
+    let rr=dot(head,head);
+    let hot=1./(1.+rr*130.);
+    let pool=1./(1.+rr*6.);
+    let trail=max(lampStrand(head,near),0.54*lampStrand(near,far))*s.style.w*(1.-0.48*spread);
+    // Refract the existing image across the crest. Pull the trail along
+    // the last handoff and bound the displacement on a long jump.
+    let drift=near-head;
+    let pull=drift*inverseSqrt(0.08+dot(drift,drift));
+    let shift=normal*(0.055*crest-0.028*ripple)+0.022*pull*trail;
+    let lamp=s.hueLight.rgb;
+    let white=min(lamp.r,min(lamp.g,lamp.b));
+    // Give white chases a cool leading edge and violet afterglow so they
+    // stay legible against the bright parts of a scene.
+    let lead=mix(lamp,vec3f(0.02,0.78,1.),white);
+    let tail=mix(s.hueEcho.rgb,vec3f(0.57,0.04,1.),white);
+    let core=lamp*(1.36*hot+0.18*pool+1.18*lip);
+    let halo=lead*(0.36*pool+0.72*crest)+tail*(1.32*trail+0.84*ripple);
+    return LightWave(power*shift*vec2f(0.5,-0.5)/aspect,power*(core+halo));
 }
 
 @fragment fn finish(p:Pixel)->@location(0) vec4f {
@@ -772,15 +814,18 @@ fn roomGlow(uv:vec2f, art:vec3f)->vec3f {
         edge=dot(profile*profile*profile,light);
         crest=dot(profile,light);
     }
+    var wave:LightWave;
+    if s.hueLight.a>0. {
+        wave=roomWave(p.pos.xy/s.view.xy);
+        uv-=wave.shift;
+        wake+=wave.shift*0.37;
+    }
     let wire=textureSample(ink,linearClamp,uv).rgb;
     let light=textureSample(glow,linearClamp,uv+wake).rgb;
     let veil=textureSample(mist,linearClamp,uv+2.*wake).rgb;
     let flare=vec3f(0.14,0.56,0.87)*edge+vec3f(0.48,0.09,0.24)*crest;
     let color=max(vec3f(0.),wire*(1.96+0.9*crest)+light*s.style.z*(0.235+1.2*edge)+veil+flare*(0.06+veil));
     let layer=textureSample(visions,linearClamp,uv);
-    let output=1.-exp(-pigment(color*(1.-layer.a)+layer.rgb*2.));
-    if s.hueLight.a>0. {
-        return vec4f(output+(1.-output)*roomGlow(p.pos.xy/s.view.xy,output),1.);
-    }
-    return vec4f(output,1.);
+    let art=pigment(color*(1.-layer.a)+layer.rgb*2.);
+    return vec4f(1.-exp(-(art+wave.glow)),1.);
 }

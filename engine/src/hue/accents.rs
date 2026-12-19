@@ -330,6 +330,10 @@ pub(super) struct Accents {
 }
 
 impl Accents {
+    pub(super) fn phase(&self) -> f32 {
+        self.clock.beats.fract()
+    }
+
     pub(super) fn new(channels: &[Channel]) -> Self {
         let mut routes: Vec<_> = [
             Path::Orbit,

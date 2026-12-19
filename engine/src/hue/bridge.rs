@@ -353,6 +353,12 @@ pub(super) struct Client {
     owner: String,
 }
 impl Client {
+    // Refresh can move the current credentials into a new authenticated
+    // connection. Never reuse them for a different discovered endpoint.
+    pub fn into_keys_for(self, bridge: &Bridge) -> Option<Keys> {
+        (self.bridge.id == bridge.id && self.bridge.ip == bridge.ip).then_some(self.keys)
+    }
+
     pub async fn connect(bridge: Bridge, keys: Keys) -> Result<Self> {
         let (owner, _) = bridge.request(Operation::Identity, Some(&keys)).await?;
         if owner.is_empty() {
@@ -431,6 +437,31 @@ impl Client {
         .map_err(|_| START)?
         .map_err(|_| START)
     }
+}
+
+#[test]
+fn refresh_reuses_keys_only_for_the_same_bridge_and_address() {
+    let bridge = Bridge {
+        id: "001788fffe123456".into(),
+        name: "Example".into(),
+        ip: Ipv4Addr::LOCALHOST,
+    };
+    let client = || Client {
+        bridge: bridge.clone(),
+        keys: Keys {
+            username: "fixture".into(),
+            clientkey: "ab".repeat(16),
+        },
+        owner: "fixture".into(),
+    };
+    let mut found = bridge.clone();
+    found.name = "Renamed".into();
+    assert!(client().into_keys_for(&found).is_some());
+    found.ip = Ipv4Addr::UNSPECIFIED;
+    assert!(client().into_keys_for(&found).is_none());
+    found.ip = bridge.ip;
+    found.id = "001788fffe123457".into();
+    assert!(client().into_keys_for(&found).is_none());
 }
 
 #[tokio::test]

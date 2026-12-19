@@ -36,7 +36,11 @@ final class HuePicker: NSObject {
         guard !busy, !presenting else { return }
         guard let view, !view.rows.isEmpty else {
             close()
-            controller = tide_hue_open(input)
+            let preferences = UserDefaults.standard.string(forKey: "huePreferences")
+            controller = tide_hue_open(input, preferences) { json in
+                guard let json else { return }
+                UserDefaults.standard.set(String(cString: json), forKey: "huePreferences")
+            }
             busy = true
             ui.setHue(active: false, busy: true)
             return

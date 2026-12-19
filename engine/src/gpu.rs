@@ -214,6 +214,8 @@ pub struct Style {
 pub struct RoomLight {
     pub(crate) color: [f32; 4],
     pub(crate) focus: [f32; 4],
+    pub(crate) trail: [[f32; 4]; 2],
+    pub(crate) echo: [f32; 4], // trailing RGB and continuous beat phase
 }
 
 #[repr(C)]

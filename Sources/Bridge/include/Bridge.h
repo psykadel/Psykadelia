@@ -11,7 +11,9 @@ typedef struct {
 Input *tide_input(void);
 void tide_free(Input *);
 typedef struct HueController HueController;
-HueController *tide_hue_open(const Input *);
+// Only non-secret preferences cross this boundary. The callback runs on the Hue worker.
+HueController *tide_hue_open(const Input *, const char *preferences,
+                             void (*savePreferences)(const char *));
 char *tide_hue_poll(HueController *);
 void tide_hue_release(char *);
 void tide_hue_choose(HueController *, size_t index);

@@ -184,6 +184,32 @@ fn changing_intensity_blends_and_silence_releases_after_thirty_seconds() {
 }
 
 #[test]
+fn picker_keeps_off_first_and_sorts_areas_even_after_a_selection() {
+    let mut worker = Worker::default();
+    worker.prefs = serde_json::from_value(serde_json::json!({"bridge":"old","area":ID})).unwrap();
+    for (id, name) in [(ID, "Theater"), ("b", "Bedroom"), ("a", "attic")] {
+        worker.areas.push(
+            serde_json::from_value(serde_json::json!({
+                "id": id, "metadata": {"name": name}, "status": "inactive", "channels": []
+            }))
+            .unwrap(),
+        );
+    }
+    let view = worker.menu(true);
+    assert_eq!(view.rows[0].text, "Off");
+    assert!(matches!(view.rows[0].action, Some(Action::Off)));
+    for (row, (name, id)) in
+        view.rows[1..4]
+            .iter()
+            .zip([("attic", "a"), ("Bedroom", "b"), ("Theater", ID)])
+    {
+        assert_eq!(row.text, name);
+        assert!(matches!(&row.action, Some(Action::Start(area)) if area == id));
+    }
+    assert!(view.rows[4].action.is_none());
+}
+
+#[test]
 fn picker_resets_spatial_and_intensity_each_launch_and_keeps_the_cap() {
     let initial = Worker::default();
     assert_eq!(initial.lighting().spatial, Spatial::Low);
@@ -255,13 +281,11 @@ fn picker_resets_spatial_and_intensity_each_launch_and_keeps_the_cap() {
         );
         assert!(updated.rows.iter().any(|r| r.checked && r.text == name));
     }
-    // Refreshing the areas reloads preferences inside the current worker.
     let saved = serde_json::to_value(&worker.prefs).unwrap();
-    assert_eq!(
-        saved,
-        serde_json::json!({"bridge":"old", "area":ID, "cap_brightness":true})
-    );
-    worker.prefs = serde_json::from_value(saved.clone()).unwrap();
+    assert_eq!(saved["bridge"], "old");
+    assert_eq!(saved["cap_brightness"], true);
+    #[cfg(windows)]
+    assert_eq!(saved["area"], ID);
     assert!(worker.lighting().level == Level::High);
     assert_eq!(worker.lighting().spatial, Spatial::Always);
     let reopened = Worker {
@@ -273,6 +297,64 @@ fn picker_resets_spatial_and_intensity_each_launch_and_keeps_the_cap() {
     assert_eq!(reopened.lighting().spatial, Spatial::Low);
     assert!(!reopened.menu(true).active);
     assert!(!serde_json::to_string(&view).unwrap().contains(ID));
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn mac_imports_hue_settings_once_and_keeps_credentials_out_of_defaults() {
+    use super::super::{Preferences, VAULT};
+    use std::ffi::{c_char, CStr};
+    static WRITES: std::sync::Mutex<Vec<Vec<u8>>> = std::sync::Mutex::new(Vec::new());
+    extern "C" fn record(raw: *const c_char) {
+        let json = unsafe { CStr::from_ptr(raw) }.to_bytes().to_vec();
+        WRITES.lock().unwrap().push(json);
+    }
+    let denied = Preferences::restore(None, Some(record), || Err(VAULT));
+    assert!(matches!(denied, Err(VAULT)));
+    assert!(WRITES.lock().unwrap().is_empty());
+
+    let prefs = Preferences::restore(None, Some(record), || {
+        Ok(Some(
+            serde_json::from_value(serde_json::json!({
+                "bridge":"old", "area":ID, "cap_brightness":true,
+                "username":"ignore", "clientkey":"ignore"
+            }))
+            .unwrap(),
+        ))
+    })
+    .unwrap();
+    assert!(prefs.cap_brightness);
+    let saved = WRITES.lock().unwrap().pop().unwrap();
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&saved).unwrap(),
+        serde_json::json!({"bridge":"old","cap_brightness":true})
+    );
+    let reopened = Preferences::restore(
+        Some(serde_json::from_slice(&saved).unwrap()),
+        Some(record),
+        || panic!("reopening Hue must skip the old keychain settings"),
+    )
+    .unwrap();
+    assert!(WRITES.lock().unwrap().is_empty());
+    let mut worker = Worker {
+        prefs: reopened,
+        save_prefs: Some(record),
+        ..Default::default()
+    };
+    let settings = Settings {
+        cap_brightness: false,
+        ..worker.lighting()
+    };
+    tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap()
+        .block_on(worker.act(&crate::Input::start().shared, Action::Lighting(settings)))
+        .unwrap();
+    let saved = WRITES.lock().unwrap().pop().unwrap();
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&saved).unwrap(),
+        serde_json::json!({"bridge":"old","cap_brightness":false})
+    );
 }
 
 #[test]
@@ -764,6 +846,38 @@ fn front_to_back_wave_and_live_return_to_original_colors() {
             assert!((a - b).abs() < 0.001);
         }
     }
+}
+
+#[test]
+fn chase_trail_follows_the_packet_without_delaying_or_relighting_it() {
+    let lamp = |x, color| crate::gpu::RoomLight {
+        focus: [x, 0., 0., 0.],
+        color,
+        ..Default::default()
+    };
+    let left = lamp(-0.8, [1., 0., 0., 0.8]);
+    let right = lamp(0.8, [0., 0., 1., 0.5]);
+    let start = with_trail(left, Default::default(), 0.025, 0.95);
+    assert_eq!(start.trail, [left.focus; 2]);
+    let next = with_trail(right, start, 0.025, 0.);
+    assert_eq!(next.focus, right.focus);
+    assert_eq!(next.color, right.color);
+    assert!(left.focus[0] < next.trail[1][0]);
+    assert!(next.trail[1][0] < next.trail[0][0] && next.trail[0][0] < right.focus[0]);
+    assert!(next.echo[0] > next.echo[2]);
+    assert_eq!(next.echo[3], 0.);
+    let mut settled = next;
+    for _ in 0..40 {
+        settled = with_trail(right, settled, 0.025, 0.);
+    }
+    assert!((settled.trail[1][0] - right.focus[0]).abs() < 0.005);
+    let reverse = with_trail(left, settled, 0.025, 0.1);
+    assert!(reverse.trail[1][0] > reverse.trail[0][0]);
+    assert_eq!(with_trail(left, settled, 0.15, 0.95), start);
+    assert_eq!(
+        with_trail(Default::default(), next, 0.025, 0.1),
+        Default::default()
+    );
 }
 
 #[test]

@@ -156,6 +156,34 @@ fn mix(a: f32, b: f32, t: f32) -> f32 {
     a + (b - a) * t
 }
 
+// Only the wake lags. Keep the head on the exact lamp in this packet.
+// Two time-based followers retain the direction through corners and jumps
+// without storing video frames or touching the audio path.
+fn with_trail(
+    mut light: crate::gpu::RoomLight,
+    previous: crate::gpu::RoomLight,
+    elapsed: f32,
+    phase: f32,
+) -> crate::gpu::RoomLight {
+    if light.color[3] <= 0. {
+        return Default::default();
+    }
+    if previous.color[3] <= 0. || elapsed >= 0.125 {
+        light.trail = [light.focus; 2];
+        light.echo = light.color;
+    } else {
+        let follow = |a: [f32; 4], b: [f32; 4], seconds: f32| {
+            let t = 1. - (-elapsed / seconds).exp();
+            std::array::from_fn(|i| mix(a[i], b[i], t))
+        };
+        light.trail[0] = follow(previous.trail[0], light.focus, 0.075);
+        light.trail[1] = follow(previous.trail[1], light.trail[0], 0.135);
+        light.echo = follow(previous.echo, light.color, 0.155);
+    }
+    light.echo[3] = phase;
+    light
+}
+
 impl Room {
     pub fn new(id: &str, channels: &[Channel], level: Level) -> Self {
         // Hue's +Y faces the screen. Measure from front center, then scale to
@@ -335,9 +363,10 @@ impl Room {
                     .extend_from_slice(&((*value * 65535.).round() as u16).to_be_bytes());
             }
         }
-        self.cue = accent
+        let head = accent
             .map(|frame| frame.light(&self.lamps))
             .unwrap_or_default();
+        self.cue = with_trail(head, self.cue, elapsed, self.accents.phase());
         &self.frame
     }
 }
