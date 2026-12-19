@@ -249,6 +249,37 @@ fn crossingShape(x:f32,z:f32,pressure:f32,t:f32,phase:f32)->vec2f {
     return path;
 }
 
+// A broad, pitched plane curls back into paired wings. Both projections
+// share the live ridge and the same spectrum history down the cloth.
+fn spectrumSheet(x:f32,z:f32,pressure:f32,broad:f32)->vec3f {
+    let t=s.orbit.x;
+    let q=abs(x);
+    let wing=s.sheet.y;
+    let twist=s.sheet.z;
+    let sweep=0.45*t-4.2*z;
+    let billow=sin(5.4*q+sweep+0.48*sin(3.7*x+0.39*t));
+    let roll=cos(9.1*q-0.71*t+3.2*z);
+    let crest=(0.93*pressure+0.16*broad)*(1.-0.37*z);
+    let span=1.04-0.34*z+0.12*billow*z;
+    let pleat=sin(6.1*x+1.6*z+0.37*t);
+    let plane=vec2f(x*span+0.19*(z-0.36)*twist,
+        -0.46+0.87*z+0.21*billow+0.091*roll+crest+0.16*x*s.sheet.w+0.53*twist*pleat*(z-0.4));
+    let theta=PI*q+sin(PI*q)*(0.63*twist+0.86*z-0.32);
+    let fan=vec2f(sign(x)*sin(theta),-cos(theta));
+    let lobes=cos(5.*theta+2.4*z-0.53*t);
+    let radius=(0.54+0.17*lobes+0.11*roll+0.87*crest)*(1.-0.61*z);
+    let feather=fan*radius+vec2f(0.31*sin(PI*x),0.21*billow+0.26*(z-0.5));
+    let shape=mix(plane,feather,wing);
+    let depth=0.51-z+0.17*billow+0.23*crest;
+    // Bank the whole fabric, including its receding edge. Compress only
+    // the outer folds to leave room for bass recoil and stereo drift.
+    let bank=0.23*s.sheet.w+0.12*s.poise.x;
+    let projected=center()*0.62+turn(shape,bank)*(1.+0.18*depth);
+    let over=max(abs(projected)-0.69,vec2f(0.));
+    let fitted=projected-sign(projected)*over*over/(0.29+over);
+    return vec3f(fitted,depth);
+}
+
 fn tide(u:f32,z:f32) -> Point {
     let x = u*2.-1.;
     let age = 218.*z*(0.147+0.853*z)*s.style.w;
@@ -326,6 +357,17 @@ fn tide(u:f32,z:f32) -> Point {
     pt.x+=0.031*info.w*balance*min(1.,s.view.y/s.view.x)*(1.-zeta)*s.transport.w;
     let cave = worldWeight(46.);
     if cave>0. {pt=grottoFit(pt,cave);}
+    let sheet=s.sheet.x;
+    var depth=fold.pos.z;
+    if sheet>0. {
+        // A second, broader ridge travels across the grid in one second.
+        // At z=0 both taps use the current FFT, with no temporal averaging.
+        let relief=detailHistory(q,z*60.*s.style.w).w;
+        let open=spectrumSheet(x,z,pressure,relief);
+        let weight=sheet*(0.72+0.16*z+0.11*abs(s.sheet.z));
+        pt=mix(pt,open.xy,weight);
+        depth=mix(depth,open.z,weight);
+    }
     let side=speaker(pt);
     let hit=stroke.energy+0.79*side*stroke.balance;
     let pan=balance*side;
@@ -365,5 +407,14 @@ fn tide(u:f32,z:f32) -> Point {
     let silk=1.-worldWeight(30.)*fine*(0.777-0.071*edge);
     let wire = (tint*energy*liftSide+shine*(0.31+0.89*edge)+silver)*(1.-0.12*cave*(1.-edge))*silk;
     let cloth = fabric*liftSide+shine*(1.36+0.44*s.lead.w);
-    return Point(pt,width+0.33*max(hit.x,hit.y),flare,pigment(wire),level,cloth,fold.pos.z);
+    if sheet==0. {
+        return Point(pt,width+0.33*max(hit.x,hit.y),flare,pigment(wire),level,cloth,depth);
+    }
+    let dye=gem(4.3*q+3.2*z+0.57*flow+0.64*curl,0.5+0.45*level);
+    let satin=mix(dye,pearl,0.07+0.26*attack+0.19*spec);
+    let glow=(0.18+0.23*level+0.29*attack+0.12*spec)*(1.-smoothstep(0.26,1.,z));
+    let yarn=satin*(glow+0.54*edge)*presence*liftSide+shine;
+    let strandLight=mix(wire,yarn,sheet);
+    let silkLight=mix(cloth,yarn,0.88*sheet);
+    return Point(pt,width+0.33*max(hit.x,hit.y)+sheet*0.14,flare,pigment(strandLight),level,silkLight,depth);
 }

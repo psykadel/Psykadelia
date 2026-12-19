@@ -261,6 +261,7 @@ struct Scene {
     variant: [f32; 4],
     wheel: [f32; 4],
     dream: [f32; 4],
+    sheet: [f32; 4],
     room: RoomLight,
     clouds: [u32; 4],
     // Also consumed as DrawIndirectArgs. Keep it in the same queue write
@@ -930,6 +931,7 @@ impl Visual for SpectralTide {
             pose: j.movement.pose,
             tone: j.movement.tone,
             dream: dream_cues(m, motion),
+            sheet: sheet_cues(m, motion),
             room: if motion < 0.5 {
                 RoomLight::default()
             } else {
@@ -1071,14 +1073,14 @@ impl Visual for SpectralTide {
             pass.set_pipeline(&self.compose);
             pass.set_bind_group(0, &targets.finish, &[]);
             pass.draw(0..3, 0..1);
-            // Far to near. The grid has two resolutions, plus 32 cross-lines.
+            // Far to near. The sheet fills in two cross-lines per interval.
             // The first row is drawn separately over the other light.
             pass.set_pipeline(&self.wires);
             pass.set_bind_group(0, &self.input, &[]);
             let overlaps = ROW_COUNT - 1;
             pass.draw(0..2 * (IRIS_STEPS + 1), 0..IRIS_ROWS);
             pass.draw(0..2 * (SEA_STEPS + 1), IRIS_ROWS..overlaps);
-            pass.draw(0..2 * SEA_ROWS, overlaps..overlaps + LONGITUDES);
+            pass.draw(0..2 * SEA_ROWS, overlaps..overlaps + 3 * LONGITUDES);
 
             pass.set_pipeline(&self.plume);
             pass.set_bind_group(0, &self.plume_inputs, &[]);
@@ -1106,6 +1108,32 @@ fn smooth(a: f32, b: f32, x: f32) -> f32 {
     v * v * (3. - 2. * v)
 }
 
+// Keep the same orientation through the frame where next becomes current.
+fn scene_offset(m: &Music) -> f32 {
+    let j = &m.journey;
+    let offset = |id: u32| (id as f32 * 2.4).sin();
+    let blend = smooth(0., 1., j.mix);
+    offset(j.current) * (1. - blend) + offset(j.next) * blend
+}
+
+// The phrase clock opens the grid, then gives the original contour time
+// on its own. Scene changes steer the folds without restarting the cycle.
+fn sheet_cues(m: &Music, motion: f32) -> [f32; 4] {
+    let r = &m.rhythm;
+    if motion < 0.5 || r.life <= 0. {
+        return [0.; 4];
+    }
+    let t = r.travel;
+    let phase = 0.408 * r.phrase - 0.68 + 0.58 * (0.316 * t).sin();
+    let entrance = smooth(0., 0.86, t + r.phrase) * smooth(0., 0.28, r.life);
+    let open = smooth(-0.83, 0.64, phase.cos()) * entrance;
+    let shift = scene_offset(m);
+    let wings = smooth(-0.72, 0.79, (0.59 * t + 0.84 + 2.26 * shift).sin());
+    let twist = (0.27 * t + 0.16 * r.phrase - 1.44 * shift).sin();
+    let bank = (0.43 * t + 1.95 * shift).cos();
+    [open, wings, twist, bank]
+}
+
 fn dream_size(w: u32, h: u32) -> (u32, u32) {
     let scale = (409_600. / (w as f32 * h as f32)).sqrt().min(1.);
     let fit = |x| ((x as f32 * scale) as u32).max(1);
@@ -1127,12 +1155,7 @@ fn dream_cues(m: &Music, motion: f32) -> [f32; 4] {
     let sustain = 0.22 * j.poise[2] + 0.12 * recall + 0.08 * novelty;
     let breath = 0.185 * tide - 0.14 * (bar / 8.).cos();
     let depth = smooth(0.035, 0.84, r.life) * (0.215 + energy + sustain + breath).clamp(0., 1.);
-    // Rotate the pattern with the scene dissolve. Avoid reseeding visible
-    // features mid-transition or when the next world becomes current.
-    let offset = |id: u32| (id as f32 * 2.4).sin();
-    let blend = smooth(0., 1., j.mix);
-    let shift = offset(j.current) * (1. - blend) + offset(j.next) * blend;
-    [depth, (bar / 8.).sin(), shift, (bar / 12.).cos()]
+    [depth, (bar / 8.).sin(), scene_offset(m), (bar / 12.).cos()]
 }
 
 // Keep each wave in flight during a double kick. Share a bounded lens
@@ -1272,6 +1295,38 @@ fn activity(m: &Music, time: f32, motion: f32) -> Activity {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn spectrum_sheet_opens_and_returns_to_the_live_contour() {
+        let mut m = Music::default();
+        assert_eq!(sheet_cues(&m, 1.), [0.; 4]);
+        m.rhythm.life = 1.;
+        let mut previous = 0.;
+        let mut open = 0;
+        let mut closed = 0;
+        for frame in 0..1800 {
+            m.rhythm.travel = frame as f32 / 75.;
+            m.rhythm.phrase = frame as f32 / 60.;
+            let amount = sheet_cues(&m, 1.)[0];
+            assert!((amount - previous).abs() < 0.06);
+            open += usize::from(amount > 0.85);
+            closed += usize::from(amount < 0.05);
+            previous = amount;
+        }
+        assert!(open > 450 && closed > 360);
+        let initial = sheet_cues(&m, 1.);
+        m.journey.next = 14;
+        m.journey.mix = 1.;
+        let arriving = sheet_cues(&m, 1.);
+        assert_eq!(initial[0], arriving[0]);
+        assert_ne!(initial[1..], arriving[1..]);
+        m.journey.current = m.journey.next;
+        m.journey.mix = 0.;
+        assert_eq!(sheet_cues(&m, 1.), arriving);
+        assert_eq!(sheet_cues(&m, 0.), [0.; 4]);
+        m.rhythm.life = 0.;
+        assert_eq!(sheet_cues(&m, 1.), [0.; 4]);
+    }
 
     #[test]
     fn dreamstate_follows_the_phrase_and_respects_reduced_motion() {
