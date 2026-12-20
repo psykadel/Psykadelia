@@ -150,7 +150,7 @@ fn partial_tail_publishes_latest_hop() {
     let s = shared.clone();
     let input = Input {
         shared,
-        worker: Some(thread::spawn(move || analyze(s, 0))),
+        worker: Some(thread::spawn(move || analyze(s, 0, 0))),
     };
     let now = Instant::now();
     while tide_meter(&input).frames == 0 && now.elapsed() < Duration::from_millis(50) {
@@ -264,6 +264,32 @@ fn reopening_the_input_and_changing_rate_keep_the_opening() {
         }
         assert_eq!(picture(&input), other);
     }
+}
+
+#[test]
+fn changing_rate_keeps_a_transition_in_motion() {
+    let mut a = Analyzer::new(48000.);
+    for k in 0..(48000 * 24 / HOP) {
+        let frames: [_; HOP] = std::array::from_fn(|i| {
+            let t = (k * HOP + i) as f32 / 48000.;
+            let pulse = 0.32 * (-6. * (t % 0.5)).exp();
+            [pulse * (std::f32::consts::TAU * 110. * t).sin(); 2]
+        });
+        a.push(&frames, ((k + 1) * HOP) as f64 / 48000.);
+        if a.music.journey.mix > 0.3 {
+            break;
+        }
+    }
+    let before = a.music.journey;
+    let travel = a.music.rhythm.travel;
+    assert_ne!(before.current, before.next);
+    assert!(before.mix > 0.);
+    a.change_rate(44100.);
+    a.push(&[[0.; 2]; HOP], a.music.meter.stamp + HOP as f64 / 44100.);
+    let after = a.music.journey;
+    assert_eq!((after.current, after.next), (before.current, before.next));
+    assert!(after.mix > before.mix);
+    assert!(a.music.rhythm.travel >= travel);
 }
 
 #[test]

@@ -1,6 +1,8 @@
 //! Balance what fits this passage with what the listener has just seen.
-//! Only evaluated at a cue. No allocations or random seed on the audio path.
+//! Draw without replacement at cues. Live inputs get one seed at startup;
+//! offline replays stay deterministic and independent of frame rate.
 use super::{unit, Conductor, Journey, Rhythm, WORLDS};
+use std::hash::{DefaultHasher, Hash, Hasher};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Silhouette {
@@ -35,7 +37,7 @@ impl Conductor {
     pub(super) fn cast(&self, r: &Rhythm, j: &Journey, affinities: [f32; WORLDS]) -> u32 {
         let mut best = f32::NEG_INFINITY;
         let mut strongest = 0;
-        let mut scores = [f32::NEG_INFINITY; WORLDS];
+        let mut scores = [0.; WORLDS];
         let last = outline(self.last as usize);
         let current = outline(j.current as usize);
         let [low, air, pulse, width, _, change] = self.mean;
@@ -47,19 +49,20 @@ impl Conductor {
         let accents = low * 5.31 + self.attacks * 3.77 + r.groove.swing * 4.77 + air * 7.21;
         let contour = self.singing * 4.09 + self.lead * 5.06 + light * 3.07 + surprise * 3.93;
         let tempo = r.phrase * 0.37 + pulse * 2.3 + r.lock * (r.bpm / 31.7);
-        let base = *self.tour.visits.iter().min().unwrap();
+        // The opening counts as a visit. Until the entire round finishes,
+        // only scenes at the lowest visit count can be selected. At the
+        // boundary, also spare the last half of the previous round. This
+        // cannot exhaust the pool: after half a round all old scenes qualify.
+        let round = self.tour.visits.iter().copied().min().unwrap();
+        let mut sum = 0.;
         for (i, affinity) in affinities.into_iter().enumerate() {
-            if i as u32 == j.current || i as u32 == self.last {
+            if self.tour.visits[i] != round
+                || i as u32 == j.current
+                || (round > 0 && self.count.saturating_sub(self.tour.used[i]) < WORLDS / 2)
+            {
                 continue;
             }
             let kind = outline(i);
-            let repeats = self.tour.visits[i];
-            let age = self.count.saturating_sub(self.tour.used[i]);
-            let recent = if repeats == 0 {
-                0.
-            } else {
-                0.77 * unit(1. - age as f32 / 17.)
-            };
             let penalty = if kind == current {
                 0.28
             } else if kind == last {
@@ -85,27 +88,22 @@ impl Conductor {
                 _ => 0.,
             };
             let preference = affinity + 0.137 * colour + 0.093 * shape + shade + connection;
-            let score = preference - 0.878 * (repeats - base) as f32 - recent - penalty;
+            // Every eligible world gets a ticket. Music favours good
+            // matches without restricting the draw to a few near-ties.
+            let score = 0.35 + unit(0.60 * preference - penalty);
             scores[i] = score;
+            sum += score;
             if score > best {
                 best = score;
                 strongest = i as u32;
             }
         }
-
-        // Adjacent phrases can have almost identical energy. Treat near-ties
-        // as a small ensemble, with a smooth falloff for weaker matches.
-        // Accents, colour and stereo motion select the seat in that ensemble.
-        let mut sum = 0.;
-        for value in &mut scores {
-            let fit = unit(1. + (*value - best) / 0.514);
-            *value = fit * fit;
-            sum += *value;
-        }
+        debug_assert!(sum > 0.);
+        let mut draw = DefaultHasher::new();
+        (self.shuffle_seed, self.count, j.current).hash(&mut draw);
+        let random = (draw.finish() >> 40) as f32 / 16_777_216.;
         let cue = 1.7 * tempo + 1.319 * timbre + 1.127 * accents + 2.11 * contour;
-        // Each performance explores a different part of the eligible
-        // ensemble without admitting weaker matches or moving the cue.
-        let mut position = (cue.fract().abs() + self.rotation).fract() * sum;
+        let mut position = (cue.fract().abs() + random).fract() * sum;
         for (i, value) in scores.into_iter().enumerate() {
             if position < value {
                 return i as u32;
@@ -137,17 +135,6 @@ impl Conductor {
         }
         strongest as u8
     }
-
-    pub(super) fn reprise(&self) -> Option<u32> {
-        self.reserve.filter(|&id| {
-            let i = id as usize;
-            // Let at least four other scenes unfold before a reprise. Repeating
-            // a chorus every few bars should not monopolise the performance.
-            let elapsed = self.count.saturating_sub(self.tour.used[i]);
-            let minimum = if self.tour.visits[i] > 1 { 8 } else { 4 };
-            elapsed >= minimum
-        })
-    }
 }
 
 #[cfg(test)]
@@ -177,20 +164,62 @@ mod tests {
     }
 
     #[test]
-    fn a_recurring_vamp_cannot_monopolise_the_show() {
+    fn a_full_round_is_unique_even_when_a_theme_keeps_returning() {
+        for first in 0..WORLDS {
+            let mut c = Conductor::default();
+            c.shuffle_seed = first as u64;
+            let mut j = Journey::opening(first as u32);
+            let rhythm = Rhythm {
+                life: 1.,
+                ..Default::default()
+            };
+            c.step(
+                &rhythm,
+                &[0.; 128],
+                &Default::default(),
+                &Default::default(),
+                0.01,
+                &mut j,
+            );
+            let mut order = vec![first as u32];
+            for _ in 1..WORLDS * 4 {
+                c.reserve = Some(first as u32);
+                c.expiry = 5.;
+                c.length = 99.;
+                c.eligible = 3.;
+                c.step(
+                    &rhythm,
+                    &[0.; 128],
+                    &Default::default(),
+                    &Default::default(),
+                    0.01,
+                    &mut j,
+                );
+                assert!(!order.iter().rev().take(WORLDS / 2).any(|id| *id == j.next));
+                assert_eq!(j.appearance[1] as usize, order.len() / WORLDS);
+                order.push(j.next);
+                c.fold(&mut j, 10.);
+            }
+            for round in order.chunks_exact_mut(WORLDS) {
+                round.sort_unstable();
+                assert!(round.iter().copied().eq(0..WORLDS as u32));
+            }
+        }
+    }
+
+    #[test]
+    fn different_seeds_give_a_wide_draw_on_identical_music() {
         let mut c = Conductor::default();
-        c.count = 11;
-        c.tour.used[3] = 8;
-        c.reserve = Some(3);
-        c.tour.visits[3] = 1;
-        assert_eq!(c.reprise(), None);
-        c.count += 1;
-        assert_eq!(c.reprise(), Some(3));
-        c.tour.visits[3] += 1;
-        c.tour.used[3] = 12;
-        c.count = 19;
-        assert_eq!(c.reprise(), None);
-        c.count += 1;
-        assert_eq!(c.reprise(), Some(3));
+        let j = Journey::opening(0);
+        c.tour.visits[0] = 1;
+        let mut seen = [false; WORLDS];
+        for seed in 0..512 {
+            c.shuffle_seed = seed;
+            let next = c.choose(&Rhythm::default(), &j);
+            assert_eq!(next, c.choose(&Rhythm::default(), &j));
+            seen[next as usize] = true;
+        }
+        assert!(!seen[0]);
+        assert!(seen.into_iter().filter(|v| *v).count() > 75);
     }
 }

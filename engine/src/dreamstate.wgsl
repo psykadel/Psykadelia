@@ -428,9 +428,15 @@ fn well(pixel:Pixel)->vec4f {
     return vec4f(0.5*(color*cover+far*window),cover+window);
 }
 
-@fragment fn dreamstate(pixel:Pixel)->@location(0) vec4f {
+fn hallucination(pixel:Pixel)->vec4f {
     if s.descent.x<=0. { return reverie(pixel); }
     let wall=well(pixel);
     if wall.a>=1. {return wall;}
     return wall+(1.-wall.a)*reverie(pixel);
+}
+
+@fragment fn dreamstate(pixel:Pixel)->@location(0) vec4f {
+    let silk=afterglow(pixel.uv);
+    let layer=hallucination(pixel);
+    return vec4f(layer.rgb+0.5*silk*(1.-layer.a),layer.a);
 }

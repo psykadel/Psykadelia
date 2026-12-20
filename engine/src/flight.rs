@@ -237,14 +237,14 @@ mod tests {
         j.flight = Flight::launch(&j, &r, &v, &h, false);
         assert!(j.flight.strength > 0.9);
         let mut previous = 0.;
-        for tick in 0..600 {
-            if tick == 160 {
+        for tick in 0..800 {
+            if tick == 230 {
                 r.dynamics.drop = 1.;
             }
-            if tick == 220 {
+            if tick == 320 {
                 r = Rhythm::default();
             }
-            let voice = if tick < 160 { v } else { Voice::default() };
+            let voice = if tick < 230 { v } else { Voice::default() };
             c.step(&r, &[0.; 128], &voice, &h, 0.01, &mut j);
             assert_eq!(j.next, 12);
             if j.current == 12 {
@@ -256,10 +256,10 @@ mod tests {
             assert_eq!(j.flight.path, Path::Arch);
             assert!(shot[1] > previous && shot[1] - previous < 0.003);
             previous = shot[1];
-            if tick == 159 {
+            if tick == 229 {
                 assert!(camera[1] < 0.);
             }
-            if tick == 219 {
+            if tick == 319 {
                 assert!(camera[1] > 0. && camera[2] > 1. && shot[1] > j.mix);
             }
         }

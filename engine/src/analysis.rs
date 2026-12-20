@@ -178,6 +178,21 @@ impl Analyzer {
             peak: 0.12,
         }
     }
+    pub(crate) fn set_shuffle_seed(&mut self, seed: u64) {
+        self.conductor.shuffle_seed = seed;
+    }
+
+    pub(crate) fn change_rate(&mut self, rate: f32) {
+        // Only the filters and sample history depend on the device format.
+        // Keep the tour, even if the device changed halfway through a fold.
+        let mut fresh = Self::new(rate);
+        fresh.music.meter.frames = self.music.meter.frames;
+        fresh.music.journey = self.music.journey;
+        fresh.listener.resume_motion(&self.listener);
+        std::mem::swap(&mut fresh.conductor, &mut self.conductor);
+        *self = fresh;
+    }
+
     pub fn push(&mut self, stereo: &[[f32; 2]], end: f64) -> bool {
         let mut changed = false;
         for (i, &[l, r]) in stereo.iter().enumerate() {

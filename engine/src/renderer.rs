@@ -184,9 +184,7 @@ impl Renderer {
             // and issue the correct ones on this same frame.
             commands = self.commands(&frame, actual);
         }
-        let memory = self
-            .visual
-            .remember(&self.device, &self.latest, frame.style);
+        let memory = self.visual.remember(&self.device, &self.latest, &frame);
         self.visual.upload(&self.queue, &self.latest, &frame, light);
         self.queue.submit(memory.into_iter().chain([commands]));
         self.latest.meter

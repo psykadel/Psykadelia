@@ -17,7 +17,7 @@ case "${1:-}" in
     exit ;;
   --graphics)
     suite first_light onset_pixels clock_seams event_to_frame \
-      background_compilation cancel_startup musical_reach sculpture_projection
+      background_compilation cancel_startup musical_reach sculpture_projection currents_follow_only_submitted_frames
     exit ;;
   --cost|--pairs)
     export COST_SOURCE=1 COST_PAIRS=0 COUNT="${COUNT:-80}"

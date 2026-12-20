@@ -45,7 +45,8 @@ impl Show {
             self.grid += usize::from(on);
             self.down += usize::from(bar);
             self.onsets += usize::from(r.strikes.iter().any(|x| *x > 0.));
-            assert!(near.is_none_or(|k| k >= 2));
+            assert!(near.is_none_or(|k| k >= WORLDS / 2));
+            assert_eq!(j.appearance[1] as usize, self.order.len() / WORLDS);
             assert_eq!(
                 j.appearance[1] as usize,
                 self.order.iter().filter(|&&k| k == id).count()

@@ -282,14 +282,17 @@ fn replay() {
         } else {
             MARKS.contains(&frame)
         };
-        if frame < start
-            || (stream.is_none()
-                && !(if stride > 0 {
+        let capture = frame >= start
+            && (stream.is_some()
+                || if stride > 0 {
                     (frame - start) % stride == 0
                 } else {
                     mark
-                }))
-        {
+                });
+        // Give each gallery still its own moving history. The unrendered
+        // tail between worlds trips the same time-gap reset as live playback.
+        let warmup = gallery_stills && frame % gallery < start;
+        if !capture && !warmup {
             continue;
         }
         renderer.draw_lit(
@@ -346,6 +349,9 @@ fn replay() {
                 cue
             },
         );
+        if !capture {
+            continue;
+        }
         let bytes = renderer.readback(&texture);
         if let Some(file) = stream.as_mut() {
             file.write_all(&bytes).unwrap();
@@ -1893,7 +1899,10 @@ fn stereo_lighting() {
         // or the singer. A bright stroke must still answer either ear.
         check(13, 13, 0, edition, Drum(2, 0.041));
         check(14, 14, 0, edition, Drum(2, 0.041));
-        // Magnolia and Koi both reverse the spectrum across the frame.
+    }
+    // Magnolia and Koi reverse the spectrum across the frame. Check the
+    // stereo contrast of held notes through a full cycle of colours.
+    for edition in 0..24 {
         check(10, 10, 0, edition, Held);
         check(19, 19, 0, edition, Held);
     }
@@ -1906,7 +1915,11 @@ fn room_lighting() {
     let mut renderer = unsafe { Renderer::new(std::ptr::null_mut()).unwrap() };
     let texture = renderer.offscreen(width, height);
     let target = texture.create_view(&Default::default());
-    let input = Input::start();
+    // Compare only Hue cues. The idle audio worker otherwise starts
+    // publishing silence after 80 ms, changing the supposedly frozen frame.
+    let mut input = make_input(None);
+    input.shared.quit.store(true, Ordering::Release);
+    input.worker.take().unwrap().join().unwrap();
     let mut capture = |motion, cue| {
         let style = Style {
             motion,
@@ -1975,4 +1988,72 @@ fn room_lighting() {
         .filter(|(a, b)| a.abs_diff(**b) > 20)
         .count();
     assert!(changed > (width * height / 50) as usize, "missing wave");
+}
+
+#[test]
+#[ignore = "GPU feedback, replay determinism and scene handoffs"]
+fn currents_follow_only_submitted_frames() {
+    let mut renderer = unsafe { Renderer::new(std::ptr::null_mut()).unwrap() };
+    let (width, height) = (640, 360);
+    let texture = renderer.offscreen(width, height);
+    let target = texture.create_view(&Default::default());
+    let mut a = Analyzer::new(48000.);
+    for n in 0..540 {
+        let input: [_; PER_FRAME] = std::array::from_fn(|j| score(n * PER_FRAME + j));
+        a.push(&input, (n + 1) as f64 / FPS as f64);
+    }
+    let mut m = a.music;
+    m.journey = crate::choreography::Journey::opening(5);
+    m.rhythm.phrase = 3.;
+    let mut draw = |time, motion, m: &Music| {
+        renderer.draw(
+            Frame {
+                time,
+                width,
+                height,
+                target: &target,
+                style: Style {
+                    motion,
+                    curl: 1.,
+                    hue: 0.,
+                    bloom: 1.,
+                    trails: 1.,
+                },
+            },
+            |snapshot| snapshot.update_from(m),
+        );
+        renderer.readback(&texture)
+    };
+    // Use a still subject so the only difference at a fixed phase is its history.
+    let still = draw(4., 1., &m);
+    for i in 0..60 {
+        draw(3. + i as f32 / 60., 1., &m);
+    }
+    let live = draw(4., 1., &m);
+    let changed = live
+        .chunks_exact(4)
+        .zip(still.chunks_exact(4))
+        .filter(|(a, b)| (0..3).any(|i| a[i].abs_diff(b[i]) > 8))
+        .count();
+    assert!(
+        changed > (width * height / 100) as usize,
+        "only {changed} pixels show a wake"
+    );
+    assert!(live == draw(4., 1., &m), "repeated frame advanced history");
+    draw(4., 0., &m);
+    assert!(still == draw(4., 1., &m), "reduced motion retained history");
+    // A late scene change discards a speculative encoder. Both renders
+    // must use the same history even if their predicted plans differ.
+    let mut cross = m.clone();
+    cross.journey.next = 72;
+    cross.journey.mix = 0.42;
+    let mut event = |prediction: &Music| {
+        draw(1., 1., &m);
+        draw(1., 1., prediction);
+        draw(1.04, 1., &cross)
+    };
+    assert!(
+        event(&m) == event(&cross),
+        "speculative encoder advanced history"
+    );
 }

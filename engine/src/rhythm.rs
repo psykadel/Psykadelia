@@ -156,6 +156,11 @@ pub struct Listener {
     phrase: f64,
 }
 impl Listener {
+    pub(crate) fn resume_motion(&mut self, previous: &Self) {
+        self.travel = previous.travel;
+        self.phrase = previous.phrase;
+    }
+
     pub fn new(rate: f32) -> Self {
         let q = std::f64::consts::FRAC_1_SQRT_2;
         Self {

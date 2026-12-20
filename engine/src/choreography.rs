@@ -103,7 +103,7 @@ pub struct Conductor {
     tour: Tour,
     last_crossing: [usize; CROSSINGS],
     last: u32,
-    rotation: f32,
+    pub(crate) shuffle_seed: u64,
     ready: bool,
     mean: [f32; 6],
     singing: f32,
@@ -619,7 +619,9 @@ impl Conductor {
             // opening but cannot interrupt or restart an unfinished fold.
             // Let the smoothed energy set the pace. Individual drops can
             // steer the camera without racing the dissolve to its endpoint.
-            self.change += dt / (5.6 - 1.3 * j.climate[1]);
+            // Give the contour and the travel sheet 6–7.5 seconds to
+            // exchange places. The next cue still uses the song clock.
+            self.change += dt / (7.5 - 1.5 * j.climate[1]);
             j.flight.move_forward(j.mix, unit(self.change));
             j.mix = unit(self.change);
             if self.change >= 1. {
@@ -654,9 +656,6 @@ impl Conductor {
             self.ready = true;
             self.last = j.current;
             self.tour.visits[j.current as usize] = 1;
-            // Adjacent openings divide the circle at the golden angle.
-            // Keep this offset fixed for the whole performance.
-            self.rotation = (j.current as f32 * 0.618_034).fract();
             j.pitch = 0.5;
         }
         // Squared, normalized spectral mass across the melodic register.
@@ -795,13 +794,20 @@ impl Conductor {
         if self.length < minimum {
             return;
         }
-        let reprise = self.reprise();
+        // A familiar theme can cue a passage or echo its silhouette, but
+        // it must draw from the same remaining scenes as any other cue.
+        let reprise = self.reserve.is_some_and(|id| {
+            let i = id as usize;
+            // A short loop shouldn't keep triggering early transitions.
+            let minimum = if self.tour.visits[i] > 1 { 8 } else { 4 };
+            self.count.saturating_sub(self.tour.used[i]) >= minimum
+        });
         let impact = r.dynamics.drop > 0.23 || (r.kick > 0.5 && r.sub > self.mean[0] + 0.34);
         let new_part = j.climate[2] > 0.537 || (r.turn > 0.44 && r.turn > self.mean[5] + 0.12);
         let turning = (impact || new_part) && !intro;
         // Remember a turning point while waiting for a downbeat.
         self.major_pending |= turning;
-        if self.length >= nominal || turning || reprise.is_some() || self.eligible > 0. {
+        if self.length >= nominal || turning || reprise || self.eligible > 0. {
             self.eligible += flow;
         }
         if self.eligible == 0. {
@@ -823,21 +829,15 @@ impl Conductor {
         };
         if cadence || self.eligible > 2.44 {
             self.reset = false;
-            j.next = reprise.unwrap_or_else(|| self.choose(r, j));
+            j.next = self.choose(r, j);
             let index = j.next as usize;
             j.appearance[1] = self.tour.visits[index];
             if j.appearance[1] == 0 {
                 self.tour.shapes[index] = self.entrance(r, j);
             }
             j.first_shape[1] = self.tour.shapes[index];
-            j.bridge = self.crossing(r, j, reprise.is_some());
-            j.flight = Flight::launch(
-                j,
-                r,
-                voice,
-                harmony,
-                self.major_pending || reprise.is_some(),
-            );
+            j.bridge = self.crossing(r, j, reprise);
+            j.flight = Flight::launch(j, r, voice, harmony, self.major_pending || reprise);
             // Occasionally extend a crossing into the next phrase. Leave
             // the signature shots and the conductor's scene clock alone.
             let due = self.next_descent.max(2);
@@ -869,7 +869,7 @@ mod tests {
         r.dynamics.drop = 1.;
         let mut launches = Vec::new();
         let mut arrivals = 0;
-        for tick in 1..=4000 {
+        for tick in 1..=4100 {
             let (from, to) = (j.current, j.next);
             c.step(
                 &r,
@@ -885,7 +885,7 @@ mod tests {
             }
             if j.current != from {
                 assert_eq!(j.current, to);
-                assert!((430..=561).contains(&(tick - launches.last().unwrap())));
+                assert!((600..=751).contains(&(tick - launches.last().unwrap())));
                 arrivals += 1;
             }
         }
@@ -927,7 +927,7 @@ mod tests {
         assert!(j.mix > 0.17 && j.current != j.next);
         let arrival = j.next;
         r = Rhythm::default();
-        for _ in 0..1200 {
+        for _ in 0..1600 {
             tick(&mut c, &mut j, &r);
             assert_eq!(j.next, arrival);
         }

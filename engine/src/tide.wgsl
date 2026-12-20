@@ -5,11 +5,12 @@ struct Scene {
     rhythm:vec4f, rhythm2:vec4f, stereo:vec4f, orbit:vec4f,
     chapter:vec4f, feeling:vec4f, rings:vec4f, weights:vec4f, form:vec4f,
     lead:vec4f, diction:vec4f, gesture:vec4f, poise:vec4f,
-    chord:vec4f, tonality:vec4f, notes:array<vec4f,3>, upper:array<vec4f,3>, inks:array<vec4f,7>,
+    chord:vec4f, tonality:vec4f, notes:array<vec4f,3>, upper:array<vec4f,3>, inks:array<vec4f,7>, silks:array<vec4f,7>,
     marks:array<vec4f,6>, pressure:array<vec4f,3>, side:array<vec4f,3>, glint:vec4f,
     pose:vec4f, tone:vec4f, kit:vec4f, sync:vec4f, dynamics:vec4f, melody:vec4f,
     climate:vec4f, variant:vec4f, wheel:vec4f, dream:vec4f, sheet:vec4f,
     flight:vec4f, camera:vec4f, descent:vec4f, memories:vec4u,
+    currents:array<vec4f,3>,
     hueLight:vec4f, hueFocus:vec4f, hueTrail:array<vec4f,2>, hueEcho:vec4f,
     clouds:vec4u, particles:vec4u
 }
@@ -111,6 +112,28 @@ fn gem(p:f32, refraction:f32) -> vec3f {
     let shadow=mix(cyan,amethyst,smoothstep(0.09,0.44,l));
     let hot=mix(ruby,sun,smoothstep(0.69,1.,l)*smoothstep(0.35,1.,refraction));
     return mix(shadow,hot,smoothstep(0.42,0.75,l));
+}
+
+// A circular gradient shared by the live edge, sheet and orbital threads.
+// Sample only while weaving the mesh. Keep scene lighting in the reflections.
+fn silkAt(phase:f32)->vec3f {
+    let t=6.*fract(phase+0.15915494*s.style.y);
+    let i=min(u32(t),5u);
+    let f=t-f32(i);
+    return mix(s.silks[i].rgb,s.silks[i+1u].rgb,f*f*(3.-2.*f));
+}
+fn threadColor(rgb:vec3f,dye:vec3f)->vec3f {
+    // Keep the white specular core but pull excess white out of coloured
+    // fringes before overlapping threads accumulate on the display.
+    let lit=mix(rgb,pigment(rgb),0.14);
+    let lo=min(lit.r,min(lit.g,lit.b));
+    let hi=max(lit.r,max(lit.g,lit.b));
+    let strand=1.09*lit-0.52*lo*smoothstep(0.12*hi,0.63*hi+0.0001,hi-lo);
+    // Let the attack and the scene light vary the brightness while keeping
+    // the hue of the note. The weight follows the scene crossfade.
+    let peak=max(dye.r,max(dye.g,dye.b));
+    let toned=dye*(1.14*hi/max(peak,0.001));
+    return mix(strand,toned,0.92*s.silks[0].w);
 }
 
 // Native-resolution spectral arcs threaded through the procedural material.
@@ -267,18 +290,18 @@ fn orbit(u:f32,row:u32)->Point {
     let lift=0.18*s.gesture.z*s.transport.w*s.poise.y;
     let pt=center()+(turn(point,lean())+vec2f(0.,lift))*lensScale()*vec2f(s.view.y/s.view.x,1.);
     let thickness=0.39+0.23*emphasis+0.21*pow(voice,8.);
-    let tint=gem(phase*0.57+s.feeling.y+note,emphasis);
+    let tint=silkAt(phase*0.15915494+0.17*s.feeling.y+0.11*note);
     let pearl=vec3f(1.42,0.93,0.54);
     let flare=pow(voice,5.)*(0.17+0.83*emphasis);
     let power=(0.12+0.88*s.orbit.z)*(0.75+0.25*s.rhythm.w);
     let gain=(0.011+0.028*voice+0.15*emphasis+0.28*flare)*power;
-    let color=mix(tint,pearl,voice*0.42)*gain;
+    let color=mix(tint,pearl,voice*0.26)*gain;
     let bird = worldWeight(13.);
     // Numerous trails end under the same shoulder. Shade them into the
     // feathers so overlapping ends do not leave a bright triangular join.
     let shoulder = mix(1.,smoothstep(0.128,0.37,abs(u*2.-1.)),bird);
     let presence = (1. - sculptureWeight())*shoulder;
-    return Point(pt,thickness,voice,pigment(color)*presence,note*presence,vec3f(0.),0.);
+    return Point(pt,thickness,voice,threadColor(color,tint)*presence,note*presence,vec3f(0.),0.);
 }
 
 @compute @workgroup_size(64)

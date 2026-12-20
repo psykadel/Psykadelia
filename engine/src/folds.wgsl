@@ -521,7 +521,9 @@ fn tide(u:f32,z:f32) -> Point {
         pt=mix(pt,drape,weight);
         depth=mix(depth,open.z,weight);
     }
-    let lock=smoothstep(0.,0.91,s.flight.z);
+    // The flight already eases in and out. A second S-curve compressed
+    // the visible change into a short lurch on either side of the peak.
+    let lock=satur(s.flight.z);
     if lock>0. {
         let rim=flightSheet(x,zeta,pressure);
         let plane=turn(rim,lean())+vec2f(0.,lift);
@@ -544,7 +546,9 @@ fn tide(u:f32,z:f32) -> Point {
     let hit=stroke.energy+0.79*side*stroke.balance;
     let pan=balance*side;
     let gate=satur(2.13*tonal+0.79*attack+0.871*info.w);
-    let liftSide=1.+0.71*gate*pan;
+    // Saturated threads have less white light to carry a pan. Increase
+    // their left/right contrast while leaving centred sounds unchanged.
+    let liftSide=1.+(0.71+0.25*s.silks[0].w)*gate*pan;
     let hero = sculptureWeight();
     // The two fish carry independent spectra. Fade both the thread and
     // reflected accents across the hidden bridge between their mouths.
@@ -556,10 +560,14 @@ fn tide(u:f32,z:f32) -> Point {
     let connected=bird*fish*mix(1.,smoothstep(0.032,0.069,min(step,1.-step)),worldWeight(44.));
     let presence = mix(1.-smoothstep(0.91,1.,q),1.,hero)*(0.17+0.83*live)*connected;
     let flare = 0.5+0.5*cos(13.1*q-5.312*z+0.61*flow+1.07*curl);
-    let radiant = gem(fold.hue+0.132*flow+0.31*level+0.43*flare+0.48*info.y+0.26*pan,level+0.38*flare);
+    // A pitch keeps its colour on both wings. The older rows travel
+    // through the same gradient with a delay, like oil on a folded film.
+    let phase = 0.91*q - 0.57*zeta + 0.043*flow + 0.074*curl
+        + 0.05*level + 0.039*pan + 0.051*held + 0.028*attack;
+    let radiant = silkAt(phase+0.041*sin(fold.hue));
     let pearl = vec3f(1.34,1.15,1.18);
     let spec = pow(flare,6.);
-    let tint = mix(mix(radiant,fold.color,hero),pearl,0.018+0.13*spec+0.069*level+0.29*attack);
+    let tint = mix(mix(radiant,fold.color,0.43*hero),pearl,0.009+0.088*spec+0.047*level+0.23*attack);
     let metal = songMetal(0.66*s.diction.x+0.43*song.y-0.194*s.melody.x);
     let wake=0.41*s.melody.w*pin(z-0.354,0.22);
     let sheen = metal*(0.28*song.x+0.19*song.y)*(1.-z*z)*(0.91+0.59*s.melody.z+wake);
@@ -572,7 +580,7 @@ fn tide(u:f32,z:f32) -> Point {
     let accent = held*(0.088+0.163*s.chord.z+0.19*s.chord.w)*(1.-zeta);
     let ember=vec3f(1.89,0.51,0.036)*hit.x+vec3f(0.38,1.29,1.69)*hit.y+vec3f(1.12,0.29,1.97)*hit.z;
     let sheenKit=ember*(0.086+0.18*level+0.173*attack+0.18*spec)*(1.-z*z)*(1.-0.38*worldWeight(9.));
-    let glint=max(0.,pan)*gate*(0.061+0.219*edge)*(1.-zeta);
+    let glint=max(0.,pan)*gate*(0.061+0.219*edge)*(1.-zeta)*(1.+0.82*s.silks[0].w);
     let shine = ((sheen+light*accent)*liftSide+sheenKit+glint*metal)*presence;
     let silver=hit.z*edge*connected*(0.32-0.14*live)*vec3f(0.91,0.81,1.73);
     let fine=1.-smoothstep(491.,1179.,s.view.x);
@@ -580,10 +588,10 @@ fn tide(u:f32,z:f32) -> Point {
     let wire = (tint*energy*liftSide+shine*(0.31+0.89*edge)+silver)*(1.-0.12*cave*(1.-edge))*silk;
     let cloth = fabric*liftSide+shine*(1.36+0.44*s.lead.w);
     if sheet==0. && lock==0. {
-        return Point(pt,width+0.33*max(hit.x,hit.y),flare,pigment(wire),level,cloth,depth);
+        return Point(pt,width+0.33*max(hit.x,hit.y),flare,threadColor(wire,radiant),level,cloth,depth);
     }
-    let dye=gem(4.3*q+3.2*z+0.57*flow+0.64*curl,0.5+0.45*level);
-    let satin=mix(dye,pearl,0.07+0.26*attack+0.19*spec);
+    let dye=silkAt(phase+0.18*z+0.056*flare);
+    let satin=mix(dye,pearl,0.032+0.19*attack+0.13*spec);
     let glow=(0.18+0.23*level+0.29*attack+0.12*spec)*(1.-smoothstep(0.26,1.,z));
     let yarn=satin*(glow+0.54*edge)*presence*liftSide+shine;
     let gold=vec3f(1.78,0.671,0.083);
@@ -591,5 +599,5 @@ fn tide(u:f32,z:f32) -> Point {
     let thread=mix(core,dye,smoothstep(0.,0.69,z))*(0.21+0.31*level+0.87*edge);
     let strandLight=mix(mix(wire,yarn,sheet),thread*presence+shine,lock);
     let silkLight=mix(cloth,yarn,0.88*sheet);
-    return Point(pt,width+0.33*max(hit.x,hit.y)+sheet*0.14,flare,pigment(strandLight),level,silkLight,depth);
+    return Point(pt,width+0.33*max(hit.x,hit.y)+sheet*0.14,flare,threadColor(strandLight,mix(radiant,dye,max(sheet,lock))),level,silkLight,depth);
 }

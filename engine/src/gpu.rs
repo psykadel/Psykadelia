@@ -1,5 +1,7 @@
 //! Device-independent visual pass. Only the host creates the presentation surface.
 use crate::analysis::{Music, BANDS, ROWS};
+#[path = "currents.rs"]
+mod currents;
 #[path = "models.rs"]
 mod models;
 #[cfg(test)]
@@ -193,6 +195,7 @@ fn shader_source() -> String {
         "prism.wgsl",
         "dream.wgsl",
         "dreamstate.wgsl",
+        "currents.wgsl",
         "nature.wgsl",
         "sculpture.wgsl",
         "traces.wgsl",
@@ -326,6 +329,7 @@ struct Scene {
     notes: [[f32; 4]; 3],
     upper: [[f32; 4]; 3],
     inks: crate::color::Pigments,
+    silks: crate::color::Pigments,
     marks: [[f32; 4]; 6],
     pressure: [[f32; 4]; 3],
     side: [[f32; 4]; 3],
@@ -345,6 +349,7 @@ struct Scene {
     camera: [f32; 4],
     descent: [f32; 4],
     memories: [u32; 4],
+    currents: [[f32; 4]; 3],
     room: RoomLight,
     clouds: [u32; 4],
     // Also consumed as DrawIndirectArgs. Keep it in the same queue write
@@ -408,7 +413,10 @@ struct Targets {
     light: TextureView,
     veil: TextureView,
     visions: TextureView,
-    dream: BindGroup,
+    clock: currents::Clock,
+    fields: [TextureView; 2],
+    transport: [BindGroup; 2],
+    dream: [BindGroup; 2],
     diffuse: BindGroup,
     down: BindGroup,
     finish: BindGroup,
@@ -431,6 +439,9 @@ pub struct SpectralTide {
     stars: BindGroup,
     downsample: RenderPipeline,
     diffuse: RenderPipeline,
+    currents: RenderPipeline,
+    quill: RenderPipeline,
+    pen: BindGroup,
     dreamstate: RenderPipeline,
     compose: RenderPipeline,
     scene: Buffer,
@@ -676,6 +687,15 @@ impl SpectralTide {
         let accents = pipeline(d, &stages, "spark", "point_light", FORMAT, true, None);
         let downsample = pipeline(d, &stages, "screen", "down", hdr, false, None);
         let diffuse = pipeline(d, &stages, "screen", "diffuse", hdr, false, None);
+        let currents = pipeline(
+            d,
+            &stages,
+            "screen",
+            "advect",
+            TextureFormat::Rgba16Float,
+            false,
+            None,
+        );
         let dreamstate = pipeline(
             d,
             &stages,
@@ -821,6 +841,23 @@ impl SpectralTide {
                 (6, points.as_entire_binding()),
             ],
         );
+        let quill = pipeline(
+            d,
+            &stages,
+            "quill",
+            "deposit",
+            TextureFormat::Rgba16Float,
+            true,
+            None,
+        );
+        let pen = group(
+            d,
+            &quill,
+            &[
+                (0, scene.as_entire_binding()),
+                (6, points.as_entire_binding()),
+            ],
+        );
         let trace_inputs = group(
             d,
             &trace,
@@ -864,6 +901,9 @@ impl SpectralTide {
             film_inputs,
             downsample,
             diffuse,
+            currents,
+            quill,
+            pen,
             dreamstate,
             compose,
             scene,
@@ -910,9 +950,11 @@ impl SpectralTide {
         &mut self,
         d: &Device,
         music: &Music,
-        style: Style,
+        frame: &Frame,
     ) -> Option<CommandBuffer> {
         let targets = self.targets.as_mut()?;
+        let style = frame.style;
+        targets.clock.advance(music, style, frame.time);
         let j = &music.journey;
         if style.motion < 0.5 || music.rhythm.life < 0.035 {
             targets.settled = None;
@@ -991,18 +1033,44 @@ impl SpectralTide {
                 (4, BindingResource::TextureView(&light)),
             ],
         );
-        let dream = group(
-            d,
-            &self.dreamstate,
-            &[
-                (0, self.scene.as_entire_binding()),
-                (2, BindingResource::TextureView(&deep)),
-                (3, BindingResource::Sampler(&self.sampler)),
-                (7, BindingResource::TextureView(&veil)),
-                (12, BindingResource::TextureView(&self.reliefs)),
-                (13, BindingResource::TextureView(&wall)),
-            ],
-        );
+        // Half the painting dimensions, independent of Retina backing size.
+        let fields = std::array::from_fn(|_| {
+            texture(
+                d,
+                painting.width().div_ceil(2),
+                painting.height().div_ceil(2),
+                TextureFormat::Rgba16Float,
+            )
+            .create_view(&Default::default())
+        });
+        let transport = std::array::from_fn(|i| {
+            group(
+                d,
+                &self.currents,
+                &[
+                    (0, self.scene.as_entire_binding()),
+                    (2, BindingResource::TextureView(&deep)),
+                    (3, BindingResource::Sampler(&self.sampler)),
+                    (4, BindingResource::TextureView(&light)),
+                    (14, BindingResource::TextureView(&fields[1 - i])),
+                ],
+            )
+        });
+        let dream = std::array::from_fn(|i| {
+            group(
+                d,
+                &self.dreamstate,
+                &[
+                    (0, self.scene.as_entire_binding()),
+                    (2, BindingResource::TextureView(&deep)),
+                    (3, BindingResource::Sampler(&self.sampler)),
+                    (7, BindingResource::TextureView(&veil)),
+                    (12, BindingResource::TextureView(&self.reliefs)),
+                    (13, BindingResource::TextureView(&wall)),
+                    (14, BindingResource::TextureView(&fields[i])),
+                ],
+            )
+        });
         let finish = group(
             d,
             &self.compose,
@@ -1022,6 +1090,9 @@ impl SpectralTide {
             archive,
             memories: [0; 4],
             settled: None,
+            clock: currents::Clock::default(),
+            fields,
+            transport,
             visions,
             dream,
             light,
@@ -1115,6 +1186,7 @@ impl Visual for SpectralTide {
             notes: bytemuck::cast(h0.chroma),
             upper: bytemuck::cast(m.upper),
             inks: crate::color::palette(m, motion >= 0.5),
+            silks: crate::color::spectrum(m, motion >= 0.5),
             marks: j.movement.marks,
             pressure: bass_pressure(m, motion, w, h),
             side: j.movement.side,
@@ -1126,6 +1198,7 @@ impl Visual for SpectralTide {
             flight,
             camera,
             descent: j.descent.view(motion, r.life),
+            currents: self.targets.as_ref().map_or([[0.; 4]; 3], |t| t.clock.cues),
             memories: self.targets.as_ref().map_or([0; 4], |t| t.memories),
             room: if motion < 0.5 {
                 RoomLight::default()
@@ -1235,14 +1308,21 @@ impl Visual for SpectralTide {
             pass.set_bind_group(0, &self.film_inputs, &[]);
             pass.draw(0..2 * (SEA_STEPS + 1), 0..SEA_ROWS - 1);
         }
+        let slot = targets.clock.write;
         for (label, target, pipe, bind) in [
             ("Gather", &targets.light, &self.downsample, &targets.down),
             ("Diffuse", &targets.veil, &self.diffuse, &targets.diffuse),
             (
+                "Currents",
+                &targets.fields[slot],
+                &self.currents,
+                &targets.transport[slot],
+            ),
+            (
                 "Dreamstate",
                 &targets.visions,
                 &self.dreamstate,
-                &targets.dream,
+                &targets.dream[slot],
             ),
         ] {
             let mut pass = render_pass(
@@ -1255,6 +1335,11 @@ impl Visual for SpectralTide {
             pass.set_pipeline(pipe);
             pass.set_bind_group(0, bind, &[]);
             pass.draw(0..3, 0..1);
+            if label == "Currents" {
+                pass.set_pipeline(&self.quill);
+                pass.set_bind_group(0, &self.pen, &[]);
+                pass.draw(0..2 * (SEA_STEPS + 1), 0..1);
+            }
         }
         // Tone-map the reduced HDR field and blend native geometry directly
         // into the drawable. No second full-resolution texture or blit.
@@ -1320,13 +1405,18 @@ fn sheet_cues(m: &Music, motion: f32) -> [f32; 4] {
         return [0.; 4];
     }
     let t = r.travel;
-    let phase = 0.408 * r.phrase - 0.68 + 0.58 * (0.316 * t).sin();
-    let entrance = smooth(0., 0.86, t + r.phrase) * smooth(0., 0.28, r.life);
+    // Only the broad silhouette follows these slower clocks. The live
+    // edge and each historical row still sample the original spectrum.
+    let phase = 0.218 * r.phrase - 0.68 + 0.38 * (0.157 * t).sin();
+    let entrance = smooth(0., 2.4, t + r.phrase) * smooth(0., 0.28, r.life);
     let open = smooth(-0.83, 0.64, phase.cos()) * entrance;
     let shift = scene_offset(m);
-    let wings = smooth(-0.72, 0.79, (0.59 * t + 0.84 + 2.26 * shift).sin());
-    let twist = (0.27 * t + 0.16 * r.phrase - 1.44 * shift).sin();
-    let bank = (0.43 * t + 1.95 * shift).cos();
+    // Blend the poses themselves. Sweeping the phase between two distant
+    // offsets could open and close the wings in the same transition.
+    let wing = 0.30 * t + 0.84;
+    let wings = smooth(-0.86, 0.89, 0.78 * wing.sin() + 0.22 * shift);
+    let twist = 0.82 * (0.15 * t + 0.083 * r.phrase).sin() - 0.18 * shift;
+    let bank = 0.79 * (0.24 * t).cos() + 0.21 * shift;
     [open, wings, twist, bank]
 }
 
@@ -1497,17 +1587,22 @@ mod tests {
         let mut m = Music::default();
         assert_eq!(sheet_cues(&m, 1.), [0.; 4]);
         m.rhythm.life = 1.;
-        let mut previous = 0.;
+        let mut previous = [0.; 4];
         let mut open = 0;
         let mut closed = 0;
         for frame in 0..1800 {
             m.rhythm.travel = frame as f32 / 75.;
             m.rhythm.phrase = frame as f32 / 60.;
-            let amount = sheet_cues(&m, 1.)[0];
-            assert!((amount - previous).abs() < 0.06);
+            let pose = sheet_cues(&m, 1.);
+            if frame > 90 {
+                for (a, b) in pose.iter().zip(previous) {
+                    assert!((a - b).abs() < 0.005);
+                }
+            }
+            let amount = pose[0];
             open += usize::from(amount > 0.85);
             closed += usize::from(amount < 0.05);
-            previous = amount;
+            previous = pose;
         }
         assert!(open > 450 && closed > 360);
         let initial = sheet_cues(&m, 1.);

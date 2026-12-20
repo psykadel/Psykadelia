@@ -4,7 +4,7 @@
 //! Use fenced wall time without counters for end-to-end measurements.
 use wgpu::*;
 
-const PASSES: u32 = 6;
+const PASSES: u32 = 7;
 const BYTES: u64 = PASSES as u64 * 2 * 8;
 
 pub struct Counters {
@@ -49,8 +49,9 @@ impl Counters {
             "Dream" => 2,
             "Gather" => 4,
             "Diffuse" => 6,
-            "Dreamstate" => 8,
-            "Spectral Tide" => 10,
+            "Currents" => 8,
+            "Dreamstate" => 10,
+            "Spectral Tide" => 12,
             _ => unreachable!(),
         };
         RenderPassTimestampWrites {

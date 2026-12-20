@@ -84,25 +84,19 @@ impl Drop for Input {
         }
     }
 }
-fn analyze(shared: Arc<Shared>, opening: u32) {
+fn analyze(shared: Arc<Shared>, opening: u32, shuffle_seed: u64) {
     let mut rate = 48000;
     let mut analyzer = Analyzer::new(rate as f32);
     analyzer.music.journey = choreography::Journey::opening(opening);
+    analyzer.set_shuffle_seed(shuffle_seed);
     let mut last = Instant::now();
     let mut silence = 0.;
     let mut dirty = false;
     while !shared.quit.load(Ordering::Acquire) {
         let changed = if let Some(b) = shared.queue.pop() {
             if b.rate != rate {
-                let frames = analyzer.music.meter.frames;
-                let j = analyzer.music.journey;
                 rate = b.rate;
-                analyzer = Analyzer::new(rate as f32);
-                analyzer.music.meter.frames = frames;
-                // Rebuilding rate-dependent filters should not pick a new
-                // picture. Carry the more visible side of a handoff.
-                analyzer.music.journey =
-                    choreography::Journey::opening(if j.mix < 0.5 { j.current } else { j.next });
+                analyzer.change_rate(rate as f32);
             }
             silence = 0.;
             last = Instant::now();
@@ -159,9 +153,13 @@ fn make_input(wake: Option<Wake>) -> Input {
     static OPENING: OnceLock<u32> = OnceLock::new();
     let first = *OPENING
         .get_or_init(|| (RandomState::new().hash_one(0_u8) % choreography::WORLDS as u64) as u32);
-    make_input_at(wake, first)
+    make_seeded_input(wake, first, RandomState::new().hash_one(1_u8))
 }
+#[cfg(test)]
 fn make_input_at(wake: Option<Wake>, first: u32) -> Input {
+    make_seeded_input(wake, first, 0)
+}
+fn make_seeded_input(wake: Option<Wake>, first: u32, shuffle_seed: u64) -> Input {
     let shared = Arc::new(Shared {
         wake,
         queue: ArrayQueue::new(32),
@@ -176,7 +174,7 @@ fn make_input_at(wake: Option<Wake>, first: u32) -> Input {
     let s = shared.clone();
     let worker = thread::Builder::new()
         .name("Spectral analysis".into())
-        .spawn(move || analyze(s, first))
+        .spawn(move || analyze(s, first, shuffle_seed))
         .unwrap();
     Input {
         shared,

@@ -235,6 +235,134 @@ pub fn palette(m: &Music, normal_motion: bool) -> Pigments {
     mix(start, end, j.mix * j.mix * (3. - 2. * j.mix))
 }
 
+// The six stops wrap along the spectrum. Each row is a separate colour
+// family, independent of the lighting that tints the entire scene.
+// The first bank blends freely. The second stays inside a narrow hue range.
+const BANK: usize = 12;
+const SILKS: [[u32; 6]; 2 * BANK] = [
+    [0x00ffae, 0x00e853, 0x94ff05, 0xffbe09, 0xffe155, 0x00fa76], // emerald and gold
+    [0xff3212, 0xff8306, 0xffce39, 0xff7608, 0xe82005, 0xd90045], // molten copper
+    [0x5100ff, 0xac06ff, 0xfc25ab, 0xcfff00, 0x5cff00, 0x005aff], // ultraviolet and acid
+    [0x008bff, 0x00f9ff, 0x00ffa4, 0x18f060, 0x00ffd0, 0x2930ff], // bioluminescence
+    [0xff1430, 0xffb000, 0x68ff00, 0x00fff6, 0x442aff, 0xff00cb], // electric rainbow
+    [0xa0b8d9, 0xe1f1ff, 0xfff0d6, 0xb7bacf, 0x8095b8, 0xf9fcff], // platinum
+    [0xff004e, 0xff01bc, 0xb000ff, 0x5805fc, 0x006dff, 0xff2aae], // orchid
+    [0x00efcd, 0x009aff, 0x5025ff, 0xff6300, 0xffcf08, 0x00f8aa], // lapis and amber
+    [0xfc0727, 0xff5600, 0xffd50f, 0xbffa02, 0xff8a00, 0xff1740], // solar
+    [0xff00ba, 0xff365e, 0xff9e39, 0x23ffd2, 0x00e7ff, 0x9514ff], // opal
+    [0xb1ff00, 0x05ff14, 0x00f8b1, 0x02a5ff, 0x4fff2e, 0xe9ff00], // chartreuse
+    [0x5c08ff, 0xaf12ff, 0xff2791, 0xff9d0b, 0xff5521, 0xca00c8], // sunset
+    [0xac0004, 0xe90000, 0xff1510, 0xff4a45, 0xff0000, 0xbc0000], // pure red
+    [0xdf4500, 0xff6500, 0xff9124, 0xff7410, 0xfa5300, 0xce3b00], // tangerine
+    [0xe5aa00, 0xffd900, 0xfff228, 0xfff884, 0xffde00, 0xfaba00], // yellow gold
+    [0x18db00, 0x49fc00, 0xb7ff00, 0xfffa00, 0xceff09, 0x65ed00], // green and yellow
+    [0x00a800, 0x00e900, 0x05ff07, 0x48ff42, 0x00fa00, 0x00bf06], // pure green
+    [0x00bb62, 0x00ea88, 0x26ffbe, 0x7cffcb, 0x00f79b, 0x00d271], // jade
+    [0x00aec0, 0x00e3ef, 0x05fffc, 0x73ffff, 0x00f5fa, 0x00c7de], // cyan
+    [0x002ee3, 0x004fff, 0x1475ff, 0x599aff, 0x0064ff, 0x003af9], // cobalt
+    [0x301ce1, 0x452cff, 0x702aff, 0x9972ff, 0x731fff, 0x3615fb], // indigo
+    [0x8700c2, 0xb500f9, 0xca12ff, 0xe257ff, 0xc000ff, 0x9400dc], // violet
+    [0xc50058, 0xf60075, 0xff1596, 0xff62b1, 0xff0088, 0xe00065], // hot pink
+    [0xbd0800, 0xff0000, 0xff3000, 0xff7200, 0xff4200, 0xe81300], // red and orange
+];
+
+fn silk(index: usize) -> Pigments {
+    static RAMPS: OnceLock<[Pigments; SILKS.len()]> = OnceLock::new();
+    RAMPS.get_or_init(|| {
+        SILKS.map(|row| {
+            std::array::from_fn(|i| {
+                let rgb = row[i % 6];
+                let channel = |shift: u32| (((rgb >> shift) & 255) as f32 / 255.).powf(2.2);
+                let [r, g, b] = [channel(16), channel(8), channel(0)];
+                // Softly balance the perceived brightness of lime, violet and
+                // silver, leaving headroom for the existing per-note glints.
+                let gain = 1.62 / (0.93 + 0.29 * r + 0.62 * g + 0.15 * b);
+                [r * gain, g * gain, b * gain, 0.]
+            })
+        })
+    })[index]
+}
+
+// First visit, in chapter order. Later visits walk the whole set.
+#[rustfmt::skip]
+const THREADS: [usize; crate::choreography::WORLDS] = [
+     0, 18, 23, 20,  6, 10, 19, 22, 15,  7, 11,  1,
+    14, 16,  9, 21,  2,  8,  7, 13, 12,  5, 18,  4,
+    19,  0, 17, 22,  8,  3,  4, 15,  6, 20, 13, 14,
+     3, 16,  1,  8,  7, 20,  9,  4, 15, 21,  3, 23,
+     5, 12, 14,  4, 21, 11, 17,  0,  9,  5, 16, 19,
+     8, 18, 22,  3,  0, 13,  2,  7, 17,  9, 20, 12,
+    12, 23,  4, 16,  6, 14, 19, 10, 11,  5,  7, 18,
+];
+
+// Alternate banks on a return, stepping through all twelve in each bank.
+fn home_silk(world: usize, visit: usize) -> usize {
+    let first = THREADS[world];
+    let bank = (first / BANK + visit) % 2;
+    bank * BANK + (first + 5 * (visit / 2)) % BANK
+}
+
+pub fn spectrum(m: &Music, normal_motion: bool) -> Pigments {
+    if !normal_motion {
+        return silk(3);
+    }
+    let j = m.journey;
+    let r = m.rhythm;
+    let h = m.harmony;
+    let ease = |x: f32| {
+        let t = x.clamp(0., 1.);
+        t * t * (3. - 2. * t)
+    };
+    let crest =
+        ease((0.54 * j.unison + 0.48 * r.dynamics.swell + 0.41 * j.climate[2] - 0.54) * 2.7);
+    let paint = |world: u32, visit: u32| {
+        let id = world as usize;
+        let home = home_silk(id, visit as usize);
+        // A slow, beat-driven excursion. Stable endpoints keep the hue arc
+        // continuous while harmony and musical tension reshape the timing.
+        let phase = 0.19 * r.phrase + 2.4 * id as f32 + 0.26 * h.quality + 0.14 * h.tension;
+        let drift = ease((phase.sin() - 0.07) * 1.14);
+        if home >= BANK {
+            // Move the bright band through shades of the same colour. The
+            // spare channel controls how strongly the mesh keeps its hue.
+            let mut ramp = silk(home);
+            let mut shifted = ramp;
+            shifted[..6].rotate_left(2);
+            ramp = mix(ramp, shifted, 0.63 * drift + 0.37 * crest);
+            for stop in &mut ramp[..6] {
+                for channel in &mut stop[..3] {
+                    *channel *= 1. + 0.22 * crest;
+                }
+                stop[3] = 1.;
+            }
+            return ramp;
+        }
+        let partner = (home + 1 + (id * 7 + visit as usize + 2) % (BANK - 1)) % BANK;
+        let ramp = if drift == 0. {
+            silk(home)
+        } else if drift == 1. {
+            silk(partner)
+        } else {
+            illuminate(silk(home), silk(partner), drift)
+        };
+        // Apply the rainbow before the scene blend so it never leaks
+        // into the narrow palette on the other side of a handoff.
+        if crest > 0. {
+            mix(ramp, silk(4), crest)
+        } else {
+            ramp
+        }
+    };
+    let a = paint(j.current, j.appearance[0]);
+    let mut ramp = if j.current == j.next {
+        a
+    } else {
+        mix(a, paint(j.next, j.appearance[1]), ease(j.mix))
+    };
+    ramp[6] = ramp[0];
+    ramp
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -263,19 +391,108 @@ mod tests {
         }
     }
     #[test]
+    fn every_world_alternates_banks_and_visits_every_palette() {
+        for id in 0..THREADS.len() {
+            let mut seen = [false; SILKS.len()];
+            for visit in 0..SILKS.len() {
+                let home = home_silk(id, visit);
+                assert_ne!(home / BANK, home_silk(id, visit + 1) / BANK);
+                assert!(!seen[home]);
+                seen[home] = true;
+            }
+        }
+    }
+
+    #[test]
+    fn narrow_colours_survive_a_full_rainbow_crest() {
+        let mut m = Music::default();
+        m.journey.unison = 1.;
+        m.rhythm.dynamics.swell = 1.;
+        for (id, &home) in THREADS.iter().enumerate() {
+            if home < BANK {
+                continue;
+            }
+            m.journey.current = id as u32;
+            m.journey.next = id as u32;
+            let shades = silk(home);
+            for phrase in [0., 9., 18., 27.] {
+                m.rhythm.phrase = phrase;
+                for stop in spectrum(&m, true) {
+                    assert_eq!(stop[3], 1.);
+                    for c in 0..3 {
+                        let limit = shades.iter().map(|v| v[c]).fold(0., f32::max);
+                        assert!(stop[c] <= 1.22 * limit + 1e-6);
+                    }
+                }
+            }
+        }
+        m.journey.current = 0;
+        m.journey.mix = 0.5;
+        assert_eq!(spectrum(&m, true)[0][3], 0.5);
+    }
+
+    #[test]
+    fn spectrum_wraps_and_stays_bounded_on_every_visit() {
+        let mut m = Music::default();
+        for id in 0..THREADS.len() {
+            m.journey.current = id as u32;
+            m.journey.next = id as u32;
+            for visit in 0..SILKS.len() {
+                m.journey.appearance = [visit as u32; 2];
+                m.rhythm.phrase = visit as f32 * 2.91;
+                let gradient = spectrum(&m, true);
+                assert_eq!(gradient[0], gradient[6]);
+                for stop in gradient {
+                    assert!(stop.iter().all(|v| (0.0..2.).contains(v)));
+                    assert!(stop[..3].iter().any(|v| *v > 0.25));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn spectrum_follows_the_phrase_and_crest_but_respects_reduced_motion() {
+        let mut m = Music::default();
+        let quiet = spectrum(&m, true);
+        let fixed = spectrum(&m, false);
+        m.rhythm.phrase = 8.;
+        assert_ne!(spectrum(&m, true), quiet);
+        m.journey.unison = 1.;
+        m.rhythm.dynamics.swell = 1.;
+        for (a, b) in spectrum(&m, true)
+            .iter()
+            .flatten()
+            .zip(silk(4).iter().flatten())
+        {
+            assert!((a - b).abs() < 1e-6);
+        }
+        assert_eq!(spectrum(&m, false), fixed);
+    }
+
+    #[test]
     fn handoff_agrees_at_both_ends() {
         let mut m = Music::default();
         m.harmony.tint = [0.52, -0.63];
         m.harmony.quality = 0.617;
         let from = palette(&m, true);
-        m.journey.next = 4;
+        let start = spectrum(&m, true);
+        m.journey.next = 1;
         m.journey.appearance = [0, 2];
         assert_eq!(from, palette(&m, true));
+        assert_eq!(start, spectrum(&m, true));
         m.journey.mix = 1.;
         let last = palette(&m, true);
-        m.journey.current = 4;
+        let arrival = spectrum(&m, true);
+        m.journey.current = 1;
         m.journey.appearance = [2; 2];
         let next = palette(&m, true);
+        for (a, b) in arrival
+            .iter()
+            .flatten()
+            .zip(spectrum(&m, true).iter().flatten())
+        {
+            assert!((a - b).abs() < 1e-6);
+        }
         for (a, b) in last.iter().flatten().zip(next.iter().flatten()) {
             assert!((a - b).abs() < 1e-6);
         }
