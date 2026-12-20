@@ -19,6 +19,14 @@ struct Pen {
     switch line/64u {
         case 73u: {h=fathomTrace(u,track);}
         case 76u: {h=siderealTrace(u,track);}
+        case 86u: {h=cascadeTrace(u,track);}
+        case 94u: {h=calderaTrace(u,track);}
+        case 100u: {h=attractorTrace(u,track);}
+        case 108u: {h=hanabiTrace(u,track);}
+        case 110u: {h=faradayTrace(u,track);}
+        case 114u: {h=leapfrogTrace(u,track);}
+        case 124u: {h=parhelionTrace(u,track);}
+        case 131u: {h=filamentTrace(u,track);}
         default: {h=harmonicTrace(u,f32(track)/47.);}
     }
     let normal=vec2f(-h.tangent.y,h.tangent.x)*inverseSqrt(0.000001+dot(h.tangent,h.tangent));

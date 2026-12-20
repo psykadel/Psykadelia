@@ -32,8 +32,8 @@ case "$mode" in
       -frames:v 1 -q:v 2 "$output/$name.jpg"
     if [[ "$name" == gallery && "${UPDATE_SCREENSHOTS:-0}" == 1 ]]; then
       mkdir -p docs
-      # Canticle, Arcade, Rill and Breaker from the gallery run.
-      cat "${frames[14]}" "${frames[55]}" "${frames[67]}" "${frames[22]}" |
+      # Canticle, Khepri, Sirocco and Breaker from the gallery run.
+      cat "${frames[14]}" "${frames[85]}" "${frames[109]}" "${frames[22]}" |
         ffmpeg -nostdin -v error -y -f rawvideo -pixel_format bgra \
           -video_size "${WIDTH}x${HEIGHT}" -i - \
           -vf 'scale=800:-2:flags=lanczos,tile=2x2:padding=6:color=0x080715' \

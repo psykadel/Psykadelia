@@ -203,6 +203,7 @@ struct App {
     input: Arc<Input>,
     session: Option<Session>,
     hue: Option<tide::hue::Controller>,
+    hue_restore_pending: bool,
     hue_notice_until: f64,
     status: Status,
     synthetic: bool,
@@ -252,6 +253,7 @@ impl App {
             input: Input::start(),
             session: None,
             hue: None,
+            hue_restore_pending: !synthetic,
             hue_notice_until: 0.,
             status: Status {
                 devices: vec![],
@@ -610,6 +612,7 @@ impl App {
                 }
             }
             HUE if self.source.enabled() && !self.synthetic => {
+                self.hue_restore_pending = false;
                 self.hue_notice_until = 0.;
                 if self
                     .hue
@@ -647,6 +650,10 @@ impl App {
         let (w, h, _) = self.layout;
         if let Some(status) = self.session.as_ref().and_then(Session::latest) {
             self.status = status;
+            if self.hue_restore_pending && matches!(self.status.state, State::Running(_)) {
+                self.hue_restore_pending = false;
+                self.hue = Some(tide::hue::Controller::resume(&self.input));
+            }
         }
         let meter = tide::tide_meter(&self.input);
         if meter.left.max(meter.right) > 0.0001 {
@@ -755,7 +762,7 @@ impl App {
                 self.suspended = msg.message == SLEEP;
                 if self.suspended {
                     if let Some(hue) = &mut self.hue {
-                        hue.off();
+                        hue.suspend();
                     }
                 }
                 self.reconnect();

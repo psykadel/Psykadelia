@@ -137,6 +137,60 @@ const LIGHTS: [[usize; 2]; crate::choreography::WORLDS] = [
     [0, 9],  // Sidereal
     [0, 4],  // Confluence
     [0, 7],  // Undertow
+    [0, 6],  // Skyfall
+    [0, 4],  // Khepri
+    [0, 9],  // Stepwell
+    [0, 10], // Octave
+    [0, 3],  // Sumi
+    [0, 2],  // Thunderhead
+    [0, 6],  // Hart
+    [0, 8],  // Cascade
+    [0, 9],  // Paradox
+    [0, 5],  // Offering
+    [0, 5],  // Murmuration
+    [0, 10], // Geode
+    [0, 7],  // Argus
+    [0, 9],  // Hypnos
+    [0, 11], // Iridescence
+    [0, 1],  // Caldera
+    [0, 10], // Zephyr
+    [0, 6],  // Villarceau
+    [0, 6],  // Minogame
+    [0, 4],  // Foxfire
+    [0, 3],  // Aureole
+    [0, 7],  // Attractor
+    [0, 9],  // Pagoda
+    [0, 3],  // Babel
+    [0, 6],  // Odonata
+    [0, 1],  // Sirocco
+    [0, 6],  // Tempest
+    [0, 2],  // Radiolaria
+    [0, 3],  // Tessera
+    [0, 2],  // Hanabi
+    [0, 6],  // Nocturne
+    [0, 4],  // Faraday
+    [0, 3],  // Glacier
+    [0, 7],  // Chiroptera
+    [0, 9],  // Pilgrim
+    [0, 4],  // Duet
+    [0, 4],  // Dionaea
+    [0, 6],  // Redwood
+    [0, 8],  // Systole
+    [0, 3],  // Concerto
+    [0, 11], // Scintilla
+    [0, 10], // Samara
+    [0, 7],  // Lagrange
+    [0, 3],  // Lacquer
+    [0, 4],  // Hippocampus
+    [0, 8],  // Parhelion
+    [0, 2],  // Ascent
+    [0, 0],  // Harlequin
+    [0, 8],  // Memento
+    [0, 6],  // Actinia
+    [0, 2],  // Ariadne
+    [0, 4],  // Aerostat
+    [0, 3],  // Filament
+    [0, 5],  // Ophanim
 ];
 fn calibrated(samples: [u32; 7]) -> Pigments {
     let power = |rgb: [f32; 4]| {
@@ -293,6 +347,11 @@ const THREADS: [usize; crate::choreography::WORLDS] = [
      5, 12, 14,  4, 21, 11, 17,  0,  9,  5, 16, 19,
      8, 18, 22,  3,  0, 13,  2,  7, 17,  9, 20, 12,
     12, 23,  4, 16,  6, 14, 19, 10, 11,  5,  7, 18,
+    18, 22, 15,  4, 14, 21,  0,  5,  6,  9,  7, 18,
+    14,  3,  7, 12, 21, 13, 18,  6, 10, 15, 22,  7,
+    18, 14, 23, 17,  1,  5, 18, 21,  9,  7, 20, 17,
+    15, 18, 22, 15, 14,  7,  7, 21, 14, 18,  9, 12,
+     3, 18, 13, 23, 20, 21,
 ];
 
 // Alternate banks on a return, stepping through all twelve in each bank.

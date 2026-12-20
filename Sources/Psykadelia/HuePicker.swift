@@ -22,6 +22,7 @@ final class HuePicker: NSObject {
     private var view: View?
     private var busy = false
     private var presenting = false
+    private var attemptedRestore = false
 
     init(ui: Controls, input: OpaquePointer) {
         self.ui = ui
@@ -32,17 +33,27 @@ final class HuePicker: NSObject {
         ui.hue.action = #selector(openPicker)
     }
 
+    func restoreIfNeeded() {
+        guard !attemptedRestore, controller == nil else { return }
+        connect(resume: true)
+    }
+
+    private func connect(resume: Bool) {
+        attemptedRestore = true
+        let preferences = UserDefaults.standard.string(forKey: "huePreferences")
+        controller = tide_hue_open(input, preferences, resume ? 1 : 0) { json in
+            guard let json else { return }
+            UserDefaults.standard.set(String(cString: json), forKey: "huePreferences")
+        }
+        busy = controller != nil
+        ui.setHue(active: false, busy: busy)
+    }
+
     @objc private func openPicker() {
         guard !busy, !presenting else { return }
         guard let view, !view.rows.isEmpty else {
             close()
-            let preferences = UserDefaults.standard.string(forKey: "huePreferences")
-            controller = tide_hue_open(input, preferences) { json in
-                guard let json else { return }
-                UserDefaults.standard.set(String(cString: json), forKey: "huePreferences")
-            }
-            busy = true
-            ui.setHue(active: false, busy: true)
+            connect(resume: false)
             return
         }
         if !view.prompt.isEmpty {
@@ -108,8 +119,8 @@ final class HuePicker: NSObject {
         }
     }
 
-    func off() {
-        if let controller { tide_hue_off(controller) }
+    func suspend() {
+        if let controller { tide_hue_suspend(controller) }
     }
 
     func close() {

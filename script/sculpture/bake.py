@@ -39,13 +39,24 @@ def bake(path: Path, *, verify: bool):
                 source["part"],
                 source["variation"],
             )
+            # A flexible part can carry its distance along the curve in
+            # the variation byte. Rigid parts keep the per-object value.
+            path_u = mesh.attributes.get("path_u")
+            if path_u and (path_u.domain != "POINT" or path_u.data_type != "FLOAT"):
+                raise ValueError(f"Invalid path attribute on {source.name}")
             indices = []
             for j, corner in enumerate(mesh.loops):
                 p = matrix @ mesh.vertices[corner.vertex_index].co
                 n = (normals @ mesh.corner_normals[j].vector).normalized()
                 if n.length < 0.99:
                     raise ValueError(f"Invalid normal on {source.name}")
-                data = vertex(p, n, codes)
+                keys = codes
+                if path_u:
+                    u = path_u.data[corner.vertex_index].value
+                    if not 0 <= u <= 1:
+                        raise ValueError(f"Invalid path distance on {source.name}")
+                    keys = (*codes[:3], quantize(u, 255))
+                data = vertex(p, n, keys)
                 indices.append(unique.setdefault(data, len(unique)))
             for tri in mesh.loop_triangles:
                 corners = [indices[i] for i in tri.loops]

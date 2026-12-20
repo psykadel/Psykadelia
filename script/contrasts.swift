@@ -6,8 +6,14 @@ import AppKit
 import Foundation
 
 let folder = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
+let comparisons = [
+    ("direction-14", "CANTICLE", 0xe9a6ff, "The voice bends down", "The voice bends up"),
+    ("bass-slide-36", "LEVIATHAN", 0x80e6ff, "The bass slides from 44 to 35 Hz", "The bass slides from 44 to 65 Hz"),
+    ("pan-41", "SYNAPSE", 0xffbc7b, "A note leans left", "The same note leans right"),
+    ("kick-99", "CALDERA", 0xff9385, "A bass note holds", "A kick drum joins the same note")
+]
 let width = 1712
-let height = 1980
+let height = 240 + 580 * comparisons.count
 let space = CGColorSpace(name: CGColorSpace.sRGB)!
 let canvas = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
                       bytesPerRow: 4 * width, space: space,
@@ -45,11 +51,6 @@ let dim = 0xbab6d9
 line("PSYKADELIA    /    2.0", 44, 36, 20, .bold, 0x72eddc, spacing: 3)
 line("How the spectrum moves", 44, 67, 52, .bold, white, spacing: -1)
 line("Each pair uses the same scene, clock, backing track and overall sound level.", 44, 137, 25, .medium, dim)
-let comparisons = [
-    ("direction-14", "CANTICLE", 0xe9a6ff, "The voice bends down", "The voice bends up"),
-    ("bass-slide-36", "LEVIATHAN", 0x80e6ff, "The bass slides from 44 to 35 Hz", "The bass slides from 44 to 65 Hz"),
-    ("pan-41", "SYNAPSE", 0xffbc7b, "A note leans left", "The same note leans right")
-]
 for (i, (file, name, color, left, right)) in comparisons.enumerated() {
     let top = 209 + i * 580
     for (x, side, label) in [(44, "a", left), (868, "b", right)] {

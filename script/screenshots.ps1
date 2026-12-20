@@ -25,12 +25,18 @@ function Write-PsykadeliaSheet($files, $layout, $output) {
 Push-Location $env:REPLAY_DIR
 try {
     Write-PsykadeliaSheet $frames "scale=408:-2:flags=lanczos,tile=6x${rows}:padding=5:color=0x080715" "$root\Verification\Loom\gallery.jpg"
-    Write-PsykadeliaSheet $frames[14,55,67,22] 'scale=800:-2:flags=lanczos,tile=2x2:padding=6:color=0x080715' "$root\docs\screenshots.jpg"
+    Write-PsykadeliaSheet $frames[14,85,109,22] 'scale=800:-2:flags=lanczos,tile=2x2:padding=6:color=0x080715' "$root\docs\screenshots.jpg"
 } finally { Pop-Location }
 
 # Match the Mac comparison layout with unscaled, opaque 800x500 frames.
 Add-Type -AssemblyName System.Drawing
-$sheet = [Drawing.Bitmap]::new(1712,1980)
+$comparisons = @(
+    @('direction-14','CANTICLE','#e9a6ff','The voice bends down','The voice bends up'),
+    @('bass-slide-36','LEVIATHAN','#80e6ff','The bass slides from 44 to 35 Hz','The bass slides from 44 to 65 Hz'),
+    @('pan-41','SYNAPSE','#ffbc7b','A note leans left','The same note leans right'),
+    @('kick-99','CALDERA','#ff9385','A bass note holds','A kick drum joins the same note')
+)
+$sheet = [Drawing.Bitmap]::new(1712, (240 + 580 * $comparisons.Count))
 $graphics = [Drawing.Graphics]::FromImage($sheet)
 $graphics.TextRenderingHint = [Drawing.Text.TextRenderingHint]::AntiAliasGridFit
 $graphics.Clear([Drawing.ColorTranslator]::FromHtml('#090815'))
@@ -45,14 +51,9 @@ $white = '#f4f0ff'
 Write-PsykadeliaLabel 'P S Y K A D E L I A    /    2.0' 44 36 20 '#72eddc'
 Write-PsykadeliaLabel 'How the spectrum moves' 40 62 52 $white 'Segoe UI Black'
 Write-PsykadeliaLabel 'Each pair uses the same scene, clock, backing track and overall sound level.' 44 137 25 '#bab6d9' 'Segoe UI'
-$rows = @(
-    @('direction-14','CANTICLE','#e9a6ff','The voice bends down','The voice bends up'),
-    @('bass-slide-36','LEVIATHAN','#80e6ff','The bass slides from 44 to 35 Hz','The bass slides from 44 to 65 Hz'),
-    @('pan-41','SYNAPSE','#ffbc7b','A note leans left','The same note leans right')
-)
 $format = [Drawing.Imaging.PixelFormat]::Format32bppRgb
-for ($i = 0; $i -lt $rows.Count; $i++) {
-    $row = $rows[$i]
+for ($i = 0; $i -lt $comparisons.Count; $i++) {
+    $row = $comparisons[$i]
     $top = 209 + $i * 580
     for ($j = 0; $j -lt 2; $j++) {
         $x = 44 + $j * 824

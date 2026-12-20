@@ -5,9 +5,9 @@ mod accents;
 #[path = "tests.rs"]
 mod tests;
 use crate::{color, Music, Shared};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy, PartialEq, Default)]
+#[derive(Clone, Copy, Debug, PartialEq, Default, Serialize, Deserialize)]
 pub(super) enum Level {
     Low,
     #[default]
@@ -24,7 +24,7 @@ impl Level {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Default)]
+#[derive(Clone, Copy, Debug, PartialEq, Default, Serialize, Deserialize)]
 pub(super) enum Spatial {
     Off,
     #[default]
@@ -34,7 +34,8 @@ pub(super) enum Spatial {
     Always,
 }
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Debug, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub(super) struct Settings {
     pub level: Level,
     pub cap_brightness: bool,

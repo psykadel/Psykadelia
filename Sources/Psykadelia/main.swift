@@ -177,7 +177,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         window.makeFirstResponder(canvas)
         session.start()
     }
-    @objc private func sleepNow() { lighting.off(); link?.isPaused = true; session.sleep() }
+    @objc private func sleepNow() { lighting.suspend(); link?.isPaused = true; session.sleep() }
     @objc private func wakeNow() { link?.isPaused = false; if !fixture { session.wake() } }
     @objc private func privacy() {
         let pane = session.room ? "Privacy_Microphone" : "Privacy_ScreenCapture"
@@ -243,6 +243,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
                                  "Output disconnected. Choose another in System Audio.", actions: true)
         case .failed(let msg): ui.notice(msg, actions: true)
         case .running(let output):
+            if !fixture { lighting.restoreIfNeeded() }
             if preparing, overture != nil {
                 ui.notice("Preparing visuals…")
                 return

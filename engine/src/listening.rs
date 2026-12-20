@@ -74,7 +74,7 @@ impl Show {
                     coverage = i + 1;
                 }
             }
-            if [12, 24, 36, 48, 60, 72, 84, 96, 108].contains(&(i + 1)) {
+            if (i + 1) % 12 == 0 || i + 1 == WORLDS {
                 println!(
                     "after={} time_s={:.1} distinct={distinct} total={WORLDS}",
                     i + 1,
@@ -104,6 +104,8 @@ impl Show {
         println!("entrances={shapes:?}");
         assert!(shapes.iter().all(|&n| n > 0));
         assert!(distinct == WORLDS && self.gateways.iter().all(|&n| n > 0));
+        assert_eq!(coverage, WORLDS, "a scene repeated before the tour ended");
+        assert!(self.order.len() > WORLDS, "missing the first reprise");
         assert!(max_exposures <= 2 && windows.iter().all(|&v| v >= 7));
     }
 }
@@ -117,19 +119,18 @@ fn pieces() -> [Vec<[f32; 2]>; 3] {
 }
 
 #[test]
-#[ignore = "Two full sets of uninterrupted score changes and pauses"]
+#[ignore = "Uninterrupted score changes and pauses through the first reprise"]
 fn long_set() {
     let pieces = pieces();
     let mut player = Analyzer::new(RATE as f32);
     let mut show = Show::default();
     let mut ticks = 0;
+    // Each nine-track set produces about 58 scene cues. Budget five per
+    // track so the test still reaches a reprise as the catalogue grows.
     // Only change the samples. Never restart analysis between tracks.
-    for (i, song) in [0, 1, 2, 1, 0, 2, 2, 0, 1]
-        .into_iter()
-        .enumerate()
-        .cycle()
-        .take(18)
-    {
+    let set = [0, 1, 2, 1, 0, 2, 2, 0, 1];
+    let sets = (WORLDS + 1).div_ceil(5 * set.len()).max(2);
+    for (i, song) in set.into_iter().enumerate().cycle().take(sets * set.len()) {
         let pcm = &pieces[song];
         let speed = [1.0, 1.0, 1.0, 0.913, 1.13, 0.939, 1.121, 1., 1.][i];
         let gain = [1.0, 1., 1., 0.117, 0.33, 0.57, 0.073, 0.79, 0.46][i];

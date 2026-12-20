@@ -210,13 +210,13 @@ fn picker_keeps_off_first_and_sorts_areas_even_after_a_selection() {
 }
 
 #[test]
-fn picker_resets_spatial_and_intensity_each_launch_and_keeps_the_cap() {
+fn picker_remembers_lighting_and_ignores_a_legacy_area() {
     let initial = Worker::default();
     assert_eq!(initial.lighting().spatial, Spatial::Low);
     assert!(initial.lighting().level == Level::Medium);
     let mut worker = Worker {
         prefs: serde_json::from_value(serde_json::json!({
-            "bridge": "old", "area": ID, "level": "High", "spatial": "Always"
+            "bridge": "001788fffe123456", "area": ID
         }))
         .unwrap(),
         ..Default::default()
@@ -282,10 +282,10 @@ fn picker_resets_spatial_and_intensity_each_launch_and_keeps_the_cap() {
         assert!(updated.rows.iter().any(|r| r.checked && r.text == name));
     }
     let saved = serde_json::to_value(&worker.prefs).unwrap();
-    assert_eq!(saved["bridge"], "old");
+    assert_eq!(saved["bridge"], "001788fffe123456");
     assert_eq!(saved["cap_brightness"], true);
-    #[cfg(windows)]
-    assert_eq!(saved["area"], ID);
+    assert!(saved.get("area").is_none());
+    assert!(!worker.prefs.can_resume());
     assert!(worker.lighting().level == Level::High);
     assert_eq!(worker.lighting().spatial, Spatial::Always);
     let reopened = Worker {
@@ -293,10 +293,100 @@ fn picker_resets_spatial_and_intensity_each_launch_and_keeps_the_cap() {
         ..Default::default()
     };
     assert!(reopened.lighting().cap_brightness);
-    assert!(reopened.lighting().level == Level::Medium);
-    assert_eq!(reopened.lighting().spatial, Spatial::Low);
+    assert_eq!(reopened.lighting(), worker.lighting());
     assert!(!reopened.menu(true).active);
     assert!(!serde_json::to_string(&view).unwrap().contains(ID));
+}
+
+#[tokio::test]
+async fn successful_selection_and_each_setting_survive_quit_but_off_cancels_resume() {
+    use super::super::Preferences;
+    use std::ffi::{c_char, CStr};
+    static SAVED: std::sync::Mutex<Vec<u8>> = std::sync::Mutex::new(Vec::new());
+    extern "C" fn record(raw: *const c_char) {
+        *SAVED.lock().unwrap() = unsafe { CStr::from_ptr(raw) }.to_bytes().to_vec();
+    }
+    let read = || serde_json::from_slice::<Preferences>(&SAVED.lock().unwrap()).unwrap();
+    let input = crate::Input::start();
+    let mut worker = Worker {
+        save_prefs: Some(record),
+        ..Default::default()
+    };
+    let bridge = "001788fffe123456";
+    worker.remember_area(bridge, ID.into()).await.unwrap();
+    assert!(read().can_resume());
+    for name in [
+        "Intensity · Low",
+        "Spatial Accents Always",
+        "Cap Brightness (25%)",
+    ] {
+        let menu = worker.menu(false);
+        let row = menu.rows.iter().find(|row| row.text == name).unwrap();
+        worker
+            .act(&input.shared, row.action.clone().unwrap())
+            .await
+            .unwrap();
+        assert_eq!(read().lighting, worker.lighting());
+    }
+    // A failed switch, sleep and teardown must not behave like clicking Off.
+    assert!(worker
+        .act(&input.shared, Action::Start("missing".into()))
+        .await
+        .is_err());
+    worker.act(&input.shared, Action::Suspend).await.unwrap();
+    drop(worker);
+    let mut worker = Worker {
+        prefs: read(),
+        save_prefs: Some(record),
+        ..Default::default()
+    };
+    assert!(worker.prefs.can_resume());
+    assert_eq!(worker.prefs.bridge, bridge);
+    assert_eq!(worker.prefs.resume_area, ID);
+    let area = |id: &str, name: &str| {
+        serde_json::from_value(serde_json::json!({
+            "id": id, "metadata": {"name": name}, "status": "inactive",
+            "channels": [{"channel_id": 1}]
+        }))
+        .unwrap()
+    };
+    // The original name now belongs to another room. Only follow the ID.
+    worker
+        .areas
+        .push(area("12345678-90ab-cdef-1234-567890abcdea", "Theater"));
+    assert!(worker.resume_action().is_none());
+    worker.areas.push(area(ID, "Renamed"));
+    assert!(matches!(worker.resume_action(), Some(Action::Start(id)) if id == ID));
+    let settings = Settings {
+        level: Level::Low,
+        spatial: Spatial::Always,
+        cap_brightness: true,
+    };
+    assert_eq!(worker.lighting(), settings);
+    worker.act(&input.shared, Action::Off).await.unwrap();
+    assert!(!read().can_resume());
+    assert!(worker.resume_action().is_none());
+    assert_eq!(read().lighting, settings);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn automatic_open_skips_unconfigured_off_and_legacy_settings() {
+    use super::super::ffi::tide_hue_open;
+    use std::ffi::{c_char, CString};
+    extern "C" fn unused(_: *const c_char) {}
+    let input = crate::Input::start();
+    for json in [
+        None,
+        Some("{}"),
+        Some(r#"{"bridge":"001788fffe123456","cap_brightness":true}"#),
+        Some(r#"{"bridge":"001788fffe123456","area":"12345678-90ab-cdef-1234-567890abcdef"}"#),
+        Some(r#"{"bridge":"001788fffe123456","resume_area":"invalid"}"#),
+    ] {
+        let raw = json.map(|s| CString::new(s).unwrap());
+        let ptr = raw.as_ref().map_or(std::ptr::null(), |s| s.as_ptr());
+        assert!(unsafe { tide_hue_open(&input, ptr, 1, unused) }.is_null());
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -323,11 +413,11 @@ fn mac_imports_hue_settings_once_and_keeps_credentials_out_of_defaults() {
         ))
     })
     .unwrap();
-    assert!(prefs.cap_brightness);
+    assert!(prefs.lighting.cap_brightness);
     let saved = WRITES.lock().unwrap().pop().unwrap();
     assert_eq!(
         serde_json::from_slice::<serde_json::Value>(&saved).unwrap(),
-        serde_json::json!({"bridge":"old","cap_brightness":true})
+        serde_json::json!({"bridge":"old","level":"Medium","spatial":"Low","cap_brightness":true})
     );
     let reopened = Preferences::restore(
         Some(serde_json::from_slice(&saved).unwrap()),
@@ -353,7 +443,7 @@ fn mac_imports_hue_settings_once_and_keeps_credentials_out_of_defaults() {
     let saved = WRITES.lock().unwrap().pop().unwrap();
     assert_eq!(
         serde_json::from_slice::<serde_json::Value>(&saved).unwrap(),
-        serde_json::json!({"bridge":"old","cap_brightness":false})
+        serde_json::json!({"bridge":"old","level":"Medium","spatial":"Low","cap_brightness":false})
     );
 }
 

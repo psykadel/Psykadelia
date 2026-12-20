@@ -174,7 +174,7 @@ struct Areas {
     data: Vec<Area>,
 }
 
-fn valid_id(id: &str) -> bool {
+pub(super) fn valid_id(id: &str) -> bool {
     id.len() == 36
         && id.bytes().enumerate().all(|(i, b)| {
             if matches!(i, 8 | 13 | 18 | 23) {
@@ -353,6 +353,10 @@ pub(super) struct Client {
     owner: String,
 }
 impl Client {
+    pub fn bridge_id(&self) -> &str {
+        &self.bridge.id
+    }
+
     // Refresh can move the current credentials into a new authenticated
     // connection. Never reuse them for a different discovered endpoint.
     pub fn into_keys_for(self, bridge: &Bridge) -> Option<Keys> {
@@ -437,6 +441,28 @@ impl Client {
         .map_err(|_| START)?
         .map_err(|_| START)
     }
+}
+
+#[test]
+fn resume_requires_the_saved_bridge_even_if_names_or_addresses_change() {
+    let saved = super::Preferences {
+        bridge: "001788fffe123456".into(),
+        ..Default::default()
+    };
+    let mut other = Bridge {
+        id: "001788fffe123457".into(),
+        name: "Home".into(),
+        ip: Ipv4Addr::LOCALHOST,
+    };
+    assert!(saved.saved_bridge(vec![other.clone()]).is_none());
+    let mut found = other.clone();
+    found.id = saved.bridge.clone();
+    found.name = "Renamed".into();
+    other.ip = Ipv4Addr::UNSPECIFIED;
+    assert_eq!(
+        saved.saved_bridge(vec![other, found]).unwrap().id,
+        saved.bridge
+    );
 }
 
 #[test]

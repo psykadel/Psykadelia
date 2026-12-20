@@ -141,6 +141,60 @@ fn foldShape(id: u32, x: f32, z: f32, pressure: f32) -> Fold {
         case 81u: {return siderealFold(x,z,flexNote(pulse));}
         case 82u: {return confluenceFold(x,z,flexNote(pulse));}
         case 83u: {return undertowFold(x,z,flexNote(pulse));}
+        case 84u: {return skyfallFold(x,z,flexNote(pulse));}
+        case 85u: {return khepriFold(x,z,flexNote(pulse));}
+        case 86u: {return stepwellFold(x,z,flexNote(pulse));}
+        case 87u: {return octaveFold(x,z,flexNote(pulse));}
+        case 88u: {return sumiFold(x,z,flexNote(pulse));}
+        case 89u: {return thunderheadFold(x,z,flexNote(pulse));}
+        case 90u: {return hartFold(x,z,flexNote(pulse));}
+        case 91u: {return cascadeFold(x,z,flexNote(pulse));}
+        case 92u: {return paradoxFold(x,z,flexNote(pulse));}
+        case 93u: {return offeringFold(x,z,flexNote(pulse));}
+        case 94u: {return starlingFold(x,z,flexNote(pulse));}
+        case 95u: {return geodeFold(x,z,flexNote(pulse));}
+        case 96u: {return argusFold(x,z,flexNote(pulse));}
+        case 97u: {return hypnosFold(x,z,flexNote(pulse));}
+        case 98u: {return iridescenceFold(x,z,flexNote(pulse));}
+        case 99u: {return calderaFold(x,z,flexNote(pulse));}
+        case 100u: {return zephyrFold(x,z,flexNote(pulse));}
+        case 101u: {return villarceauFold(x,z,flexNote(pulse));}
+        case 102u: {return minogameFold(x,z,flexNote(pulse));}
+        case 103u: {return foxfireFold(x,z,flexNote(pulse));}
+        case 104u: {return aureoleFold(x,z,flexNote(pulse));}
+        case 105u: {return attractorFold(x,z,flexNote(pulse));}
+        case 106u: {return pagodaFold(x,z,flexNote(pulse));}
+        case 107u: {return babelFold(x,z,flexNote(pulse));}
+        case 108u: {return odonataFold(x,z,flexNote(pulse));}
+        case 109u: {return siroccoFold(x,z,flexNote(pulse));}
+        case 110u: {return tempestFold(x,z,flexNote(pulse));}
+        case 111u: {return radiolariaFold(x,z,flexNote(pulse));}
+        case 112u: {return tesseraeFold(x,z,flexNote(pulse));}
+        case 113u: {return hanabiFold(x,z,flexNote(pulse));}
+        case 114u: {return musicboxFold(x,z,flexNote(pulse));}
+        case 115u: {return faradayFold(x,z,flexNote(pulse));}
+        case 116u: {return glacierFold(x,z,flexNote(pulse));}
+        case 117u: {return chiropteraFold(x,z,flexNote(pulse));}
+        case 118u: {return walkerFold(x,z,flexNote(pulse));}
+        case 119u: {return leapfrogFold(x,z,flexNote(pulse));}
+        case 120u: {return dionaeaFold(x,z,flexNote(pulse));}
+        case 121u: {return redwoodFold(x,z,flexNote(pulse));}
+        case 122u: {return systoleFold(x,z,flexNote(pulse));}
+        case 123u: {return organFold(x,z,flexNote(pulse));}
+        case 124u: {return scintillaFold(x,z,flexNote(pulse));}
+        case 125u: {return whirlFold(x,z,flexNote(pulse));}
+        case 126u: {return habitatFold(x,z,flexNote(pulse));}
+        case 127u: {return vinylFold(x,z,flexNote(pulse));}
+        case 128u: {return hippocampusFold(x,z,flexNote(pulse));}
+        case 129u: {return parhelionFold(x,z,flexNote(pulse));}
+        case 130u: {return ascentFold(x,z,flexNote(pulse));}
+        case 131u: {return harlequinFold(x,z,flexNote(pulse));}
+        case 132u: {return mementoFold(x,z,flexNote(pulse));}
+        case 133u: {return actiniaFold(x,z,flexNote(pulse));}
+        case 134u: {return ariadneFold(x,z,flexNote(pulse));}
+        case 135u: {return aerostatFold(x,z,flexNote(pulse));}
+        case 136u: {return plasmaFold(x,z,flexNote(pulse));}
+        case 137u: {return ophanimFold(x,z,flexNote(pulse));}
         default: {
             // Flow through the pigment with a tilted double curl.
             let tt=t*0.374;
@@ -347,13 +401,13 @@ fn seamMount(id:u32)->vec3f {
     switch id {
         case 44u: {return vec3f(1.,0.,-0.53);}
         case 13u,14u,47u: {return vec3f(0.881,0.,0.781);}
-        case 17u,35u: {return vec3f(0.951,1.,0.);}
-        case 28u,29u,70u,71u,74u: {return vec3f(0.837,0.,0.27);}
-        case 48u,50u,53u,55u,57u,67u,77u,80u: {return vec3f(0.941,0.,-1.);}
-        case 60u,66u,68u,78u: {return vec3f(0.917,0.,1.);}
-        case 49u,52u,58u,61u,62u,65u,69u,79u: {return vec3f(0.71,0.,0.77);}
-        case 54u,59u,63u,64u,73u,76u,81u: {return vec3f(0.95,1.,0.);}
-        case 51u,56u,72u,75u,82u,83u: {return vec3f(0.784,1.,0.);}
+        case 17u,35u,85u: {return vec3f(0.951,1.,0.);}
+        case 28u,29u,70u,71u,74u,88u,95u,98u,105u,111u,115u,119u,131u: {return vec3f(0.837,0.,0.27);}
+        case 48u,50u,53u,55u,57u,67u,77u,80u,84u,87u,89u,90u,94u,96u,99u,100u,102u,104u,106u,113u,114u,116u,117u,118u,120u,122u,123u,124u,126u,127u,129u,130u,132u,133u,135u: {return vec3f(0.941,0.,-1.);}
+        case 60u,66u,68u,78u,97u,109u,112u: {return vec3f(0.917,0.,1.);}
+        case 49u,52u,58u,61u,62u,65u,69u,79u,103u: {return vec3f(0.71,0.,0.77);}
+        case 54u,59u,63u,64u,73u,76u,81u,92u,93u,108u,110u,125u,128u,137u: {return vec3f(0.95,1.,0.);}
+        case 51u,56u,72u,75u,82u,83u,86u,91u,101u,107u,121u,134u,136u: {return vec3f(0.784,1.,0.);}
         default: {return vec3f(0.);}
     }
 }

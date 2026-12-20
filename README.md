@@ -4,9 +4,9 @@ A psychedelic music visualizer for Mac and Windows.
 
 [All releases](https://github.com/psykadel/Psykadelia/releases) (Windows and macOS release separately)
 
-[![A singer, a corridor of arches, a rippling iridescent membrane and a breaking wave](docs/screenshots.jpg)](Verification/Loom/gallery.jpg)
+[![A singer, a winged scarab, flowing dunes and a breaking wave](docs/screenshots.jpg)](Verification/Loom/gallery.jpg)
 
-[See all 84 scenes](Verification/Loom/gallery.jpg) · [Compare musical responses](Verification/Loom/response.jpg)
+[See all 138 scenes](Verification/Loom/gallery.jpg) · [Compare musical responses](Verification/Loom/response.jpg)
 
 ## Install
 
@@ -22,9 +22,9 @@ Click **Enable System Audio** once. On Mac, allow access when macOS asks. Psykad
 
 For live music, choose **System Audio → Listen to the Room** and allow microphone access if prompted. The button changes to **Microphone**. Uncheck **Listen to the Room** to return to your previous source. The microphone starts off each launch.
 
-**Philips Hue** is optional. Click **Hue** on the same network as your Bridge, press its link button when prompted, then select an existing Entertainment area. **Off**, quitting, or 30 seconds of silence releases the area. Select it again to resume. Lighting starts off each launch.
+**Philips Hue** is optional. Click **Hue** on the same network as your Bridge, press its link button when prompted, then select an existing Entertainment area. Psykadelia remembers your area and lighting settings and tries to reconnect when audio capture starts on the next launch. Choose **Off** to stop syncing and stay off. Quitting or 30 seconds of silence releases the lights without forgetting your choice.
 
-Each launch starts with **Spatial Accents Low** and **Medium** intensity. During each sequence, waves bend the image and leave trails that follow the lights. Choose **Spatial Accents Always** for continuous sequences or **Spatial Accents Off** for regular lighting. **Cap Brightness** limits Hue output to 25%.
+Hue defaults to **Spatial Accents Low** and **Medium** intensity. During each sequence, waves bend the image and leave trails that follow the lights. Choose **Spatial Accents Always** for continuous sequences or **Spatial Accents Off** for regular lighting. **Cap Brightness** limits Hue output to 25%.
 
 Play music. Double-click for full screen and press **Esc** to return. On Windows, **F11** also toggles full screen. Right-click the visuals for effects.
 
@@ -49,3 +49,7 @@ Use `-BuildOnly` to create `dist\Psykadelia-Windows-x64` without launching. Run 
 ```
 
 Both builds download Rust into the project. After dependency changes, run `./script/bootstrap.sh` on Mac or `.\script\bootstrap.ps1` on Windows to refresh the offline cache. The Mac build opens `dist/Psykadelia.app`.
+
+## License
+
+[MIT](LICENSE)

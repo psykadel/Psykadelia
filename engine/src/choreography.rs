@@ -12,7 +12,7 @@ pub(crate) use flight::{Descent, Flight};
 #[path = "refrain.rs"]
 mod refrain;
 use crate::harmony::Harmony;
-pub const WORLDS: usize = 84;
+pub const WORLDS: usize = 138;
 pub const CROSSINGS: usize = 12;
 // Only stretch the time between cues. Beat tracking, accent windows and
 // movement inside each world stay in real audio seconds.
@@ -556,6 +556,98 @@ impl Conductor {
                 + 0.231 * self.lead
                 + 0.211 * pulse, // Confluence
             0.033 + 0.413 * sustain + 0.417 * sing + 0.392 * echo + 0.377 * tension + 0.463 * lift, // Undertow
+            0.043
+                + 0.31 * space
+                + 0.37 * sustain
+                + 0.27 * lift
+                + 0.51 * high
+                + 0.61 * j.pitch
+                + 0.41 * flux, // Skyfall
+            0.051 + 0.51 * sky + 0.39 * sing + 0.43 * lift + 0.317 * metal + 0.143 * j.pitch, // Khepri
+            0.061 + 0.573 * pulse + 0.417 * swing + 0.327 * tension + 0.397 * space + 0.239 * lift, // Stepwell
+            0.039 + 0.391 * low + 0.37 * swing + 0.47 * dusk + 0.34 * space + 0.29 * self.lead, // Octave
+            0.061 + 0.43 * sustain + 0.373 * space + 0.411 * swing + 0.39 * sing + 0.33 * body, // Sumi
+            0.061 + 0.46 * throb + 0.46 * lift + 0.391 * metal + 0.39 * flux + 0.29 * sky, // Thunderhead
+            0.033 + 0.53 * sing + 0.49 * j.pitch + 0.31 * low + 0.31 * dusk + 0.21 * sustain, // Hart
+            0.07 + 0.49 * metal + 0.51 * flux + 0.53 * high + 0.33 * self.attacks + 0.19 * lift, // Cascade
+            0.11 + 0.53 * j.pitch + 0.49 * swing + 0.37 * throb + 0.29 * echo + 0.23 * body, // Paradox
+            0.04 + 0.39 * j.pitch + 0.46 * sustain + 0.47 * sing + 0.391 * space + 0.29 * lift, // Offering
+            0.09 + 0.51 * sustain + 0.36 * width + 0.34 * swing + 0.31 * sing + 0.29 * high, // Murmuration
+            0.11 + 0.53 * j.pitch + 0.38 * body + 0.47 * metal + 0.31 * swing + 0.23 * tension, // Geode
+            0.04 + 0.39 * echo + 0.47 * j.pitch + 0.56 * sing + 0.23 * tension + 0.34 * pulse, // Argus
+            0.03 + 0.64 * sing + 0.46 * sustain + 0.39 * dusk + 0.41 * echo + 0.17 * space, // Hypnos
+            0.07 + 0.39 * light
+                + 0.439 * sky
+                + 0.41 * high
+                + 0.731 * space
+                + 0.213 * lift
+                + 0.177 * self.lead, // Iridescence
+            0.041
+                + 0.637 * throb
+                + 0.447 * drive
+                + 0.31 * metal
+                + 0.319 * tension
+                + 0.41 * lift
+                + 0.15 * high, // Caldera
+            0.041 + 0.419 * sky + 0.517 * space + 0.31 * high + 0.659 * sustain + 0.39 * sing, // Zephyr
+            0.049
+                + 0.481 * body
+                + 0.447 * light
+                + 0.31 * space
+                + 0.47 * swing
+                + 0.327 * j.pitch
+                + 0.331 * drive, // Villarceau
+            0.041
+                + 0.71 * sustain
+                + 0.43 * (1. - pulse)
+                + 0.28 * space
+                + 0.31 * swing
+                + 0.14 * j.warmth, // Minogame
+            0.04 + 0.45 * space + 0.43 * sustain + 0.49 * swing + 0.37 * high + 0.27 * throb, // Foxfire
+            0.04 + 0.49 * j.warmth + 0.51 * lift + 0.33 * sing + 0.37 * light + 0.27 * sustain, // Aureole
+            0.04 + 0.57 * drive + 0.45 * flux + 0.39 * tension + 0.41 * width + 0.37 * throb, // Attractor
+            0.04 + 0.59 * space + 0.43 * sing + 0.41 * j.warmth + 0.37 * light + 0.37 * sustain, // Pagoda
+            0.04 + 0.59 * tension + 0.43 * metal + 0.37 * swing + 0.27 * echo + 0.34 * sustain, // Babel
+            0.039 + 0.83 * self.attacks + 0.53 * high + 0.21 * sky + 0.43 * flux + 0.22 * metal, // Odonata
+            0.04 + 0.49 * width + 0.61 * sustain + 0.38 * j.warmth + 0.27 * swing + 0.19 * flux, // Sirocco
+            0.04 + 0.49 * tension + 0.53 * width + 0.47 * drive + 0.39 * flux + 0.27 * surprise, // Tempest
+            0.04 + 0.61 * high + 0.39 * space + 0.49 * echo + 0.27 * sky + 0.17 * lift, // Radiolaria
+            0.04 + 0.51 * pulse + 0.39 * swing + 0.38 * metal + 0.47 * throb + 0.17 * tension, // Tessera
+            0.03 + 0.53 * pulse + 0.47 * drive + 0.41 * self.attacks + 0.38 * high + 0.27 * lift, // Hanabi
+            0.049
+                + 0.61 * j.pitch
+                + 0.34 * pulse
+                + 0.37 * dusk
+                + 0.37 * swing
+                + 0.19 * self.attacks, // Nocturne
+            0.07 + 0.67 * width + 0.38 * swing + 0.31 * flux + 0.29 * throb, // Faraday
+            0.05 + 0.49 * sustain + 0.57 * space + 0.41 * sky + 0.27 * lift, // Glacier
+            0.04 + 0.71 * dusk + 0.39 * tension + 0.53 * high + 0.311 * drive, // Chiroptera
+            0.041 + 0.791 * swing + 0.431 * throb + 0.339 * pulse + 0.23 * sky, // Pilgrim
+            0.03 + 0.67 * width + 0.497 * pulse + 0.297 * tension + 0.471 * flux, // Duet
+            0.04 + 0.62 * throb + 0.431 * tension + 0.279 * echo + 0.37 * self.attacks, // Dionaea
+            0.047 + 0.71 * space + 0.21 * sky + 0.66 * lift + 0.26 * body,   // Redwood
+            0.031 + 0.67 * low + 0.57 * throb + 0.43 * pulse + 0.27 * tension + 0.33 * body, // Systole
+            0.037 + 0.641 * sustain + 0.617 * metal + 0.439 * lift + 0.41 * tension + 0.319 * body, // Concerto
+            0.037 + 0.619 * swing + 0.417 * high + 0.437 * width + 0.39 * echo + 0.311 * flux, // Scintilla
+            0.03 + 0.619 * swing + 0.471 * lift + 0.431 * sing + 0.319 * width + 0.271 * pulse, // Samara
+            0.039 + 0.51 * metal + 0.43 * lift + 0.331 * sky + 0.617 * space + 0.271 * pulse, // Lagrange
+            0.031 + 0.67 * pulse + 0.59 * swing + 0.53 * throb + 0.27 * low + 0.27 * metal, // Lacquer
+            0.033 + 0.53 * swing + 0.46 * lift + 0.37 * width + 0.417 * sing + 0.29 * j.warmth, // Hippocampus
+            0.037 + 0.611 * sky + 0.491 * sustain + 0.53 * lift + 0.31 * light + 0.211 * flux, // Parhelion
+            0.039
+                + 0.73 * pulse
+                + 0.37 * metal
+                + 0.43 * tension
+                + 0.311 * self.attacks
+                + 0.43 * swing, // Ascent
+            0.039 + 0.53 * swing + 0.51 * width + 0.417 * high + 0.37 * metal + 0.29 * echo, // Harlequin
+            0.033 + 0.89 * sing + 0.57 * self.lead + 0.311 * dusk + 0.31 * tension + 0.21 * low, // Memento
+            0.039 + 0.49 * throb + 0.51 * swing + 0.46 * j.pitch + 0.36 * flux + 0.27 * j.warmth, // Actinia
+            0.09 + 0.51 * swing + 0.44 * flux + 0.58 * tension + 0.45 * metal + 0.71 * j.pitch, // Ariadne
+            0.04 + 0.71 * space + 0.41 * width + 0.51 * lift + 0.27 * sing + 0.37 * j.warmth, // Aerostat
+            0.04 + 0.69 * throb + 0.37 * flux + 0.49 * metal + 0.37 * drive + 0.61 * j.pitch, // Filament
+            0.06 + 0.63 * tension + 0.719 * echo + 0.49 * sing + 0.41 * space + 0.37 * j.pitch, // Ophanim
         ];
         self.cast(r, j, affinities)
     }

@@ -26,8 +26,28 @@ def blender(p):
     return p[0], -p[2], p[1]
 
 
+def smooth(knots, steps):
+    """Cubic interpolation through profile or branch control sections."""
+    p = list(map(Vector, knots))
+    for i, b in enumerate(p[:-1]):
+        a, c, d = p[max(i - 1, 0)], p[i + 1], p[min(i + 2, len(p) - 1)]
+        for k in range(steps):
+            t = k / steps
+            yield b + 0.5 * t * (
+                c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * b - a - 3 * c + d))
+            )
+    yield p[-1]
+
+
 def polar(a):
     return X * cos(a) + Y * sin(a)
+
+
+def block(s, title, c, axes, size, finish, bevel=0):
+    """An oriented block with half-dimensions measured along its three axes."""
+    u, v, w = [axis * extent for axis, extent in zip(axes, size)]
+    rows = [[p - u - v, p + u - v, p + u + v, p - u + v] for p in (c - w, c + w)]
+    s.loft(title, rows, finish, bevel=bevel)
 
 
 class Studio:

@@ -256,6 +256,60 @@ fn orbitPoint(id:u32, u:f32, k:f32, note:f32, scatter:f32)->vec2f {
         case 76u: {return siderealOrbit(u,k,note,scatter);}
         case 77u: {return confluenceOrbit(u,k,note,scatter);}
         case 78u: {return undertowOrbit(u,k,note,scatter);}
+        case 79u: {return skyfallOrbit(u,k,note,scatter);}
+        case 80u: {return khepriOrbit(u,k,note,scatter);}
+        case 81u: {return stepwellOrbit(u,k,note,scatter);}
+        case 82u: {return octaveOrbit(u,k,note,scatter);}
+        case 83u: {return sumiOrbit(u,k,note,scatter);}
+        case 84u: {return thunderheadOrbit(u,k,note,scatter);}
+        case 85u: {return hartOrbit(u,k,note,scatter);}
+        case 86u: {return cascadeOrbit(u,k,note,scatter);}
+        case 87u: {return paradoxOrbit(u,k,note,scatter);}
+        case 88u: {return offeringOrbit(u,k,note,scatter);}
+        case 89u: {return starlingOrbit(u,k,note,scatter);}
+        case 90u: {return geodeOrbit(u,k,note,scatter);}
+        case 91u: {return argusOrbit(u,k,note,scatter);}
+        case 92u: {return hypnosOrbit(u,k,note,scatter);}
+        case 93u: {return iridescenceOrbit(u,k,note,scatter);}
+        case 94u: {return calderaOrbit(u,k,note,scatter);}
+        case 95u: {return zephyrOrbit(u,k,note,scatter);}
+        case 96u: {return villarceauOrbit(u,k,note,scatter);}
+        case 97u: {return minogameOrbit(u,k,note,scatter);}
+        case 98u: {return foxfireOrbit(u,k,note,scatter);}
+        case 99u: {return aureoleOrbit(u,k,note,scatter);}
+        case 100u: {return attractorOrbit(u,k,note,scatter);}
+        case 101u: {return pagodaOrbit(u,k,note,scatter);}
+        case 102u: {return babelOrbit(u,k,note,scatter);}
+        case 103u: {return odonataOrbit(u,k,note,scatter);}
+        case 104u: {return siroccoOrbit(u,k,note,scatter);}
+        case 105u: {return tempestOrbit(u,k,note,scatter);}
+        case 106u: {return radiolariaOrbit(u,k,note,scatter);}
+        case 107u: {return tesseraeOrbit(u,k,note,scatter);}
+        case 108u: {return hanabiOrbit(u,k,note,scatter);}
+        case 109u: {return musicboxOrbit(u,k,note,scatter);}
+        case 110u: {return faradayOrbit(u,k,note,scatter);}
+        case 111u: {return glacierOrbit(u,k,note,scatter);}
+        case 112u: {return chiropteraOrbit(u,k,note,scatter);}
+        case 113u: {return walkerOrbit(u,k,note,scatter);}
+        case 114u: {return leapfrogOrbit(u,k,note,scatter);}
+        case 115u: {return dionaeaOrbit(u,k,note,scatter);}
+        case 116u: {return redwoodOrbit(u,k,note,scatter);}
+        case 117u: {return systoleOrbit(u,k,note,scatter);}
+        case 118u: {return organOrbit(u,k,note,scatter);}
+        case 119u: {return scintillaOrbit(u,k,note,scatter);}
+        case 120u: {return whirlOrbit(u,k,note,scatter);}
+        case 121u: {return habitatOrbit(u,k,note,scatter);}
+        case 122u: {return vinylOrbit(u,k,note,scatter);}
+        case 123u: {return hippocampusOrbit(u,k,note,scatter);}
+        case 124u: {return parhelionOrbit(u,k,note,scatter);}
+        case 125u: {return ascentOrbit(u,k,note,scatter);}
+        case 126u: {return harlequinOrbit(u,k,note,scatter);}
+        case 127u: {return mementoOrbit(u,k,note,scatter);}
+        case 128u: {return actiniaOrbit(u,k,note,scatter);}
+        case 129u: {return ariadneOrbit(u,k,note,scatter);}
+        case 130u: {return aerostatOrbit(u,k,note,scatter);}
+        case 131u: {return plasmaOrbit(u,k,note,scatter);}
+        case 132u: {return ophanimOrbit(u,k,note,scatter);}
         default:{
             let tt=t*0.57;
             let lid=0.57+0.061*sin(0.78*tt)-0.052*s.feeling.w-0.025*s.chapter.w;

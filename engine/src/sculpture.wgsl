@@ -22,34 +22,105 @@ fn rotateJoint(j:Joint, angles:vec3f)->Joint {
 
 @vertex fn sculpt(@location(0) point:vec4i,@location(1) n:vec4f,@location(2) codes:vec4u,
                   @builtin(instance_index) serial:u32)->CarvedCorner{
-    let scene=serial/16u;
-    let repeat=serial%16u;
+    let scene=serial/MODEL_INSTANCES;
+    let repeat=serial%MODEL_INSTANCES;
     var air=0.;
     let p=(2./32767.)*vec3f(point.xyz);
     var j=Joint(p,n.xyz,0.);
-    if scene==12u {j=raisePlumes(j,codes.yzw);}
-    if scene==30u {j=crownLight(j,codes.yzw);}
-    if scene==59u {j=cutOrbit(j,codes.yzw);}
-    if scene==48u {j=swingCenser(j,codes.yzw);}
-    if scene==45u {j=sailOn(j,codes.yzw);}
-    if scene==50u {
-        let phase=archTravel(repeat);
-        j=stepThrough(j,codes.yzw,phase);
-        air=phase*0.125;
+    var local=p;
+    switch scene {
+        case 12u: {j=raisePlumes(j,codes.yzw);}
+        case 23u: {j=singDraco(j,codes.yzw);}
+        case 24u: {j=viperFlare(j,codes.yzw);}
+        case 30u: {j=crownLight(j,codes.yzw);}
+        case 45u: {j=sailOn(j,codes.yzw);}
+        case 48u: {j=swingCenser(j,codes.yzw);}
+        case 50u: {
+            let phase=archTravel(repeat);
+            j=stepThrough(j,codes.yzw,phase);
+            air=phase*0.125;
+        }
+        case 55u: {j=prismTower(j,codes.yzw);}
+        case 59u: {j=cutOrbit(j,codes.yzw);}
+        case 62u: {j=liftRill(j,codes.yzw);}
+        case 63u: {j=openFan(j,codes.yzw);}
+        case 66u: {j=reeds(j,codes.yzw,repeat);}
+        case 68u: {j=raiseVault(j,codes.yzw);}
+        case 71u: {j=coilShell(j,codes.yzw);}
+        case 72u: {j=invertGlass(j,codes.yzw);}
+        case 75u: {j=sting(j,codes.yzw);}
+        case 80u: {j=dawnWings(j,codes.yzw);}
+        case 82u: {j=swimOctave(j,codes.yzw);}
+        case 85u: {j=raiseHart(j,codes.yzw);}
+        case 88u: {j=offerCrystal(j,codes.yzw);}
+        case 89u: {j=soar(j,codes.yzw,repeat);}
+        case 92u: {j=dreamBronze(j,codes.yzw);}
+        case 95u: {j=driftSeed(j,codes.yzw);}
+        case 96u: {j=linkOrbits(j,codes.yzw);}
+        case 97u: {j=paddleMino(j,codes.yzw);}
+        case 98u: {j=growFoxfire(j,codes.yzw,repeat);}
+        case 101u: {j=pagodaTurn(j,codes.yzw);}
+        case 103u: {j=flyOdo(j,codes.yzw);}
+        case 106u: {j=driftSilica(j,codes.yzw);}
+        case 107u: {
+            j=raiseStone(j,codes.yzw);
+            local=tesseraMark(p,codes.yzw);
+        }
+        case 109u: {j=playComb(j,codes.yzw);}
+        case 112u: {j=batFlight(j,codes.yzw);}
+        case 113u: {j=takeStep(j,codes.yzw);}
+        case 115u: {
+            j=stirDionaea(j,codes.yzw);
+            // Keep the original facing of the trap when the leaf turns over.
+            if codes.x==7u {local.z=n.z;}
+        }
+        case 116u: {j=liftSequoia(j,codes.yzw,repeat);}
+        case 117u: {j=heartTurn(j,codes.yzw);}
+        case 118u: {
+            j=organBow(j,codes.yzw);
+            if codes.x==6u {local.z=(p.y+0.347)/(0.01*f32(codes.w));}
+        }
+        case 120u: {j=samaraDance(j,codes.yzw);}
+        case 121u: {j=swingHabitat(j,codes.yzw);}
+        case 122u: {j=turnVinyl(j,codes.yzw);}
+        case 123u: {
+            j=seaDance(j,codes.yzw,repeat);
+            air=f32(repeat);
+        }
+        case 125u: {
+            j=climbAscent(j,codes.yzw);
+            air=select(0.5*f32(codes.z),-1.,codes.y==1u);
+        }
+        case 127u: {j=singMemento(j,codes.yzw);}
+        case 128u: {
+            j=swingActinia(j,codes.yzw);
+            if codes.y!=0u {local.z=f32(codes.w)/255.;}
+        }
+        case 130u: {
+            j=aerostatDrift(j,codes.yzw,repeat);
+            air=f32(repeat);
+        }
+        case 132u: {
+            j=turnOphanim(j,codes.yzw);
+            if codes.x==3u {
+                local=ophanimLens(p,codes.yzw);
+                air=f32(codes.z);
+            }
+        }
+        default: {}
     }
-    if scene==55u {j=prismTower(j,codes.yzw);}
-    if scene==62u {j=liftRill(j,codes.yzw);}
-    if scene==63u {j=openFan(j,codes.yzw);}
-    if scene==24u {j=viperFlare(j,codes.yzw);}
-    if scene==66u {j=reeds(j,codes.yzw,repeat);}
-    if scene==68u {j=raiseVault(j,codes.yzw);}
-    if scene==23u {j=singDraco(j,codes.yzw);}
-    if scene==71u {j=coilShell(j,codes.yzw);}
-    if scene==72u {j=invertGlass(j,codes.yzw);}
-    if scene==75u {j=sting(j,codes.yzw);}
     let d=1.-0.249*j.p.z;
-    let clip=vec4f(j.p.xy/PLATE,(0.5-0.171*j.p.z)*d,d);
-    return CarvedCorner(clip,j.n,j.p,p,codes.x,j.glow,air,scene);
+    // Use an affine clip depth on the record. Large flat triangles in the
+    // platter and lacquer must remain parallel after the perspective divide.
+    let depth=select((0.5-0.171*j.p.z)*d,0.5*d-0.171*j.p.z,scene==122u);
+    let clip=vec4f(j.p.xy/PLATE,depth,d);
+    return CarvedCorner(clip,j.n,j.p,local,codes.x,j.glow,air,scene);
+}
+
+// Square-root packing holds linear values up to four in the two
+// projection layers. inlay() unwinds it before combining with the sky.
+fn enamel(color:vec3f)->vec4f{
+    return vec4f(0.5*sqrt(clamp(color,vec3f(0.),vec3f(4.))),1.);
 }
 
 // A pair of broad strips and a grazing key light travel over the actual facet
@@ -59,6 +130,28 @@ fn rotateJoint(j:Joint, angles:vec3f)->Joint {
     let v=normalize(vec3f(0.,0.,4.)-x.pos);
     let r=reflect(-v,n);
     let rim=sq(1.-satur(dot(n,v)));
+    // Some worlds light the entire surface themselves. Skip the shared
+    // metal and glass calculations when the material is already complete.
+    switch x.scene {
+        case 82u: {return enamel(octopusSkin(x,n,r,rim));}
+        case 89u: {return enamel(starlingInk(x,r));}
+        case 98u: {return enamel(foxfireLight(x,rim,r));}
+        case 107u: {return enamel(tesseraStone(x,r));}
+        case 115u: {return enamel(flytrapDye(x,rim,r));}
+        case 116u: {return enamel(sequoiaBark(x,rim,r));}
+        case 117u: {return enamel(systoleGlass(x,rim,r));}
+        case 118u: {return enamel(organDye(x,rim,r));}
+        case 120u: {return enamel(samaraSilk(x,rim,r));}
+        case 121u: {return enamel(habitatDye(x,rim,r));}
+        case 122u: {return enamel(vinylDye(x,rim,r));}
+        case 123u: {return enamel(seaBrocade(x,rim,r));}
+        case 125u: {return enamel(ascentDye(x,rim,r));}
+        case 127u: {return enamel(vanitasDye(x,rim,r));}
+        case 128u: {return enamel(actiniaGlass(x,rim,r));}
+        case 130u: {return enamel(aerostatSilk(x,rim,r));}
+        case 132u: {return enamel(ophanimWatch(x,rim,r));}
+        default: {}
+    }
     let t=s.orbit.x;
     let band=0.671*r.x+0.737*r.y;
     let strip=pin(band-0.59-0.17*sin(t*0.127),0.098);
@@ -194,6 +287,7 @@ fn rotateJoint(j:Joint, angles:vec3f)->Joint {
         if x.finish==5u {c+=ice*glint*sq(x.aura);}
         if x.finish==3u {c*=0.417+0.721*x.aura;}
     }
+    if x.scene==80u {c=khepriInlay(x,c,rim,r);}
     if x.scene==72u && x.finish==5u {c=hourDust(x,light,rim,edge);}
     if x.scene==71u {
         if x.finish==2u {c=motherOfPearl(x.local,r,rim,light,x.aura);}
@@ -209,8 +303,21 @@ fn rotateJoint(j:Joint, angles:vec3f)->Joint {
             c+=gold*sq(x.aura)+vec3f(0.041,0.071,0.213)*strip;
         }
     }
-    let alpha=1.-smoothstep(0.843,0.996,x.air);
-    return vec4f(0.5*sqrt(min(c,vec3f(4.))),1.)*alpha;
+    if x.scene==85u {c=hartGilt(x,c,rim,r);}
+    if x.scene==88u {c=offeringSkin(x,c,rim,r);}
+    if x.scene==92u {c=hypnosPatina(x,c,rim,r);}
+    if x.scene==95u {c=zephyrPearl(x,c,rim);}
+    if x.scene==96u {c=villarceauGilt(x,c,rim,r);}
+    if x.scene==97u {c=minoPatina(x,c,rim,r);}
+    if x.scene==101u {c=pagodaGlaze(x,c,rim,r);}
+    if x.scene==103u {c=odoWings(x,c,rim,r);}
+    if x.scene==106u {c=radioGlass(x,c,rim,r);}
+    if x.scene==109u {c=musicBrass(x,c,rim,r);}
+    if x.scene==112u {c=bloodGlass(x,c,rim,r);}
+    if x.scene==113u {c=pilgrimGilt(x,c,rim,r);}
+    let film=x.scene==103u && x.finish==5u;
+    let alpha=select(1.-smoothstep(0.843,0.996,x.air),0.611+0.369*rim,film);
+    return enamel(c)*alpha;
 }
 
 fn projectedSample(uv:vec2f,id:u32)->vec4f {

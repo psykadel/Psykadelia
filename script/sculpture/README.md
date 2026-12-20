@@ -13,3 +13,5 @@ blender --background --factory-startup --disable-autoexec --python-exit-code 1 -
 The last command compares every mesh byte for byte without writing anything. Add a name before `--verify` to check just one. Review the final appearance with music in the app. It lights and animates the pieces independently of the Blender inspection lighting.
 
 `bake.py` evaluates geometry, converts it to Y-up and packs shared 16-byte vertices and 16-bit triangle indices. The four final bytes of a vertex select the material, motion group, part and variation used by `engine/src/sculpture.wgsl`. Keep these codes and the mesh reader in `engine/src/models.rs` in sync.
+
+Flexible parts may use a Blender point attribute named `path_u` for the distance along the curve from 0 to 1. It replaces the variation byte on those vertices. In Octave each sucker shares the value of its parent cross-section, so it follows the same bend.

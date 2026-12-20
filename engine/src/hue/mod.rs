@@ -1,5 +1,5 @@
 //! Optional local Hue Entertainment session, shared by both native hosts.
-//! Constructed only by a click on Hue. No network or keychain work on launch.
+//! Only reconnect a previously selected area. Discovery and pairing UI stay manual.
 mod bridge;
 #[cfg(any(target_os = "macos", test))]
 mod ffi;
@@ -56,6 +56,7 @@ enum Action {
     Pair(Bridge),
     Start(String),
     Off,
+    Suspend,
     Lighting(Settings),
 }
 
@@ -112,12 +113,18 @@ pub struct Controller {
 
 impl Controller {
     pub fn open(input: &Input) -> Self {
-        Self::open_with(input, None, None)
+        Self::open_with(input, None, None, false)
     }
+
+    pub fn resume(input: &Input) -> Self {
+        Self::open_with(input, None, None, true)
+    }
+
     fn open_with(
         input: &Input,
         initial: Option<Preferences>,
         save_prefs: Option<SavePreferences>,
+        resume: bool,
     ) -> Self {
         let (tx, commands) = channel::unbounded_channel();
         let (events, rx) = mpsc::channel();
@@ -133,7 +140,11 @@ impl Controller {
                         match Preferences::restore(initial, save_prefs, || load("preferences")) {
                             Ok(prefs) => prefs,
                             Err(message) => {
-                                let _ = events.send(View::message(message));
+                                let _ = events.send(if resume {
+                                    View::default()
+                                } else {
+                                    View::message(message)
+                                });
                                 return;
                             }
                         };
@@ -142,7 +153,7 @@ impl Controller {
                         save_prefs,
                         ..Default::default()
                     };
-                    rt.block_on(worker.run(input, commands, events));
+                    rt.block_on(worker.run(input, commands, events, resume));
                 }
             })
             .ok();
@@ -151,9 +162,11 @@ impl Controller {
             rx,
             thread,
             view: View::default(),
-            busy: false,
+            busy: true,
         };
-        controller.send(Action::Discover);
+        if !resume {
+            controller.send(Action::Discover);
+        }
         controller
     }
     fn send(&mut self, action: Action) {
@@ -166,8 +179,8 @@ impl Controller {
             }
         }
     }
-    pub fn off(&mut self) {
-        self.send(Action::Off)
+    pub fn suspend(&mut self) {
+        self.send(Action::Suspend)
     }
     pub fn poll(&mut self) -> bool {
         match self.rx.try_recv() {
@@ -201,12 +214,24 @@ type SavePreferences = extern "C" fn(*const c_char);
 #[derive(Clone, Default, Serialize, Deserialize)]
 struct Preferences {
     bridge: String,
-    #[cfg(windows)]
-    area: String,
-    #[serde(default)]
-    cap_brightness: bool,
+    // Legacy "area" was retained even after Off. Only a new, successful
+    // selection should opt that area into automatic reconnection.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    resume_area: String,
+    #[serde(flatten)]
+    lighting: Settings,
 }
 impl Preferences {
+    fn can_resume(&self) -> bool {
+        self.bridge.len() == 16
+            && self.bridge.bytes().all(|b| b.is_ascii_hexdigit())
+            && bridge::valid_id(&self.resume_area)
+    }
+
+    fn saved_bridge(&self, bridges: Vec<Bridge>) -> Option<Bridge> {
+        bridges.into_iter().find(|b| b.id == self.bridge)
+    }
+
     fn restore(
         initial: Option<Self>,
         save_prefs: Option<SavePreferences>,
@@ -321,9 +346,6 @@ impl Session {
 struct Worker {
     prefs: Preferences,
     save_prefs: Option<SavePreferences>,
-    // Per-launch choices survive menu refreshes and area changes.
-    level: Level,
-    spatial: Spatial,
     client: Option<Arc<Client>>,
     areas: Vec<Area>,
     session: Option<Session>,
@@ -331,17 +353,11 @@ struct Worker {
 
 impl Worker {
     fn lighting(&self) -> Settings {
-        Settings {
-            level: self.level,
-            spatial: self.spatial,
-            cap_brightness: self.prefs.cap_brightness,
-        }
+        self.prefs.lighting
     }
 
     fn set_lighting(&mut self, settings: Settings) {
-        self.level = settings.level;
-        self.spatial = settings.spatial;
-        self.prefs.cap_brightness = settings.cap_brightness;
+        self.prefs.lighting = settings;
         if let Some(s) = &self.session {
             let _ = s.control.send(Some(settings));
         }
@@ -442,9 +458,7 @@ impl Worker {
         if areas.is_empty() {
             return Err("Create an Entertainment area in the Philips Hue app, then try again.");
         }
-        if self.prefs.bridge != bridge.id {
-            #[cfg(windows)]
-            self.prefs.area.clear();
+        if self.prefs.resume_area.is_empty() && self.prefs.bridge != bridge.id {
             self.prefs.bridge = bridge.id;
             self.prefs.persist(self.save_prefs).await?;
         }
@@ -456,14 +470,17 @@ impl Worker {
     async fn act(&mut self, input: &Arc<Shared>, action: Action) -> Result<View> {
         match action {
             Action::Lighting(settings) => {
-                let cap_changed = self.prefs.cap_brightness != settings.cap_brightness;
-                self.set_lighting(settings);
-                if cap_changed {
+                if settings != self.lighting() {
+                    self.set_lighting(settings);
                     self.prefs.persist(self.save_prefs).await?;
                 }
             }
-            Action::Off => {
+            Action::Off | Action::Suspend => {
                 self.stop().await;
+                if matches!(action, Action::Off) && !self.prefs.resume_area.is_empty() {
+                    self.prefs.resume_area.clear();
+                    self.prefs.persist(self.save_prefs).await?;
+                }
                 if self.client.is_none() {
                     return Ok(View::default());
                 }
@@ -510,18 +527,45 @@ impl Worker {
                     client.stop_owned(&id).await;
                     return Err(STOPPED);
                 }
-                #[cfg(windows)]
-                {
-                    self.prefs.area = id.clone();
-                }
                 let (control, rx) = watch::channel(Some(self.lighting()));
-                let task = tokio::spawn(Session::run(input.clone(), client, area, dtls, rx));
-                self.session = Some(Session { id, control, task });
-                #[cfg(windows)]
-                self.prefs.persist(self.save_prefs).await?;
+                let task =
+                    tokio::spawn(Session::run(input.clone(), client.clone(), area, dtls, rx));
+                self.session = Some(Session {
+                    id: id.clone(),
+                    control,
+                    task,
+                });
+                self.remember_area(client.bridge_id(), id).await?;
             }
         }
         Ok(self.menu(false))
+    }
+
+    async fn remember_area(&mut self, bridge: &str, area: String) -> Result<()> {
+        if self.prefs.bridge != bridge || self.prefs.resume_area != area {
+            self.prefs.bridge = bridge.to_owned();
+            self.prefs.resume_area = area;
+            self.prefs.persist(self.save_prefs).await?;
+        }
+        Ok(())
+    }
+
+    fn resume_action(&self) -> Option<Action> {
+        self.areas
+            .iter()
+            .find(|area| area.id == self.prefs.resume_area)
+            .map(|area| Action::Start(area.id.clone()))
+    }
+
+    async fn prepare_resume(&mut self) -> Result<Action> {
+        let bridge = self
+            .prefs
+            .saved_bridge(bridge::discover().await?)
+            .ok_or(STOPPED)?;
+        // Never present a pairing sheet, switch bridges, or substitute an
+        // area with a similar name. The regular Start path checks ownership.
+        self.connect(bridge, false).await?;
+        self.resume_action().ok_or(STOPPED)
     }
 
     async fn run(
@@ -529,7 +573,27 @@ impl Worker {
         input: Arc<Shared>,
         mut commands: channel::UnboundedReceiver<Action>,
         events: mpsc::Sender<View>,
+        resume: bool,
     ) {
+        if resume {
+            if !self.prefs.can_resume() {
+                let _ = events.send(View::default());
+                return;
+            }
+            // Sleep or quit can cancel discovery. Once Start is sent we
+            // must finish the ownership check and release the area normally.
+            let target = tokio::select! {
+                biased;
+                _ = commands.recv() => Err(STOPPED),
+                target = self.prepare_resume() => target,
+            };
+            if let Ok(action) = target {
+                let _ = self.act(&input, action).await;
+            }
+            // Failure is quiet. Keep Off and Refresh available if the saved
+            // bridge is offline, and retry only on a new launch or by hand.
+            let _ = events.send(self.menu(false));
+        }
         loop {
             let finished = async {
                 match self.session.as_mut() {
@@ -544,7 +608,7 @@ impl Worker {
                 }
                 next = commands.recv() => {
                     let Some(action) = next else { break };
-                    if commands.is_closed() { break }
+                    if commands.is_closed() && !matches!(action, Action::Off | Action::Lighting(_)) { break }
                     self.act(&input, action).await
                 }
             };

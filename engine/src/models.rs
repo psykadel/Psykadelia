@@ -1,6 +1,8 @@
 //! Project Blender sculptures and spectral traces. Draw only the active ones, in the same sorted
 //! order as the two world passes. Each projection has its own color layer so
 //! our full-screen refraction, music and transitions can bend both pictures.
+#[path = "attractor.rs"]
+mod attractor;
 use super::{group, shaders};
 use wgpu::{util::DeviceExt, *};
 
@@ -9,7 +11,7 @@ const DEPTH: TextureFormat = TextureFormat::Depth24Plus;
 const STRIDE: usize = 16;
 const WIDTH: u32 = 960;
 const HEIGHT: u32 = 768;
-const TRACES: [u32; 3] = [75, 78, 81];
+const TRACES: [u32; 11] = [75, 78, 81, 91, 99, 105, 113, 115, 119, 129, 136];
 const ART: &[(u32, &[u8])] = &[
     (17, include_bytes!("sculptures/strix.mesh")),
     (28, include_bytes!("sculptures/draco.mesh")),
@@ -27,6 +29,36 @@ const ART: &[(u32, &[u8])] = &[
     (76, include_bytes!("sculptures/nautilus.mesh")),
     (77, include_bytes!("sculptures/sandglass.mesh")),
     (80, include_bytes!("sculptures/scorpio.mesh")),
+    (85, include_bytes!("sculptures/khepri.mesh")),
+    (87, include_bytes!("sculptures/octave.mesh")),
+    (90, include_bytes!("sculptures/hart.mesh")),
+    (93, include_bytes!("sculptures/offering.mesh")),
+    (94, include_bytes!("sculptures/starling.mesh")),
+    (97, include_bytes!("sculptures/hypnos.mesh")),
+    (100, include_bytes!("sculptures/zephyr.mesh")),
+    (101, include_bytes!("sculptures/villarceau.mesh")),
+    (102, include_bytes!("sculptures/minogame.mesh")),
+    (103, include_bytes!("sculptures/foxfire.mesh")),
+    (106, include_bytes!("sculptures/pagoda.mesh")),
+    (108, include_bytes!("sculptures/odonata.mesh")),
+    (111, include_bytes!("sculptures/radiolaria.mesh")),
+    (112, include_bytes!("sculptures/tessera.mesh")),
+    (114, include_bytes!("sculptures/nocturne.mesh")),
+    (117, include_bytes!("sculptures/chiroptera.mesh")),
+    (118, include_bytes!("sculptures/walker.mesh")),
+    (120, include_bytes!("sculptures/dionaea.mesh")),
+    (121, include_bytes!("sculptures/redwood.mesh")),
+    (122, include_bytes!("sculptures/systole.mesh")),
+    (123, include_bytes!("sculptures/organ.mesh")),
+    (125, include_bytes!("sculptures/whirl.mesh")),
+    (126, include_bytes!("sculptures/habitat.mesh")),
+    (127, include_bytes!("sculptures/vinyl.mesh")),
+    (128, include_bytes!("sculptures/hippocampus.mesh")),
+    (130, include_bytes!("sculptures/ascent.mesh")),
+    (132, include_bytes!("sculptures/memento.mesh")),
+    (133, include_bytes!("sculptures/actinia.mesh")),
+    (135, include_bytes!("sculptures/aerostat.mesh")),
+    (137, include_bytes!("sculptures/ophanim.mesh")),
 ];
 
 struct Mesh {
@@ -82,6 +114,11 @@ impl Models {
                     instances: match world {
                         55 => 8,
                         71 => 12,
+                        94 => 672,
+                        103 => 12,
+                        121 => 23,
+                        128 => 2,
+                        135 => 3,
                         _ => 1,
                     },
                     vertices: buffer(points, BufferUsages::VERTEX),
@@ -166,7 +203,19 @@ impl Models {
             target(COLOR, 1, 4, TextureUsages::empty()).create_view(&Default::default());
         let depth = target(DEPTH, 1, 4, TextureUsages::empty()).create_view(&Default::default());
         let pens = super::pipeline(d, stages, "drawSound", "silverInk", COLOR, true, None);
-        let history = group(d, &pens, &motion);
+        let path = buffer(
+            bytemuck::cast_slice(&attractor::trajectory()),
+            BufferUsages::STORAGE,
+        );
+        let history = group(
+            d,
+            &pens,
+            &[
+                (0, scene.as_entire_binding()),
+                (1, music.as_entire_binding()),
+                (15, path.as_entire_binding()),
+            ],
+        );
         Self {
             meshes,
             pens,
@@ -238,8 +287,8 @@ impl Models {
             pass.set_bind_group(0, &self.inputs, &[]);
             pass.set_vertex_buffer(0, mesh.vertices.slice(..));
             pass.set_index_buffer(mesh.indices.slice(..), IndexFormat::Uint16);
-            // Four low bits select one of the repeats of this model.
-            let base = id * 16;
+            debug_assert!(mesh.instances <= super::MODEL_INSTANCES);
+            let base = id * super::MODEL_INSTANCES;
             pass.draw_indexed(0..mesh.count, 0, base..base + mesh.instances);
         }
     }

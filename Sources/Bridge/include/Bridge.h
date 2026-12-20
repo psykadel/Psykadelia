@@ -12,12 +12,12 @@ Input *tide_input(void);
 void tide_free(Input *);
 typedef struct HueController HueController;
 // Only non-secret preferences cross this boundary. The callback runs on the Hue worker.
-HueController *tide_hue_open(const Input *, const char *preferences,
+HueController *tide_hue_open(const Input *, const char *preferences, uint8_t resume,
                              void (*savePreferences)(const char *));
 char *tide_hue_poll(HueController *);
 void tide_hue_release(char *);
 void tide_hue_choose(HueController *, size_t index);
-void tide_hue_off(HueController *);
+void tide_hue_suspend(HueController *);
 void tide_hue_close(HueController *);
 Meter tide_meter(const Input *);
 void tide_push(const Input *, const float *lr, size_t frames, uint32_t rate, double end);
