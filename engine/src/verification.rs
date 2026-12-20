@@ -364,7 +364,7 @@ fn callback_boundaries_preserve_rhythm_and_scene_timing() {
     let mut uneven = Analyzer::new(48000.);
     let mut changed = false;
     let mut n = 0;
-    for _ in 0..144 {
+    for _ in 0..240 {
         let frames: [_; 4096] = std::array::from_fn(|i| {
             let t = ((n + i) % 24000) as f32 / 48000.;
             let low = (std::f32::consts::TAU * 52. * t).sin() * (-9. * t).exp();

@@ -426,7 +426,41 @@ fn mountedSheet(pt:vec2f,open:vec2f,x:f32,z:f32,pressure:f32,broad:f32)->vec2f{
     let blown=pt+wind/aspect;
     let over=max(abs(blown)-0.74,vec2f(0.));
     let soft=blown-sign(blown)*over*over/(0.29+over);
-    return mix(open,soft,mount.x*(1.-0.331*z));
+    return mix(open,soft,mount.x*(1.-0.331*z)*(1.-0.74*s.sheet.y));
+}
+
+// Both halves of the spectrum meet at the treble seam. Keep the newest
+// samples on the inner rim. Each older row travels out along a curved
+// axis, so a bass hit opens the mouth and then runs down the walls.
+fn wrappedSpectrum(x:f32,z:f32,pressure:f32,broad:f32)->vec3f {
+    let t=s.orbit.x;
+    let tunnel=s.wrap.y;
+    let petals=s.wrap.z;
+    let bank=s.wrap.w;
+    let a=PI*x;
+    let rib=mix(cos(3.*a+0.39*t-3.7*z),cos(6.*a-0.51*t+4.2*z),petals);
+    let curl=sin(2.*a-0.27*t+2.71*z);
+    let note=flexNote(pressure)+0.083*broad;
+    let twist=bank*(0.63+1.57*z)+0.22*curl+0.27*sin(0.31*t);
+    let angle=a+twist+lean();
+    let ray=vec2f(sin(angle),-cos(angle));
+    let shell=0.47+0.41*z+0.134*rib+0.12*curl+0.89*note;
+    let throat=(0.236+0.045*rib+0.044*curl)*exp(2.51*z)+0.81*note;
+    let radius=mix(shell,throat,tunnel);
+    let tilt=cos(a+2.54*z+0.21*t);
+    let wide=1.16+0.29*tilt*(1.-tunnel);
+    let bent=vec2f(0.26*sin(0.42*t-3.71*z),0.18*cos(0.37*t+3.25*z));
+    let axis=bent*(0.23+tunnel)*(1.-z)+0.15*z*s.poise.xy;
+    // Fold opposite quadrants across one another. A quarter-turn keeps
+    // the bass and treble at the two outer tips, clear of the crossover.
+    let braid=(1.-tunnel)*smoothstep(-0.16,0.54,-bank);
+    let loopAngle=a+0.41*curl+0.81*z;
+    let loopXY=vec2f(1.65*cos(loopAngle),0.83*sin(2.*loopAngle));
+    let ribbon=turn(loopXY,0.31*sin(0.34*t)+0.73*(z-0.5));
+    let p=axis+radius*mix(ray*vec2f(wide,0.91+0.14*tilt),ribbon,braid);
+    let aspect=s.view.x/s.view.y;
+    let fit=vec2f(1./aspect,1.)*min(aspect,1.);
+    return vec3f(center()*0.54+fit*p,1.47*z-0.69+0.29*tilt);
 }
 
 // Each row is a different instant of the spectrum. The newest row
@@ -563,17 +597,28 @@ fn tide(u:f32,z:f32) -> Point {
     pt.x+=0.031*info.w*balance*min(1.,s.view.y/s.view.x)*(1.-zeta)*s.transport.w;
     let cave = worldWeight(46.);
     if cave>0. {pt=grottoFit(pt,cave);}
-    let sheet=s.sheet.x;
+    // Preserve the contours of worlds where the grid itself carries
+    // the engraved artwork. Their native shapes already enclose space.
+    let hero = sculptureWeight();
+    let wrap=s.wrap.x*(1.-0.77*hero);
+    let sheet=max(s.sheet.x,wrap);
     var depth=fold.pos.z;
     if sheet>0. {
         // A second, broader ridge travels across the grid in one second.
         // At z=0 both taps use the current FFT, with no temporal averaging.
         let relief=detailHistory(q,z*60.*s.style.w).w;
-        let open=spectrumSheet(x,z,pressure,relief);
-        let weight=sheet*(0.72+0.16*z+0.11*abs(s.sheet.z));
-        let drape=mountedSheet(pt,open.xy,x,z,pressure,relief);
-        pt=mix(pt,drape,weight);
-        depth=mix(depth,open.z,weight);
+        if s.sheet.x>0. && wrap<1. {
+            let open=spectrumSheet(x,z,pressure,relief);
+            let weight=s.sheet.x*(0.72+0.16*z+0.11*abs(s.sheet.z));
+            let drape=mountedSheet(pt,open.xy,x,z,pressure,relief);
+            pt=mix(pt,drape,weight);
+            depth=mix(depth,open.z,weight);
+        }
+        if wrap>0. {
+            let shell=wrappedSpectrum(x,z,pressure,relief);
+            pt=mix(pt,shell.xy,wrap);
+            depth=mix(depth,shell.z,wrap);
+        }
     }
     // The flight already eases in and out. A second S-curve compressed
     // the visible change into a short lurch on either side of the peak.
@@ -603,7 +648,6 @@ fn tide(u:f32,z:f32) -> Point {
     // Saturated threads have less white light to carry a pan. Increase
     // their left/right contrast while leaving centred sounds unchanged.
     let liftSide=1.+(0.71+0.25*s.silks[0].w)*gate*pan;
-    let hero = sculptureWeight();
     // The two fish carry independent spectra. Fade both the thread and
     // reflected accents across the hidden bridge between their mouths.
     let fish=mix(1.,smoothstep(0.015,0.033,q),worldWeight(19.));
@@ -612,7 +656,8 @@ fn tide(u:f32,z:f32) -> Point {
     let step=fract(q*3.);
     let bird=mix(1.,smoothstep(0.012,0.031,q),worldWeight(47.));
     let connected=bird*fish*mix(1.,smoothstep(0.032,0.069,min(step,1.-step)),worldWeight(44.));
-    let presence = mix(1.-smoothstep(0.91,1.,q),1.,hero)*(0.17+0.83*live)*connected;
+    let join=wrap*wrap;
+    let presence = mix(mix(1.-smoothstep(0.91,1.,q),1.,hero)*connected,1.,join)*(0.17+0.83*live);
     let flare = 0.5+0.5*cos(13.1*q-5.312*z+0.61*flow+1.07*curl);
     // A pitch keeps its colour on both wings. The older rows travel
     // through the same gradient with a delay, like oil on a folded film.
@@ -646,8 +691,10 @@ fn tide(u:f32,z:f32) -> Point {
     }
     let dye=silkAt(phase+0.18*z+0.056*flare);
     let satin=mix(dye,pearl,0.032+0.19*attack+0.13*spec);
-    let glow=(0.18+0.23*level+0.29*attack+0.12*spec)*(1.-smoothstep(0.26,1.,z));
-    let yarn=satin*(glow+0.54*edge)*presence*liftSide+shine;
+    let fade=mix(smoothstep(0.26,1.,z),smoothstep(0.58,1.,z),wrap*s.wrap.y);
+    let glow=(0.18+0.23*level+0.29*attack+0.12*spec)*(1.-fade);
+    let gain=1.-0.19*wrap*(1.-edge)*(1.-s.wrap.y);
+    let yarn=(satin*(glow+0.54*edge)*presence*liftSide+shine)*gain;
     let gold=vec3f(1.78,0.671,0.083);
     let core=select(satin,gold,s.flight.x==1. || s.flight.x==3.);
     let thread=mix(core,dye,smoothstep(0.,0.69,z))*(0.21+0.31*level+0.87*edge);

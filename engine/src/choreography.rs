@@ -14,9 +14,11 @@ mod refrain;
 use crate::harmony::Harmony;
 pub const WORLDS: usize = 138;
 pub const CROSSINGS: usize = 12;
-// Only stretch the time between cues. Beat tracking, accent windows and
-// movement inside each world stay in real audio seconds.
-const SCENE_TIME_SCALE: f32 = 2.;
+// Measure from the start of one crossing to the next. Even at maximum
+// drive, allow at least 24.77 s between cues after the opening, including
+// the 6–7.5 s fold. The wait for a musical accent doesn't scale with it.
+// Beat tracking, accent windows and in-scene movement use real audio time.
+const SCENE_TIME_SCALE: f32 = 4.4;
 
 #[derive(Default, Clone, Copy, Debug)]
 pub struct Journey {
@@ -96,7 +98,6 @@ pub struct Conductor {
     beat: u32,
     reserve: Option<u32>,
     expiry: f32,
-    reset: bool,
     lead: f32,
     attacks: f32,
     darkness: f32,
@@ -814,8 +815,8 @@ impl Conductor {
                 self.mean = [0.; 6];
                 self.lead = 0.;
                 self.attacks = 0.;
+                // Give the scene a full turn when playback resumes.
                 self.length = 0.;
-                self.reset = true;
                 self.reserve = None;
             }
             return;
@@ -871,13 +872,11 @@ impl Conductor {
             return;
         }
 
-        let intro = self.count == 0 || self.reset;
+        let intro = self.count == 0;
         let drive = j.climate[1];
         let pace = (r.bpm / 120. - 1.).clamp(-0.33, 0.42) * r.lock;
         let character = (self.count as f32 * 2.37 + j.warmth + 0.98 * j.climate[0]).sin();
-        let nominal = if self.reset && self.count > 0 {
-            1.57
-        } else if intro {
+        let nominal = if intro {
             3.39 - 0.411 * drive
         } else {
             12.08 + 1.86 * character - 2.95 * drive - 1.6 * pace + 0.51 * self.singing
@@ -920,7 +919,6 @@ impl Conductor {
             accent || r.turn > 0.51 || voice.inflection.release > 0.44
         };
         if cadence || self.eligible > 2.44 {
-            self.reset = false;
             j.next = self.choose(r, j);
             let index = j.next as usize;
             j.appearance[1] = self.tour.visits[index];
@@ -961,7 +959,7 @@ mod tests {
         r.dynamics.drop = 1.;
         let mut launches = Vec::new();
         let mut arrivals = 0;
-        for tick in 1..=4100 {
+        for tick in 1..=8200 {
             let (from, to) = (j.current, j.next);
             c.step(
                 &r,
@@ -982,11 +980,11 @@ mod tests {
             }
         }
         // A sustained drop holds the energy at 0.21. The first possible
-        // cues are 6.61 seconds into the opening and 13.08 seconds apart.
-        assert!((660..=662).contains(&launches[0]));
+        // cues are 14.54 seconds into the opening and 28.77 seconds apart.
+        assert!((1453..=1455).contains(&launches[0]));
         assert!(launches
             .windows(2)
-            .all(|t| (1307..=1309).contains(&(t[1] - t[0]))));
+            .all(|t| (2876..=2878).contains(&(t[1] - t[0]))));
         assert_eq!(arrivals, 3);
     }
 
@@ -1010,7 +1008,7 @@ mod tests {
                 j,
             )
         };
-        for _ in 0..2400 {
+        for _ in 0..4000 {
             tick(&mut c, &mut j, &r);
             if j.mix > 0.17 {
                 break;
@@ -1026,6 +1024,19 @@ mod tests {
         assert_eq!(j.current, arrival);
         assert_eq!(j.mix, 0.);
         assert!(j.climate.iter().all(|k| k.abs() < 0.001));
+
+        // A loud restart must not cut the newly arrived scene short.
+        r.life = 1.;
+        r.turn = 1.;
+        r.dynamics.drop = 1.;
+        for _ in 0..4800 {
+            tick(&mut c, &mut j, &r);
+            assert_eq!(j.next, arrival);
+        }
+        for _ in 0..1200 {
+            tick(&mut c, &mut j, &r);
+        }
+        assert_ne!(j.next, arrival);
     }
 
     #[test]
@@ -1056,7 +1067,7 @@ mod tests {
             let mut previous = 0;
             let mut seen = [false; WORLDS];
             seen[0] = true;
-            for i in 0..WORLDS * 10000 {
+            for i in 0..WORLDS * 14000 {
                 c.step(
                     &r,
                     &[0.; 128],
@@ -1070,8 +1081,11 @@ mod tests {
                     if choices[variant] == 0 {
                         choices[variant] = j.current;
                     }
-                    assert!(i > 1000);
+                    assert!(i > 2300);
                     previous = j.current;
+                    if seen.iter().all(|&v| v) {
+                        break;
+                    }
                 }
                 assert!((0.0..=1.).contains(&j.mix));
             }

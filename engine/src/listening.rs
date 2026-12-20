@@ -82,15 +82,17 @@ impl Show {
                 );
             }
         }
+        // Check variety over four tracks at the longer scene cadence.
+        const WINDOW: f64 = 384.;
         let mut windows = Vec::new();
         let mut max_exposures = 0;
         for (i, t) in self.starts.iter().enumerate() {
-            if t + 192. > *self.starts.last().unwrap() {
+            if t + WINDOW > *self.starts.last().unwrap() {
                 break;
             }
             let mut counts = [0; WORLDS];
             for k in i..self.order.len() {
-                if self.starts[k] >= t + 192. {
+                if self.starts[k] >= t + WINDOW {
                     break;
                 }
                 counts[self.order[k]] += 1;
@@ -99,7 +101,10 @@ impl Show {
             windows.push(counts.iter().filter(|&&n| n > 0).count());
         }
         let mut spans: Vec<_> = self.starts.windows(2).map(|s| s[1] - s[0]).collect();
-        println!("cues={} total={distinct} covered_at={coverage} bar={} beat={} played={} recalls={} gates={:?} per192s_min={} max_repeats={} gap_s_p50={:.2} gap_s_p95={:.2} analysis_us_p99={:.1}", self.order.len(),self.down,self.grid,self.onsets,self.echoes,self.gateways,windows.iter().min().unwrap(),max_exposures, super::percentile(&mut spans,0.5),super::percentile(&mut spans,0.95),super::percentile(&mut self.timings,0.99));
+        let mean = spans.iter().sum::<f64>() / spans.len() as f64;
+        println!("cues={} total={distinct} covered_at={coverage} bar={} beat={} played={} recalls={} gates={:?} per{WINDOW}s_min={} max_repeats={} gap_s_mean={mean:.2} gap_s_p50={:.2} gap_s_p95={:.2} analysis_us_p99={:.1}", self.order.len(),self.down,self.grid,self.onsets,self.echoes,self.gateways,windows.iter().min().unwrap(),max_exposures, super::percentile(&mut spans,0.5),super::percentile(&mut spans,0.95),super::percentile(&mut self.timings,0.99));
+        // The same arrangements previously averaged 17 s between cues.
+        assert!((29.0..=39.0).contains(&mean), "mean scene interval {mean}");
         println!("visits={seen:?}");
         println!("entrances={shapes:?}");
         assert!(shapes.iter().all(|&n| n > 0));
@@ -125,11 +130,11 @@ fn long_set() {
     let mut player = Analyzer::new(RATE as f32);
     let mut show = Show::default();
     let mut ticks = 0;
-    // Each nine-track set produces about 58 scene cues. Budget five per
+    // Each nine-track set produces about 30 scene cues. Budget three per
     // track so the test still reaches a reprise as the catalogue grows.
     // Only change the samples. Never restart analysis between tracks.
     let set = [0, 1, 2, 1, 0, 2, 2, 0, 1];
-    let sets = (WORLDS + 1).div_ceil(5 * set.len()).max(2);
+    let sets = (WORLDS + 1).div_ceil(3 * set.len()).max(2);
     for (i, song) in set.into_iter().enumerate().cycle().take(sets * set.len()) {
         let pcm = &pieces[song];
         let speed = [1.0, 1.0, 1.0, 0.913, 1.13, 0.939, 1.121, 1., 1.][i];
@@ -172,7 +177,9 @@ fn same_song_different_openings() {
         a.music.journey = Journey::opening(id);
         let mut cues = Vec::new();
         let mut previous = id;
-        for (i, block) in passage.chunks_exact(HOP).enumerate() {
+        // Repeat the same minute to cover at least three widely spaced cues.
+        let minute = passage.chunks_exact(HOP);
+        for (i, block) in minute.clone().chain(minute).enumerate() {
             a.push(block, (i + 1) as f64 * STEP);
             let j = a.music.journey;
             if j.next != previous {
@@ -212,7 +219,7 @@ fn sixty_starts() {
     for (index, pcm) in pieces().into_iter().enumerate() {
         let mut count = [0u32; WORLDS];
         for take in 0..20 {
-            let skip = (pcm.len() - RATE * 16) * take / 19;
+            let skip = (pcm.len() - RATE * 24) * take / 19;
             let mut a = Analyzer::new(RATE as f32);
             for (i, block) in pcm[skip..].chunks_exact(HOP).enumerate() {
                 let t = (i + 1) as f64 * STEP;

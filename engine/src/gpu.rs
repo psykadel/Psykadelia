@@ -457,6 +457,7 @@ struct Scene {
     wheel: [f32; 4],
     dream: [f32; 4],
     sheet: [f32; 4],
+    wrap: [f32; 4],
     flight: [f32; 4],
     camera: [f32; 4],
     descent: [f32; 4],
@@ -1307,6 +1308,7 @@ impl Visual for SpectralTide {
             tone: j.movement.tone,
             dream: dream_cues(m, motion),
             sheet: sheet_cues(m, motion),
+            wrap: wrap_cues(m, motion),
             flight,
             camera,
             descent: j.descent.view(motion, r.life),
@@ -1509,8 +1511,27 @@ fn scene_offset(m: &Music) -> f32 {
     offset(j.current) * (1. - blend) + offset(j.next) * blend
 }
 
-// The phrase clock opens the grid, then gives the original contour time
-// on its own. Scene changes steer the folds without restarting the cycle.
+// Wrap the grid independently of scene changes. Let the radius sweep from
+// a tight shell to a deep tunnel and back on a different musical clock.
+fn wrap_cues(m: &Music, motion: f32) -> [f32; 4] {
+    let r = &m.rhythm;
+    if motion < 0.5 || r.life <= 0. {
+        return [0.; 4];
+    }
+    let t = r.travel;
+    let phrase = r.phrase;
+    let shift = scene_offset(m);
+    let turn = 0.146 * phrase + 0.035 * t - 0.52 + 0.29 * (0.117 * t).sin();
+    let entry = smooth(0., 4.2, t + phrase) * smooth(0., 0.28, r.life);
+    let wrap = entry * smooth(-0.91, -0.06, turn.cos());
+    let depth = (0.207 * t + 0.082 * phrase - 1.71).sin();
+    let tunnel = smooth(-0.63, 0.72, depth + 0.39 * shift);
+    let petals = smooth(-0.8, 0.8, (0.19 * t + 1.24).sin() - 0.24 * shift);
+    let bank = 0.59 * (0.119 * phrase + 0.31 - 1.34 * shift).cos() + 0.41 * shift;
+    [wrap, tunnel, petals, bank]
+}
+
+// Scene changes steer the folds without restarting the cycle.
 fn sheet_cues(m: &Music, motion: f32) -> [f32; 4] {
     let r = &m.rhythm;
     if motion < 0.5 || r.life <= 0. {
@@ -1693,6 +1714,41 @@ fn activity(m: &Music, time: f32, motion: f32) -> Activity {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn spectrum_wraps_for_most_phrases_with_slow_returns_to_the_scene() {
+        let mut m = Music::default();
+        assert_eq!(wrap_cues(&m, 1.), [0.; 4]);
+        m.rhythm.life = 1.;
+        for speed in [0.48, 0.89, 1.45] {
+            let mut previous = [0.; 4];
+            let (mut closed, mut native, mut deep) = (0, 0, 0);
+            const FRAMES: usize = 180 * 60;
+            for frame in 0..FRAMES {
+                m.rhythm.phrase = frame as f32 / 60.;
+                m.rhythm.travel = speed * m.rhythm.phrase;
+                let pose = wrap_cues(&m, 1.);
+                if frame > 0 {
+                    for (a, b) in pose.iter().zip(previous) {
+                        assert!((a - b).abs() < 0.016);
+                    }
+                }
+                closed += usize::from(pose[0] > 0.9);
+                native += usize::from(pose[0] < 0.05);
+                deep += usize::from(pose[0] > 0.9 && pose[1] > 0.8);
+                previous = pose;
+            }
+            assert!(closed > FRAMES / 2 && native > FRAMES / 10);
+            assert!(deep > FRAMES / 8);
+        }
+        assert_eq!(wrap_cues(&m, 0.), [0.; 4]);
+        m.journey.next = 85;
+        m.journey.mix = 1.;
+        let arriving = wrap_cues(&m, 1.);
+        m.journey.current = 85;
+        m.journey.mix = 0.;
+        assert_eq!(arriving, wrap_cues(&m, 1.));
+    }
 
     #[test]
     fn spectrum_sheet_opens_and_returns_to_the_live_contour() {

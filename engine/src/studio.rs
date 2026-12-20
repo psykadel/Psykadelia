@@ -784,9 +784,8 @@ fn afterimage_track() {
         percentile(&mut times, 0.99)
     );
     assert!(rms > 0.06 && peak <= 0.92);
-    // At musical pacing a 96 s track should play at least as many
-    // distinct scenes as it did before the expanded repertoire.
-    assert!(count >= 7);
+    // Include the opening and let each scene settle before the next cue.
+    assert!((3..=5).contains(&count));
     assert!(accurate as f32 / timed as f32 > 0.85);
 }
 
@@ -842,7 +841,7 @@ fn afterimage_dynamics() {
         );
         assert!(fraction > 0.85);
         if db >= -24. {
-            assert!(seen.iter().filter(|v| **v).count() >= 7);
+            assert!((3..=5).contains(&seen.iter().filter(|v| **v).count()));
         }
     }
 }

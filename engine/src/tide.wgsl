@@ -8,7 +8,7 @@ struct Scene {
     chord:vec4f, tonality:vec4f, notes:array<vec4f,3>, upper:array<vec4f,3>, inks:array<vec4f,7>, silks:array<vec4f,7>,
     marks:array<vec4f,6>, pressure:array<vec4f,3>, side:array<vec4f,3>, glint:vec4f,
     pose:vec4f, tone:vec4f, kit:vec4f, sync:vec4f, dynamics:vec4f, melody:vec4f,
-    climate:vec4f, variant:vec4f, wheel:vec4f, dream:vec4f, sheet:vec4f,
+    climate:vec4f, variant:vec4f, wheel:vec4f, dream:vec4f, sheet:vec4f, wrap:vec4f,
     flight:vec4f, camera:vec4f, descent:vec4f, memories:vec4u,
     currents:array<vec4f,3>,
     hueLight:vec4f, hueFocus:vec4f, hueTrail:array<vec4f,2>, hueEcho:vec4f,
@@ -525,14 +525,15 @@ fn column(r:u32, c:u32)->u32{
         b=start+min(k+1u,count);
     } else {
         let col=instance-lines;
-        if col>=LONGITUDES && s.sheet.x==0. {
+        let grid=max(s.sheet.x,s.wrap.x);
+        if col>=LONGITUDES && grid==0. {
             return Wire(vec4f(-2.,-2.,0.,1.),vec3f(0.),0.,0.,0.);
         }
         i=column(k,col);
         a=column(max(1u,k)-1u,col);
         b=column(min(ROWS-1u,k+1u),col);
         let base=select(0.,0.39,col<LONGITUDES);
-        alpha=mix(base,0.94,s.sheet.x)*(1.-smoothstep(10.,f32(ROWS),f32(k)));
+        alpha=mix(base,0.94,grid)*(1.-smoothstep(10.,f32(ROWS),f32(k)));
     }
     let p=knots[i];
     let before=(p.pos-knots[a].pos)*s.view.xy;
@@ -962,5 +963,6 @@ fn roomWave(uv:vec2f)->LightWave {
     let color=max(vec3f(0.),wire*(1.96+0.9*crest)+light*s.style.z*(0.235+1.2*edge)+veil+flare*(0.06+veil));
     let layer=textureSample(visions,linearClamp,uv);
     let art=pigment(color*(1.-layer.a)+layer.rgb*2.);
-    return vec4f(1.-exp(-(art*(1.-0.64*s.sheet.x)+wave.glow)),1.);
+    let shading=mix(0.64*s.sheet.x,0.36+0.24*s.wrap.y,s.wrap.x);
+    return vec4f(1.-exp(-(art*(1.-shading)+wave.glow)),1.);
 }
