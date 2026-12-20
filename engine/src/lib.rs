@@ -84,9 +84,10 @@ impl Drop for Input {
         }
     }
 }
-fn analyze(shared: Arc<Shared>) {
+fn analyze(shared: Arc<Shared>, opening: u32) {
     let mut rate = 48000;
     let mut analyzer = Analyzer::new(rate as f32);
+    analyzer.music.journey = choreography::Journey::opening(opening);
     let mut last = Instant::now();
     let mut silence = 0.;
     let mut dirty = false;
@@ -94,9 +95,14 @@ fn analyze(shared: Arc<Shared>) {
         let changed = if let Some(b) = shared.queue.pop() {
             if b.rate != rate {
                 let frames = analyzer.music.meter.frames;
+                let j = analyzer.music.journey;
                 rate = b.rate;
                 analyzer = Analyzer::new(rate as f32);
                 analyzer.music.meter.frames = frames;
+                // Rebuilding rate-dependent filters should not pick a new
+                // picture. Carry the more visible side of a handoff.
+                analyzer.music.journey =
+                    choreography::Journey::opening(if j.mix < 0.5 { j.current } else { j.next });
             }
             silence = 0.;
             last = Instant::now();
@@ -145,18 +151,32 @@ pub unsafe extern "C" fn tide_input_with_wake(
     }))))
 }
 fn make_input(wake: Option<Wake>) -> Input {
+    use std::hash::{BuildHasher, RandomState};
+    use std::sync::OnceLock;
+
+    // Vary the opening once per launch, before either audio thread starts.
+    // Device reconnects in the same process do not roll another opening.
+    static OPENING: OnceLock<u32> = OnceLock::new();
+    let first = *OPENING
+        .get_or_init(|| (RandomState::new().hash_one(0_u8) % choreography::WORLDS as u64) as u32);
+    make_input_at(wake, first)
+}
+fn make_input_at(wake: Option<Wake>, first: u32) -> Input {
     let shared = Arc::new(Shared {
         wake,
         queue: ArrayQueue::new(32),
         quit: AtomicBool::new(false),
         dropped: AtomicU64::new(0),
-        music: Mutex::new(Music::default()),
+        music: Mutex::new(Music {
+            journey: choreography::Journey::opening(first),
+            ..Music::default()
+        }),
         accents: Default::default(),
     });
     let s = shared.clone();
     let worker = thread::Builder::new()
         .name("Spectral analysis".into())
-        .spawn(move || analyze(s))
+        .spawn(move || analyze(s, first))
         .unwrap();
     Input {
         shared,

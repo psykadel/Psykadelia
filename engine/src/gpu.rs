@@ -1,5 +1,7 @@
 //! Device-independent visual pass. Only the host creates the presentation surface.
 use crate::analysis::{Music, BANDS, ROWS};
+#[path = "models.rs"]
+mod models;
 #[cfg(test)]
 #[path = "pass_times.rs"]
 mod pass_times;
@@ -80,6 +82,42 @@ const BACKGROUNDS: [&str; crate::choreography::WORLDS - 5] = [
     "chladni",
     "grotto",
     "phoenix",
+    "paperflight",
+    "switchyard",
+    "barque",
+    "counterflow",
+    "wisteria",
+    "pendulum",
+    "tidepool",
+    "arcade",
+    "bismuth",
+    "manta",
+    "voltage",
+    "cassini",
+    "beacon",
+    "ferrofluid",
+    "damask",
+    "slipstream",
+    "reliquary",
+    "strata",
+    "borealis",
+    "rill",
+    "palmette",
+    "halocline",
+    "reversible",
+    "antiphon",
+    "redshift",
+    "lantern",
+    "inkfall",
+    "harmonograph",
+    "chambers",
+    "sandglass",
+    "fathom",
+    "knotwork",
+    "scorpio",
+    "sidereal",
+    "confluence",
+    "undertow",
 ];
 const BACKDROPS: usize = BACKGROUNDS.len();
 const ATLAS_BYTES: u64 = ((ROWS + 1) * (BANDS * 8 + 16)) as u64;
@@ -109,7 +147,10 @@ fn frame_fit([a, b, mix, _]: [f32; 4], width: u32, height: u32) -> f32 {
         35 => 0.271,
         36 => 0.179,
         45 => 0.298,
-        47 => 0.311,
+        47 | 72 | 75 | 80 => 0.311,
+        48 | 50 | 54 | 64 | 67 | 68 | 71 | 76 => 0.241,
+        57 => 0.292,
+        53 => 0.386,
         _ => 0.,
     };
     let k = smooth(0.018, 0.982, mix);
@@ -153,6 +194,8 @@ fn shader_source() -> String {
         "dream.wgsl",
         "dreamstate.wgsl",
         "nature.wgsl",
+        "sculpture.wgsl",
+        "traces.wgsl",
         "worlds/skyward.wgsl",
         "worlds/seraph.wgsl",
         "worlds/enamel.wgsl",
@@ -196,6 +239,42 @@ fn shader_source() -> String {
         "worlds/chladni.wgsl",
         "worlds/grotto.wgsl",
         "worlds/phoenix.wgsl",
+        "worlds/paperflight.wgsl",
+        "worlds/switchyard.wgsl",
+        "worlds/barque.wgsl",
+        "worlds/counterflow.wgsl",
+        "worlds/wisteria.wgsl",
+        "worlds/pendulum.wgsl",
+        "worlds/tidepool.wgsl",
+        "worlds/arcade.wgsl",
+        "worlds/bismuth.wgsl",
+        "worlds/manta.wgsl",
+        "worlds/voltage.wgsl",
+        "worlds/cassini.wgsl",
+        "worlds/beacon.wgsl",
+        "worlds/ferrofluid.wgsl",
+        "worlds/damask.wgsl",
+        "worlds/slipstream.wgsl",
+        "worlds/reliquary.wgsl",
+        "worlds/strata.wgsl",
+        "worlds/borealis.wgsl",
+        "worlds/rill.wgsl",
+        "worlds/palmette.wgsl",
+        "worlds/halocline.wgsl",
+        "worlds/reversible.wgsl",
+        "worlds/antiphon.wgsl",
+        "worlds/redshift.wgsl",
+        "worlds/lantern.wgsl",
+        "worlds/inkfall.wgsl",
+        "worlds/harmonograph.wgsl",
+        "worlds/chambers.wgsl",
+        "worlds/sandglass.wgsl",
+        "worlds/fathom.wgsl",
+        "worlds/knotwork.wgsl",
+        "worlds/scorpio.wgsl",
+        "worlds/sidereal.wgsl",
+        "worlds/confluence.wgsl",
+        "worlds/undertow.wgsl",
     );
     text
 }
@@ -330,6 +409,7 @@ pub struct SpectralTide {
     hdr: TextureFormat,
     worlds: [RenderPipeline; BACKDROPS],
     materials: BindGroup,
+    models: models::Models,
     weave: ComputePipeline,
     build: BindGroup,
     film: RenderPipeline,
@@ -349,6 +429,7 @@ pub struct SpectralTide {
     music: Buffer,
     input: BindGroup,
     sampler: Sampler,
+    reliefs: TextureView,
     targets: Option<Targets>,
     #[cfg(test)]
     points: Buffer,
@@ -491,6 +572,14 @@ fn material_layout(d: &Device) -> (BindGroupLayout, PipelineLayout) {
                 },
             ),
             resource(9, BindingType::Sampler(SamplerBindingType::Filtering)),
+            resource(
+                11,
+                BindingType::Texture {
+                    sample_type: TextureSampleType::Float { filterable: true },
+                    view_dimension: TextureViewDimension::D2Array,
+                    multisampled: false,
+                },
+            ),
         ],
     });
     let layout = d.create_pipeline_layout(&PipelineLayoutDescriptor {
@@ -506,6 +595,7 @@ fn material_inputs(
     layout: &BindGroupLayout,
     scene: &Buffer,
     music: &Buffer,
+    projections: &TextureView,
 ) -> BindGroup {
     let tile = d
         .create_texture_with_data(
@@ -556,6 +646,10 @@ fn material_inputs(
                 binding: 9,
                 resource: BindingResource::Sampler(&repeat),
             },
+            BindGroupEntry {
+                binding: 11,
+                resource: BindingResource::TextureView(projections),
+            },
         ],
     })
 }
@@ -599,8 +693,31 @@ impl SpectralTide {
         let sampler = d.create_sampler(&SamplerDescriptor {
             mag_filter: FilterMode::Linear,
             min_filter: FilterMode::Linear,
+            mipmap_filter: FilterMode::Linear,
             ..Default::default()
         });
+        // Baked by script/sculpture/dreamstate.py. Keep the same array across resizes.
+        let reliefs = d
+            .create_texture_with_data(
+                queue,
+                &TextureDescriptor {
+                    label: Some("Dreamstate reliefs"),
+                    size: Extent3d {
+                        width: 256,
+                        height: 256,
+                        depth_or_array_layers: 8,
+                    },
+                    mip_level_count: 3,
+                    sample_count: 1,
+                    dimension: TextureDimension::D2,
+                    format: TextureFormat::Rgba8Unorm,
+                    usage: TextureUsages::TEXTURE_BINDING,
+                    view_formats: &[],
+                },
+                Default::default(),
+                include_bytes!("sculptures/dreamstate.rgba"),
+            )
+            .create_view(&Default::default());
         let points = d.create_buffer(&BufferDescriptor {
             label: Some("Shared filament geometry"),
             size: NODES as u64 * 48,
@@ -640,7 +757,8 @@ impl SpectralTide {
         // Individual entry points let Metal remove unrelated material code
         // before execution. Only the active pair will be encoded for a frame.
         let (bindings, layout) = material_layout(d);
-        let materials = material_inputs(d, queue, &bindings, &scene, &music);
+        let models = models::Models::new(d, &stages, &scene, &music);
+        let materials = material_inputs(d, queue, &bindings, &scene, &music, &models.projections);
         let compile_world = |entry: &str| {
             pipeline(
                 d,
@@ -652,11 +770,9 @@ impl SpectralTide {
                 Some(&layout),
             )
         };
-        #[cfg(not(windows))]
-        let worlds = BACKGROUNDS.map(compile_world);
-        // Direct3D compiles HLSL for each scene on every launch. Keep the
-        // work off the UI thread and leave CPU time for the audio worker.
-        #[cfg(windows)]
+        // Prepare the growing collection in parallel on both Metal and
+        // Direct3D. Keep CPU time for audio and finish every pipeline here
+        // so the first encounter with a scene never waits for compilation.
         let worlds = {
             use std::sync::{
                 atomic::{AtomicUsize, Ordering},
@@ -726,6 +842,7 @@ impl SpectralTide {
             hdr,
             worlds,
             materials,
+            models,
             weave,
             build,
             wires,
@@ -745,6 +862,7 @@ impl SpectralTide {
             music,
             input,
             sampler,
+            reliefs,
             targets: None,
             #[cfg(test)]
             points,
@@ -819,6 +937,7 @@ impl SpectralTide {
                 (2, BindingResource::TextureView(&deep)),
                 (3, BindingResource::Sampler(&self.sampler)),
                 (7, BindingResource::TextureView(&veil)),
+                (12, BindingResource::TextureView(&self.reliefs)),
             ],
         );
         let finish = group(
@@ -965,8 +1084,8 @@ impl Visual for SpectralTide {
                 [0.; 4]
             } else {
                 [
-                    (j.appearance[0] % 96) as f32,
-                    (j.appearance[1] % 96) as f32,
+                    ((j.appearance[0] + u32::from(j.first_shape[0])) % 96) as f32,
+                    ((j.appearance[1] + u32::from(j.first_shape[1])) % 96) as f32,
                     j.bridge[0],
                     j.bridge[1],
                 ]
@@ -1017,6 +1136,7 @@ impl Visual for SpectralTide {
             pass.set_bind_group(0, &self.build, &[]);
             pass.dispatch_workgroups(NODES.div_ceil(64), 1, 1);
         }
+        self.models.paint(encoder, plan);
         {
             let mut pass = render_pass(
                 encoder,
@@ -1366,6 +1486,29 @@ mod tests {
     }
 
     #[test]
+    fn dreamstate_reliefs_have_clear_edges_at_every_scale() {
+        // Curled and reflected coordinates can extend beyond a tile. A single
+        // opaque texel at the clamp boundary would stretch into a long streak.
+        let mut bytes = &include_bytes!("sculptures/dreamstate.rgba")[..];
+        for layer in 0..8 {
+            for size in [256, 128, 64] {
+                let (tile, rest) = bytes.split_at(size * size * 4);
+                bytes = rest;
+                let mut visible = false;
+                for (i, pixel) in tile.chunks_exact(4).enumerate() {
+                    let (x, y) = (i % size, i / size);
+                    if x == 0 || y == 0 || x == size - 1 || y == size - 1 {
+                        assert_eq!(pixel[3], 0, "layer {layer} at {size}, ({x}, {y})");
+                    }
+                    visible |= pixel[3] != 0;
+                }
+                assert!(visible, "empty layer {layer} at {size}");
+            }
+        }
+        assert!(bytes.is_empty());
+    }
+
+    #[test]
     fn dreamstate_bounds_the_shading_work_at_high_resolutions() {
         assert_eq!(dream_size(480, 300), (480, 300));
         for (w, h) in [(3840, 2160), (1200, 1920), (5120, 1440), (7680, 4320)] {
@@ -1576,6 +1719,7 @@ mod tests {
     fn portrait_framing_eases_into_the_next_silhouette() {
         let fit = |a, b, mix, (w, h)| frame_fit([a, b, mix, 0.44], w, h);
         let tall = (570, 980);
+        assert!(fit(53., 53., 0., tall) < 0.63);
         assert!(fit(47., 47., 0., tall) < 0.72);
         assert!(fit(45., 45., 0., tall) < 0.74);
         assert!(fit(28., 28., 0., tall) < 0.84);

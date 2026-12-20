@@ -4,9 +4,9 @@ A psychedelic music visualizer for Mac and Windows.
 
 [All releases](https://github.com/psykadel/Psykadelia/releases) (Windows and macOS release separately)
 
-[![A singer, a breaking wave, an owl and a spiral of light](docs/screenshots.jpg)](Verification/Loom/gallery.jpg)
+[![A singer, a corridor of arches, a rippling iridescent membrane and a breaking wave](docs/screenshots.jpg)](Verification/Loom/gallery.jpg)
 
-[See all 48 scenes](Verification/Loom/gallery.jpg) · [Compare musical responses](Verification/Loom/response.jpg)
+[See all 84 scenes](Verification/Loom/gallery.jpg) · [Compare musical responses](Verification/Loom/response.jpg)
 
 ## Install
 

@@ -16,11 +16,13 @@ fn elephantPose(p:vec2f,f:Elephant)->vec2f{
     return turn(p,f.tilt)+vec2f(0.,f.lift);
 }
 fn earSpan(side:f32,f:Elephant)->vec2f{
-    let x=0.531+f.wave+0.081*side*s.stereo.x;
+    // The global lens already moves in the direction of the pan.
+    // Keep the outer wire from moving several pixels on the same shift.
+    let x=0.531+f.wave+0.043*side*s.stereo.x;
     return vec2f(x,0.571+f.breath+0.031*cos(f.pace+side));
 }
 fn earOrigin(side:f32,f:Elephant)->vec2f{
-    return vec2f(0.757+0.59*f.wave+0.047*side*s.stereo.x,0.067+0.031*cos(f.pace+0.731*side));
+    return vec2f(0.757+0.59*f.wave+0.009*side*s.stereo.x,0.067+0.031*cos(f.pace+0.731*side));
 }
 fn earProfile(a:f32,f:Elephant)->f32{
     let broad=0.93+0.123*sin(a)+0.059*cos(a-0.267);
@@ -79,6 +81,7 @@ fn brocadeEar(p:vec2f,side:f32,f:Elephant,l:Carving,bg:vec3f)->vec3f{
     let tracery=pin(abs(leaf)-0.37,0.097)+0.439*pin(vein,0.167);
     let key=0.417+0.411*sin(4.*angle+0.173*s.orbit.x);
     let band=height(127.*satur(key),0);
+    let channel=1.+0.431*side*s.stereo.x;
     let shade=0.371+0.571*fan+0.371*band;
     let curl=0.5+0.5*cos(31.*r-5.37*sin(a*7.+1.93*r)+0.117*s.orbit.x);
     let curlLight=0.19*sq(curl)*satur(fan+band);
@@ -86,25 +89,37 @@ fn brocadeEar(p:vec2f,side:f32,f:Elephant,l:Carving,bg:vec3f)->vec3f{
     let surface=vec4f(r)-s.rings*1.917;
     let echo=s.weights*(1.-smoothstep(vec4f(0.25),vec4f(0.51),s.rings));
     let fronts=dot(echo,vec4f(1.)/(1.+51.*surface*surface));
-    let skin=layers+l.jade*(curlLight+0.163*fronts)*smoothstep(0.01,0.377,r);
-    let bezel=l.gilt*(0.481*edge+0.491*seam)+l.jade*0.611*setting;
+    let skin=layers+l.jade*channel*(curlLight+0.163*fronts)*smoothstep(0.01,0.377,r);
+    let bezel=channel*(l.gilt*(0.481*edge+0.491*seam)+l.jade*0.611*setting);
     let inlay=l.gilt*(0.097+0.121*band)*tracery+l.jade*0.123*pin(vein,0.097);
     let veil=smoothstep(0.067,0.291,r)*(1.-smoothstep(0.71,0.911,r));
     return mix(bg,skin+inlay*veil+bezel,1.-smoothstep(0.991,1.009,r))+0.121*l.gilt*pin(r-1.,0.051);
 }
-fn ivory(p:vec2f,f:Elephant,l:Carving,bg:vec3f)->vec3f{
-    let eye=vec2f(0.497,-0.251+f.breath);
-    let delta=turn(p-eye,0.16);
-    let a=atan2(-delta.y,-delta.x);
-    let u=satur(a/2.437);
-    let d=length(delta)-0.273;
-    let radius=0.083*pow(1.-u,0.713);
-    let shape=abs(d)-radius;
-    let edge=max(shape,max(-a*0.27,(a-2.437)*0.27));
-    let body=0.079+0.517*pin(d+radius*0.41,0.029)+0.161*pin(edge,0.006);
-    let tip=mix(l.light,l.jade,u*0.517);
-    let cuff=l.gilt*(pin(u-0.231,0.017)+0.391*pin(u-0.281,0.013));
-    return mix(bg,body*tip+cuff,1.-smoothstep(-0.006,0.003,edge));
+fn crownLight(input:Joint,key:vec3u)->Joint{
+    let f=elephant();
+    var j=input;
+    if key.x==1u {
+        let side=2.*f32(key.y)-1.;
+        let mount=vec3f(0.216*side,-0.179,0.);
+        let kick=satur(0.711*s.kit.x+0.31*s.pose.z);
+        let turnUp=side*(0.137*kick+0.031*sin(f.pace+side));
+        j.p-=mount;
+        j=rotateJoint(j,vec3f(0.047*sin(f.pace)-0.111*kick,0.071*s.stereo.x,turnUp));
+        j.p+=mount;
+        j.p.y+=f.breath*0.437;
+        j.glow=kick;
+    } else {
+        let origin=vec3f(0.,0.381,0.);
+        let note=pitchLight(f32(key.y));
+        j.p-=origin;
+        if key.x==2u {
+            j.p=vec3f(j.p.xy*(1.+0.137*note),j.p.z);
+        }
+        j=rotateJoint(j,vec3f(0.147*cos(f.pace),0.271*s.pose.x,0.061*f.curve));
+        j.p+=origin;
+        j.glow=select(0.17+0.49*s.lead.z,0.23+1.13*note,key.x==2u);
+    }
+    return j;
 }
 fn carvedFace(p:vec2f,f:Elephant,l:Carving,bg:vec3f)->vec3f{
     let brow=oval(p-vec2f(0.,0.223),vec2f(0.467,0.483+f.breath));
@@ -185,14 +200,16 @@ fn trunkArt(p:vec2f,f:Elephant,l:Carving,bg:vec3f)->vec3f{
     let edge=dist-width;
     let band=height(127.*along,0);
     let relief=pin(edge+0.017,0.011);
-    let wrinkle=sin(111.*along+11.*dist);
+    let facing=dot(normalize(tangent+vec2f(1e-5)),vec2f(delta.y,-delta.x))/width;
+    let wrinkle=sin(111.*along+11.*dist+0.173*sin(137.*along));
     let gold=pin(abs(sin(17.*along-1.73))-0.124,0.069);
-    let shell=0.217+0.821*pin(dist,width*0.661);
+    let shell=0.191+0.691*pin(dist,width*0.741)+0.331*pin(facing-0.531,0.213);
     let fade=smoothstep(-0.021,0.147,-p.y);
     let skin=l.ink+l.stone*shell*(0.83+0.217*wrinkle)+l.jade*0.087*relief;
     let fillet=l.gilt*(0.33*pin(edge,0.004)+0.719*gold*fade);
     let stone=l.jade*pin(dist,0.011)*(0.091+band)*sq(sin(23.*along));
-    let colour=skin+fillet+stone+l.gilt*0.131*pin(wrinkle,0.217);
+    let light=0.119*l.light*pin(facing-0.351-0.117*wrinkle,0.119);
+    let colour=skin+fillet+stone+light+l.gilt*0.093*pin(wrinkle,0.217);
     return mix(bg,colour,(1.-smoothstep(-0.006,0.003,edge))*smoothstep(-0.049,0.089,-p.y));
 }
 @fragment fn majestic(pixel:Pixel)->@location(0) vec4f{
@@ -208,7 +225,7 @@ fn trunkArt(p:vec2f,f:Elephant,l:Carving,bg:vec3f)->vec3f{
     let sky=vec3f(0.021,0.009,0.179)*cloud+vec3f(0.307,0.061,0.016)*pin(length(v)-0.71,0.263)*sq(cloud+0.091);
     let sparks=l.light*dust(v*15.7+vec2f(0.13,0.19)*t,t);
     let ear=brocadeEar(p,side,f,l,sky+sparks);
-    let enamel=ivory(p,f,l,ear);
-    let head=carvedFace(p,f,l,enamel);
-    return expose(q,trunkArt(v,f,l,head));
+    let head=carvedFace(p,f,l,ear);
+    let relief=inlay(v,30u,head);
+    return expose(q,trunkArt(v,f,l,relief));
 }

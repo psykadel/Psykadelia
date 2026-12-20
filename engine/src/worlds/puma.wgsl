@@ -49,15 +49,15 @@ fn pumaOrbit(u:f32,k:f32,note:f32,scatter:f32)->vec2f{
 fn nightEye(p:vec2f,side:f32,h:Feline,ink:vec3f,t:f32,note:f32)->vec3f{
     let key=p-vec2f(0.301,0.109);
     let v=turn(key,-0.29);
-    let x=v.x/0.186;
+    let x=v.x/0.194;
     let span=max(0.,1.-x*x);
-    let y=v.y-0.019*x;
-    let d=max(abs(v.x)-0.187,max(y-0.137*h.lid*span,-y-0.091*h.lid*span));
+    let y=v.y-0.037*x+0.006;
+    let d=max(abs(v.x)-0.195,max(y-0.082*h.lid*span,-y-0.092*h.lid*span));
     let cell=key-vec2f(side*h.look.x,h.look.y);
     let r=length(cell);
     let a=atan2(cell.y,cell.x);
     let iris=r-0.117;
-    let dilate=0.024+0.033*s.lead.z+0.019*s.chapter.w+0.009*s.tone.x;
+    let dilate=0.012+0.019*s.lead.z+0.012*s.chapter.w+0.009*s.tone.x;
     let cut=oval(cell,vec2f(dilate,0.107));
     let line=pin(cut+0.007,0.007);
     let ring=pin(iris+0.027,0.019);
@@ -69,7 +69,7 @@ fn nightEye(p:vec2f,side:f32,h:Feline,ink:vec3f,t:f32,note:f32)->vec3f{
     let glint=vec3f(1.431,1.369,1.371);
     let glass=mix(mint,amber,smoothstep(-0.319,0.391,cos(0.37*t+1.37*side)));
     let color=mix(glass,ice,smoothstep(0.031,0.169,r));
-    let wall=0.107+(0.371+0.199*note)*sq(radial)+0.241*ring+0.217*line;
+    let wall=0.179+(0.646+0.481*note)*sq(radial)+0.391*ring+0.391*line;
     let pupil=smoothstep(-0.003,0.003,cut);
     let shine=pin(length(cell-vec2f(-0.039*side,0.037)),0.009);
     let pearl=glint*(1.19*shine+0.037*line+0.031*ring);
@@ -123,7 +123,8 @@ fn velvetCat(p:vec2f,side:f32,h:Feline,t:f32,band:f32,bg:vec3f)->vec3f{
         let temple=0.113+0.711*smoothstep(0.217,0.637,x)+0.29*smoothstep(0.083,0.471,y);
         let cut=pin(stripe-0.631,0.079);
         let blaze=0.131+0.171*grain+0.271*swell;
-        let coat=dye*(blaze+0.49*cut)*temple*lit;
+        let lacquer=mix(dark,dye,0.21+0.37*grain);
+        let coat=(lacquer*blaze+0.41*cut*dye)*temple*lit;
         let stripes=mix(black,coat,0.117+0.881*paint);
         let terracotta=mix(lapis,fire,swell)*0.171+gold*pin(tip+0.067,0.017)*0.411;
         let outside=smoothstep(-0.091,0.039,body);
@@ -140,7 +141,11 @@ fn velvetCat(p:vec2f,side:f32,h:Feline,t:f32,band:f32,bg:vec3f)->vec3f{
         let markAngle=atan2(y-0.461,x);
         let orbit=0.136+0.027*cos(8.*markAngle+0.31*t*side);
         let petal=pin(gem-orbit,0.007)+0.43*pin(gem-orbit-0.021,0.007);
-        let gems=gold*(0.391*jewel+0.143*brow+0.311*petal)+jade*pin(gem,0.047)*(0.173+band);
+        let corona=pin(gem-0.21+0.051*cos(11.*markAngle+2.171*gem+0.41*t),0.004);
+        let trail=pin(line+0.121*cos(7.1*x+0.39*t),0.008)*pin(x-0.274,0.37);
+        let rays=pin(sin(9.*markAngle+0.413*t*side+7.73*gem),0.17)*pin(gem-0.234,0.093);
+        let gems=gold*(0.66*jewel+0.173*brow+0.451*petal+0.137*corona+0.117*trail)
+            +jade*(pin(gem,0.047)*(0.193+band)+rays*(0.117+0.173*s.kit.z));
         let beard=noise2(p*31.61+2.3*grain);
         let texture=sin(91.71*x+13.13*y+8.371*swell+0.61*beard);
         skin+=gems+dye*(0.039+0.071*abs(texture))*beard;
@@ -149,19 +154,20 @@ fn velvetCat(p:vec2f,side:f32,h:Feline,t:f32,band:f32,bg:vec3f)->vec3f{
         let whisk=pin(muzzle,0.047);
         let fleck=cos(61.*x+11.*y)*cos(71.*y);
         let spots=smoothstep(0.631,1.,fleck);
-        let front=mix(ivory,dye,0.391)*(0.113+0.171*grain+0.39*whisk)*(1.-0.971*spots);
+        let front=mix(dark,dye,0.37)*(0.047+0.116*grain+0.117*whisk)
+            +gold*0.061*spots*pin(y+0.39,0.071);
         skin=mix(skin,front,1.-smoothstep(-0.119,0.041,muzzle));
-        let lip=abs(length(p-vec2f(0.151,-0.313))-0.181)-0.017;
-        skin=mix(skin,black,pin(lip,0.023)*smoothstep(0.379,0.431,-y));
-        let throat=oval(p-vec2f(0.,-0.541),vec2f(0.17,0.059));
-        skin+=0.119*ivory*pin(throat,0.039);
+        let under=smoothstep(0.31,0.49,-y);
+        skin*=1.-0.71*under;
+        let slash=pin(x-0.291+0.29*(-y-0.29)+0.023*grain,0.016);
+        skin+=gold*0.111*slash*pin(y+0.35,0.217);
         let nose=p-vec2f(0.,-0.273);
         let bridge=max(nose.y-0.039,x-0.111-0.731*nose.y);
         let leather=max(bridge,-nose.y-0.093)+0.031*sin(17.*x);
         let nostril=pin(length(nose-vec2f(0.071,0.)),0.027);
-        let rose=mix(vec3f(0.761,0.017,0.139),black,nostril);
+        let rose=mix(vec3f(0.017,0.016,0.039),black,nostril);
         skin=mix(skin,rose*(0.19+0.531*grain),1.-smoothstep(-0.017,0.019,leather));
-        skin+=peach*0.29*pin(leather,0.007);
+        skin+=gold*0.081*pin(leather,0.004);
         skin=nightEye(p,side,h,skin,t,band);
         face=mix(skin,bg,smoothstep(-0.007,0.007,head));
     }

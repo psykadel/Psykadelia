@@ -172,23 +172,19 @@ fn cellMist(p:vec2f,t:f32,q:f32)->vec3f{
 // struck side pick out a moving row of coloured facets inside the spine.
 fn helixSkin(bg:vec3f,x:f32,y:f32,h:Helical,w:vec4f,side:f32,pan:f32,px:f32)->vec3f{
     let u=x*side;
-    if u < -0.829 || u>1.017 {return bg;}
+    if u < -0.683 || u>0.664 {return bg;}
     let t=s.orbit.x;
-    let end=smoothstep(0.461,0.649,u);
     let tail=smoothstep(-0.683,-0.411,u);
     let depth=w.y*side;
-    let cheek=pin(u-0.687,0.113);
-    let snout=pin(u-0.833,0.151);
     let y0=w.z+side*w.x*h.swell;
-    let d=y-y0+0.031*snout-0.031*cheek;
     let slope=-depth*h.swell*w.w/h.span;
-    let outline=sqrt(1.-sq(satur((u-0.839)/0.043)));
-    let muzzle=(0.017+0.117*cheek+0.051*snout)*outline;
     let width=0.081*(1.+0.373*depth)*tail;
-    let support=mix(width*sqrt(1.+0.47*slope*slope),muzzle,end);
-    let v=d/max(support,0.009);
+    let neck=0.089+0.026*smoothstep(0.511,0.68,u);
+    let end=smoothstep(0.461,0.59,u);
+    let support=mix(width*sqrt(1.+0.47*slope*slope),neck,end);
+    let v=(y-y0)/max(support,0.009);
     let light=0.5+0.5*depth*(1.-end);
-    let foot=1.-smoothstep(0.871,0.882,u);
+    let foot=1.-smoothstep(0.583,0.664,u);
     let distance=abs(v);
     if distance>2.44 || support<0.002 {return bg;}
     let blur=px*sqrt(1.+slope*slope)/max(support,0.01);
@@ -221,38 +217,6 @@ fn helixSkin(bg:vec3f,x:f32,y:f32,h:Helical,w:vec4f,side:f32,pan:f32,px:f32)->ve
     let scales=gilt*(rim*(0.14+0.41*hit)+bevel*(0.31+0.41*pulse));
     var skin=back+(facets+reflected+scales)*(0.111+0.817*light);
     skin+=tone*tint*(snake*(0.121+0.691*rim)+gilt*0.41*spec);
-    if u>0.561 {
-        let ink=vec3f(0.001,0.001,0.009);
-        let jaw=-0.067+0.14*(u-0.719)+0.031*snout;
-        let tip=smoothstep(0.625,0.761,u);
-        let mouth=d-jaw;
-        let scalesFade=0.47*smoothstep(0.593,0.663,u);
-        skin=mix(skin,snake*(0.11+0.146*dome),scalesFade);
-        let open=0.003+0.011*s.diction.y+0.013*hit;
-        let smile=streakAt(mouth+0.019,0.005,px);
-        skin+=gilt*(0.33*smile+0.141*streakAt(mouth-0.011,0.002,px))*tip;
-        skin=mix(skin,ink,tip*(1.-smoothstep(open,open+px,abs(mouth))));
-        let nostril=vec2f((u-0.839)*1.371,d-0.043);
-        let nose=length(nostril*vec2f(0.86,1.38));
-        skin+=gilt*streakAt(nose-0.018,0.004,px)*0.51;
-        skin=mix(skin,ink,1.-smoothstep(0.012,0.017,nose));
-        let eye=turn(vec2f((u-0.706)*1.391,d-0.031),0.191);
-        let iris=length(eye*vec2f(0.911,1.361));
-        let gaze=0.011*s.stereo.x*side;
-        let slit=length((eye-vec2f(0.007+gaze,0.003))*vec2f(2.53-0.97*hit,0.91));
-        let glint=pin(length(eye-vec2f(0.013,0.017)),0.006);
-        let lamp=0.21+0.16*s.lead.y+0.53*hit;
-        let size=0.045+0.007*s.lead.w;
-        let socket=1.-smoothstep(0.067,0.083,iris);
-        skin=mix(skin,ink,socket);
-        let lash=eye.y-0.059+eye.x*eye.x*1.791+0.231*eye.x;
-        skin+=gilt*(streakAt(iris-0.074,0.0043,px)*0.48+0.51*streakAt(lash,0.005,px)*pin(eye.x,0.077));
-        let rays=0.897+0.217*cos(21.*atan2(eye.y,eye.x+0.0001));
-        let ring=mix(jade,flame,0.5-0.461*side)*lamp*rays+0.21*gilt*pin(iris-0.043,0.007);
-        skin=mix(skin,ring,1.-smoothstep(size-0.006,size,iris));
-        skin=mix(skin,ink,1.-smoothstep(0.031,0.037,slit));
-        skin+=vec3f(1.37,1.31,1.11)*glint;
-    }
     let arc=streakAt(v+0.491,0.117,blur);
     skin+=snake*(0.049+roll*0.43)*arc;
     let body=1.-smoothstep(1.-blur,1.+blur,distance);
@@ -290,6 +254,50 @@ fn helixCrown(x:f32,y:f32,h:Helical,pan:f32,px:f32)->vec3f{
     let frieze=streakAt(r-0.71*span,0.005,px);
     return face*(panel*(0.91+0.771*k)+gilt*(0.051*rib+0.171*bevel+0.121*frieze+0.116*k+eyelet*(0.21+0.43*crack)));
 }
+// Both temples use the same projection. Transform the sampling position
+// by the live end of each coil so the attachment survives a change of hand.
+fn viperFlare(q:Joint,key:vec3u)->Joint{
+    let t=s.orbit.x;
+    let angle=0.117+0.121*sin(0.391*t+1.67*edition(29.))+0.071*s.poise.x;
+    let rise=0.123*sin(0.371*t)+0.117*s.lead.y;
+    var j=q;
+    if key.x==1u {
+        j.glow=0.229*s.kit.z+0.187*s.lead.y;
+    }
+    if key.x==2u {
+        let stripe=0.431*f32(key.y)-0.693*t+0.759*s.chord.x;
+        j.glow=0.29*sq(cos(stripe))+0.671*radialWake(0.117*f32(key.y));
+    }
+    if key.x==3u {
+        let swing=0.137*s.tone.z+0.19*s.kit.y;
+        let socket=vec3f(-0.217-0.103*f32(key.y),0.,0.);
+        j.p-=socket;
+        j=rotateJoint(j,vec3f(0.,0.,-swing));
+        j.p+=socket;
+        j.glow=0.417*s.rhythm.z;
+    }
+    return rotateJoint(j,vec3f(rise,angle,0.051*s.poise.y));
+}
+fn scaledViper(x:f32,y:f32,h:Helical,bg:vec3f,pan:f32)->vec3f {
+    let reach=abs(x);
+    let right=x>0.;
+    let axis=select(h.temples.x,h.temples.y,right);
+    let local=vec2f((reach-0.694)*5.139,(y-axis)*3.551);
+    if reach<0.477 || any(abs(local)>vec2f(1.41,1.071)) {return bg;}
+    let space=length(local-vec2f(0.091,0.107));
+    let pulse=front(4u,vec4f(0.141),0.291,0.239,pan);
+    let ink=select(vec3f(0.39,0.981,1.31),vec3f(1.31,0.613,0.329),right);
+    let shadow=pin(space,0.879);
+    let base=bg*(1.-0.49*shadow);
+    let face=inlay(local,24u,base);
+    let bias=mix(vec3f(1.),ink,0.419);
+    let edge=0.473*pin(local.y,0.331)*pin(local.x+0.317,0.513);
+    let glare=ink*(0.19+0.427*pulse)*edge;
+    let glaze=max(vec3f(0.),face-base);
+    let finish=face+glaze*((1.+0.27*pulse)*bias-1.)+glare;
+    let clip=(1.-smoothstep(0.91,1.063,abs(local.y)))*(1.-smoothstep(1.07,1.297,space));
+    return mix(bg,finish,smoothstep(0.477,0.59,reach)*clip);
+}
 @fragment fn helix(pixel:Pixel)->@location(0) vec4f{
     let q=domain(pixel,24u);
     if q.gain<=0.{return vec4f(0.);}
@@ -306,7 +314,15 @@ fn helixCrown(x:f32,y:f32,h:Helical,pan:f32,px:f32)->vec3f{
     let haze=0.019+0.11*cloud;
     let color=mix(vec3f(0.267,0.031,1.316),vec3f(1.19,0.011,0.193),0.53+0.47*sin(2.791*p.x-0.31*t));
     let tide=pin(p.y-h.bend*sin(p.x*1.91+0.31*t),0.516);
+    let vortex=turn(p,0.313*sin(0.21*t));
+    let filament=weaveCloud(vortex*vec2f(1.731,4.239)+vec2f(0.073*t,-0.173*t));
+    let fork=2.13*filament+1.37*sin(2.73*vortex.x+0.37*t);
+    let delta=sin(7.31*length(vortex)+2.17*fork+0.19*t);
+    let aureole=pin(delta,0.173)*pin(abs(p.y)-0.47,0.29);
+    let dusting=dust(21.3*p+vec2f(-0.213*t,0.27*t),t);
     var bg=field+color*tide*haze;
+    bg+=color*sq(filament)*(0.131+0.313*aureole+0.139*s.tone.y);
+    bg+=vec3f(0.51,0.691,1.071)*dusting*(0.19+0.317*filament);
     if abs(x)>1.023 {return expose(q,bg);}
     let w=helixSection(x,h);
     if u32(edition(29.))%2u!=0u {
@@ -329,5 +345,6 @@ fn helixCrown(x:f32,y:f32,h:Helical,pan:f32,px:f32)->vec3f{
     if abs(x)>0.349 {bg+=helixCrown(x,p.y,h,pan,px);}
     let side=select(-1.,1.,w.y>0.);
     let bottom=helixSkin(bg,x,p.y,h,w,-side,pan,px);
-    return expose(q,helixSkin(bottom,x,p.y,h,w,side,pan,px));
+    let body=helixSkin(bottom,x,p.y,h,w,side,pan,px);
+    return expose(q,scaledViper(x,p.y,h,body,pan));
 }

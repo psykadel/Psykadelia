@@ -27,7 +27,7 @@ fn strixFold(x:f32,z:f32,note:f32)->Fold{
     let swell=sin(PI*u);
     let spread=0.094*flute*swell;
     let b=c+d*(r+0.63*note+spread)+vec2f(0.,0.163*brow+0.23*z*flute);
-    let chin=mix(-0.381-0.71*note-0.37*z,b.y,smoothstep(0.,0.22,u));
+    let chin=mix(-0.619-0.61*note-0.27*z,b.y,smoothstep(0.,0.29,u));
     let tip=smoothstep(0.,0.18,u);
     let axis=mix(1.571*u,b.x,tip);
     let xy=vec2f(sign(x)*axis,chin+0.041*s.melody.x*swell);
@@ -134,7 +134,7 @@ fn strixGaze(p:vec2f,t:f32,side:f32,life:f32)->vec3f{
     let r=length(eye);
     let a=atan2(eye.y,eye.x);
     let note=height(127.*satur(0.5+0.5*cos(a*3.-0.39*t)),0);
-    let dark=0.446+0.113*s.tone.x+0.067*s.feeling.w+0.041*cos(0.481*t);
+    let dark=0.341+0.079*s.tone.x+0.059*s.feeling.w+0.039*cos(0.481*t);
     let furl=0.067*cos(6.*a+0.49*t+3.*r)+0.031*sin(12.*a-0.36*t);
     let detail=1.-smoothstep(1.08,2.77,61.*fieldPixel()/(0.262*max(0.17,r)));
     let strands=detail*sin(61.*a+2.2*cos(9.*a+0.29*t)+5.1*r);
@@ -152,9 +152,9 @@ fn strixGaze(p:vec2f,t:f32,side:f32,life:f32)->vec3f{
     let glass=mix(pupil,color,shade)+glow*0.357;
     let edge=vec2f(p.x*side,p.y);
     let spec=pin(length(edge-vec2f(-0.39,0.276)),0.054)+pin(length(edge-vec2f(-0.226,0.369)),0.024)*0.892;
-    let pool=vec3f(1.85,1.51,1.237)*(spec*1.96+0.113*pin(length(edge+vec2f(0.344,-0.313)),0.19));
+    let pool=vec3f(1.85,1.51,1.237)*(spec*0.791+0.047*pin(length(edge+vec2f(0.344,-0.313)),0.19));
     let lower=pin(length(edge-vec2f(0.01,0.166))-1.021,0.033)*smoothstep(0.12,0.81,-p.y);
-    return glass*life*(0.731-0.42*p.y)+pool+0.31*inner*lower;
+    return glass*life*(0.711-0.31*p.y)+pool+0.19*inner*lower;
 }
 
 fn strixFace(p:vec2f,t:f32,side:f32,band:f32,base:vec3f)->vec3f{
@@ -210,11 +210,11 @@ fn strixFace(p:vec2f,t:f32,side:f32,band:f32,base:vec3f)->vec3f{
     let eyePos=v/0.262;
     let lens=length(eyePos);
     let breath=satur(0.124+0.51*s.lead.z+0.267*s.climate.x+0.176*s.melody.x);
-    let raised=mix(0.453,0.841,breath)+tension;
-    let arc=raised+mix(0.551,0.25,breath)*eyePos.x-0.292*sq(eyePos.x);
+    let raised=mix(0.329,0.531,breath)+0.431*tension;
+    let arc=raised+mix(0.457,0.311,breath)*eyePos.x-0.157*sq(eyePos.x);
     let sleep=-0.217+0.223*sq(eyePos.x)+0.089*eyePos.x;
     let top=mix(arc,sleep,blink);
-    let lower=mix(-1.,sleep+0.043,blink);
+    let lower=mix(-0.781+0.23*eyePos.x+0.131*sq(eyePos.x),sleep+0.043,blink);
     let line=min(top-eyePos.y,eyePos.y-lower);
     let rim=1.-lens;
     let sight=smoothstep(-0.016,0.016,min(rim,line));
@@ -242,25 +242,25 @@ fn strixFace(p:vec2f,t:f32,side:f32,band:f32,base:vec3f)->vec3f{
     }
     return mix(base,mask,smoothstep(-0.037,0.037,boundary))+gleam;
 }
-fn strixBeak(p:vec2f,t:f32,base:vec3f)->vec3f {
-    let h=satur((0.012-p.y)/0.416);
-    let y=-p.y;
-    let top=0.071-3.65*sq(p.x);
-    let z=top-p.y;
-    let width=(0.127+0.014*cos(4.9*h))*(1.-pow(h,1.16));
-    let edge=min(min(width-p.x,0.407-y),z);
-    let gold=vec3f(1.727,0.531,0.066);
-    let flame=pin(edge,0.017)*gold*0.121;
-    if edge< -0.092{return base+flame;}
-    let u=p.x/max(width,0.021);
-    let shade=satur(1.-sq(u))*(0.741+0.221*cos(7.12*u+0.141*t));
-    let sheen=0.221*pin(u-0.57+0.063*cos(5.*h),0.141)+0.961*pin(u-0.09,0.039);
-    let shadow=vec3f(0.193,0.018,0.018);
-    let amber=mix(shadow,gold,sq(shade))*(0.334+0.184*h);
-    let highlight=vec3f(1.57,1.16,0.49)*(sheen+pin(edge,0.0041)*0.37);
-    let nostril=pin(length((p-vec2f(0.089,-0.033))*vec2f(1.,0.63)),0.0091);
-    let gilded=(amber+highlight)*(1.-0.93*nostril);
-    return mix(base,gilded,smoothstep(-0.004,0.004,edge))+flame;
+fn raisePlumes(input:Joint,key:vec3u)->Joint{
+    var j=input;
+    let t=s.orbit.x;
+    if key.x==1u {
+        let side=2.*f32(key.y)-1.;
+        let i=f32(key.z);
+        let sound=sampleHistory(0.73+0.109*i,0.);
+        let reach=satur(0.531*s.kit.z+0.317*sound+0.151*s.lead.y);
+        let spread=side*((2.-i)*0.081*reach+0.037*sin(0.371*t+i+side));
+        let origin=vec3f(0.043*side,0.056,0.089);
+        j.p-=origin;
+        j=rotateJoint(j,vec3f(0.,0.121*cos(t*0.371+side),spread));
+        j.p+=origin;
+        j.glow=reach+0.17;
+    } else {
+        j=rotateJoint(j,vec3f(0.141*s.lead.z,0.119*s.stereo.x,0.));
+        j.glow=0.21+0.513*s.tone.x;
+    }
+    return j;
 }
 @fragment fn strix(pixel:Pixel)->@location(0) vec4f{
     let q=domain(pixel,12u);
@@ -282,7 +282,7 @@ fn strixBeak(p:vec2f,t:f32,base:vec3f)->vec3f {
     let near=smoothstep(0.11,0.47,-p.y)*(1.-smoothstep(0.161,1.16,p.x));
     let breast=mix(fan,shawl*(0.62+0.619*note),near);
     let owl=strixFace(p,t,side,q.band,breast);
-    let focus=strixBeak(p,t,owl);
+    let focus=inlay(xy,12u,owl);
     let opal=dust(18.*q.p-vec2f(0.,t*0.71),t)*vec3f(0.819,0.502,0.152);
     return expose(q,focus+opal);
 }

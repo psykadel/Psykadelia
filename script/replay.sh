@@ -22,19 +22,18 @@ case "$mode" in
   gallery)
     # Fixed order, one frame from each world, with the same live analysis
     # that drives the Heliotrope preview. No test overrides enter the app.
-    export SCORE=2 FIRST=0 VARIANTS=48 GALLERY=120 BRIDGE=0
-    export START_FRAME=77 STRIDE=120 END_FRAME=5760 EDITION=0
+    export SCORE=2 GALLERY_STILLS=1 BRIDGE=0 EDITION=0
     run
     frames=("$REPLAY_DIR"/*.bgra)
-    [[ ${#frames[@]} == 48 ]] || { echo "Expected 48 frames" >&2; exit 1; }
+    rows=$(( (${#frames[@]} + 5) / 6 ))
     cat "${frames[@]}" | ffmpeg -nostdin -v error -y -f rawvideo -pixel_format bgra \
       -video_size "${WIDTH}x${HEIGHT}" -i - \
-      -vf 'scale=408:-2:flags=lanczos,tile=6x8:padding=5:color=0x080715' \
+      -vf "scale=408:-2:flags=lanczos,tile=6x${rows}:padding=5:color=0x080715" \
       -frames:v 1 -q:v 2 "$output/$name.jpg"
     if [[ "$name" == gallery && "${UPDATE_SCREENSHOTS:-0}" == 1 ]]; then
       mkdir -p docs
-      # Canticle, Breaker, Strix and Marble from the exact same gallery run.
-      cat "${frames[14]}" "${frames[22]}" "${frames[17]}" "${frames[6]}" |
+      # Canticle, Arcade, Rill and Breaker from the gallery run.
+      cat "${frames[14]}" "${frames[55]}" "${frames[67]}" "${frames[22]}" |
         ffmpeg -nostdin -v error -y -f rawvideo -pixel_format bgra \
           -video_size "${WIDTH}x${HEIGHT}" -i - \
           -vf 'scale=800:-2:flags=lanczos,tile=2x2:padding=6:color=0x080715' \

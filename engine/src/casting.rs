@@ -18,14 +18,14 @@ use Silhouette::*;
 
 fn outline(index: usize) -> Silhouette {
     match index {
-        0 | 8 | 13 | 24 | 47 => Fan,
-        1 | 12 | 20 | 27 | 34 | 38 | 46 => Aperture,
-        3 | 14 | 25 | 28 | 36 | 40 => Figure,
-        7 | 9..=11 | 21 | 32 | 42 => Fold,
-        15 | 16 | 22 | 33 | 37 => Horizon,
-        2 | 4 | 18 | 23 | 39 | 45 => Disc,
-        26 | 30 | 43 => Constellation,
-        6 | 19 | 29 | 41 => Current,
+        0 | 8 | 13 | 24 | 47 | 57 | 68 | 82 => Fan,
+        1 | 12 | 20 | 27 | 34 | 38 | 46 | 63 | 72 | 83 => Aperture,
+        3 | 14 | 25 | 28 | 36 | 40 | 64 | 77 | 80 => Figure,
+        7 | 9..=11 | 21 | 32 | 42 | 49 | 56 | 61 | 67 | 70 | 75 | 79 => Fold,
+        15 | 16 | 22 | 33 | 37 | 48 | 50 | 55 | 58 | 60 | 65 => Horizon,
+        2 | 4 | 18 | 23 | 39 | 45 | 59 | 73 | 76 => Disc,
+        26 | 30 | 43 | 52 | 54 | 71 | 81 => Constellation,
+        6 | 19 | 29 | 41 | 51 | 53 | 62 | 66 | 69 | 74 | 78 => Current,
         5 | 17 | 31 | 35 | 44 => Mask,
         _ => unreachable!(),
     }
@@ -103,7 +103,9 @@ impl Conductor {
             sum += *value;
         }
         let cue = 1.7 * tempo + 1.319 * timbre + 1.127 * accents + 2.11 * contour;
-        let mut position = cue.fract().abs() * sum;
+        // Each performance explores a different part of the eligible
+        // ensemble without admitting weaker matches or moving the cue.
+        let mut position = (cue.fract().abs() + self.rotation).fract() * sum;
         for (i, value) in scores.into_iter().enumerate() {
             if position < value {
                 return i as u32;
@@ -113,6 +115,29 @@ impl Conductor {
         // Protect the range endpoint against accumulated roundoff.
         strongest
     }
+
+    // Take one reading at the cue. Changing shape while the scene is in
+    // view can flip a whole composition, even in a nearly-silent passage.
+    // A quiet entry gets the original silhouette. Bass, bright percussion,
+    // singing and stereo width can each select a different starting pose.
+    pub(super) fn entrance(&self, r: &Rhythm, j: &Journey) -> u8 {
+        let [bass, treble, _, width, _, _] = self.mean;
+        let weights = [
+            0.411 + 0.147 * (1. - j.climate[1]),
+            0.649 * bass + 0.339 * r.sub + 0.17 * r.dynamics.drop,
+            1.17 * treble + 0.571 * self.attacks,
+            0.79 * self.singing + 0.19 * self.lead,
+            1.473 * width,
+        ];
+        let mut strongest = 0;
+        for i in 1..weights.len() {
+            if weights[i] > weights[strongest] {
+                strongest = i;
+            }
+        }
+        strongest as u8
+    }
+
     pub(super) fn reprise(&self) -> Option<u32> {
         self.reserve.filter(|&id| {
             let i = id as usize;
@@ -134,6 +159,23 @@ mod tests {
             let _ = outline(i);
         }
     }
+    #[test]
+    fn entrances_follow_instrumentation_at_equal_drive() {
+        let mut j = Journey::default();
+        j.climate[1] = 0.6;
+        let r = Rhythm::default();
+        let mut c = Conductor::default();
+        assert_eq!(c.entrance(&r, &j), 0);
+        for (lane, expected) in [(0, 1), (1, 2), (3, 4)] {
+            c.mean = [0.; 6];
+            c.mean[lane] = 0.85;
+            assert_eq!(c.entrance(&r, &j), expected);
+        }
+        c.mean = [0.; 6];
+        c.singing = 0.85;
+        assert_eq!(c.entrance(&r, &j), 3);
+    }
+
     #[test]
     fn a_recurring_vamp_cannot_monopolise_the_show() {
         let mut c = Conductor::default();

@@ -1,5 +1,5 @@
 // Dreamstate. Work in the live HDR image, before lens recoil, palette
-// mapping and the native spectrum lines. Everything here is procedural.
+// mapping and the native spectrum lines. Reliefs are lit by the live scene.
 fn dreamValue(c:vec3f)->f32 {
     return dot(c,vec3f(0.34,0.52,0.14));
 }
@@ -49,134 +49,88 @@ struct DreamFold {
     pull:vec2f,
 }
 
-// The cap and the underside share an elliptical lip. The gills fan
-// out from the stem as the veil opens on a sustained note.
-fn dreamMushroom(p:vec2f,tint:vec3f,seed:f32,open:f32)->DreamFold {
-    let t=s.orbit.x;
-    let sway=sin(0.64*t+TAU*seed);
-    let q=vec2f(p.x+0.23*p.y*sway,p.y+0.066-0.14*open);
-    let x=q.x/(0.497+0.222*open);
-    let h=q.y+0.062*x*x+0.022*sin(7.*x+0.53*t);
-    let roof=length(vec2f(x,h/(0.39+0.24*seed)));
-    let lip=length(vec2f(x,h/(0.091+0.096*open)));
-    let dome=(1.-smoothstep(0.94,1.03,roof))*smoothstep(-0.043,0.018,h);
-    let skirt=1.-smoothstep(0.88,1.04,lip);
-    let silk=mix(tint,vec3f(0.62,1.13,1.44),0.43);
-    let dye=mix(vec3f(1.57,0.145,0.049),vec3f(0.21,0.71,1.32),smoothstep(0.48,0.8,seed));
-    let enamel=mix(tint,dye,0.47);
-    let dots=cos(16.*x+1.7*sin(13.*h))+cos(30.*h+3.*x*x+seed*TAU);
-    let dew=smoothstep(0.93,1.64,dots);
-    let varnish=pin(roof-0.82,0.093)*(0.51-0.29*x);
-    let ripple=sin(28.*roof+0.48*t+2.*dots);
-    let cap=enamel*(0.19+varnish+0.23*roof+0.092*ripple)+silk*(0.74*dew+0.64*pin(roof-0.95,0.045));
-    let spokes=cos(27.*atan2(h*3.4,x+0.001)+2.6*lip)*smoothstep(0.13,0.49,lip);
-    let gills=silk*(0.071+0.27*sq(0.5+0.5*spokes)+0.76*pin(lip-0.91,0.104));
-    let root=q.x+0.079*sin(7.*q.y)*sway;
-    let width=0.083+0.18*sq(q.y+0.21);
-    let stalk=(1.-smoothstep(width-0.027,width+0.027,abs(root)))*(1.-smoothstep(-0.091,0.,q.y));
-    let stem=silk*(0.12+0.62*pin(root+0.037,0.045)+0.33*pin(abs(root)-width,0.028));
-    let threads=pin(abs(root)-width-0.053-0.043*sin(17.*q.y+t),0.015)*pin(q.y+0.51,0.21);
-    let color=mix(mix(cap,gills,skirt),stem,stalk)+0.41*silk*threads;
-    let cover=max(max(dome,skirt),max(stalk,0.57*threads));
-    return DreamFold(color,cover,vec2f(x*0.25,h)*pin(lip-0.97,0.79));
-}
+// Layer order follows sculpt() in script/sculpture/dreamstate.py.
+// Each surface stores its projected normal, lustre and coverage. Light,
+// translucency, colour and the eyes inside the folds are generated live.
+@group(0) @binding(12) var reliefs:texture_2d_array<f32>;
 
-// Mirror a pair of scalloped wings around a narrow thorax. A second
-// pair of smaller eyespots lives in the tails.
-fn dreamMoth(p:vec2f,tint:vec3f,seed:f32,open:f32)->DreamFold {
-    let t=s.orbit.x;
-    let flutter=0.06*sin(t*2.2+seed*TAU)+0.083*s.kit.z;
-    let x=abs(p.x)/(0.69+0.3*open+flutter);
-    let y=p.y+0.066-0.23*x;
-    let angle=atan2(y,x+0.001);
-    let r=length(vec2f(x,y));
-    let upper=length(vec2f((x-0.36)*1.24,(y-0.52*x)*3.36));
-    let lower=length(vec2f((x-0.246)*1.53,(y+0.27)*1.93));
-    let margin=min(upper-0.51,lower-0.457)+0.026*sin(19.*angle+seed*TAU);
-    let wing=1.-smoothstep(-0.026,0.094,margin);
-    let stud=min(length(vec2f(x-0.427,y-0.215)),length(vec2f(x-0.31,y+0.26))*1.41);
-    let lace=cos(24.*angle+sin(17.*r+seed*TAU)+0.44*t);
-    let opal=mix(tint,vec3f(0.039,1.12,0.84),0.42);
-    let copper=mix(tint.brg,vec3f(1.44,0.45,0.12),0.54);
-    let veins=pin(margin+0.071,0.021)+0.53*pin(margin+0.157,0.023);
-    let silk=mix(opal,copper,0.5+0.48*sin(14.*r+2.4*margin+0.52*t));
-    let scales=silk*(0.143+0.245*sq(lace)+0.6*veins);
-    let jewel=copper*pin(stud-0.116,0.025)+opal*pin(stud-0.071,0.019);
-    let body=pin(x,0.037)*pin(p.y,0.33);
-    let feeler=pin(x-1.42*sq(p.y-0.19),0.022)*pin(p.y-0.4,0.136);
-    let color=scales*smoothstep(0.086,0.156,stud)+jewel+opal*(body+0.7*feeler);
-    return DreamFold(color,max(wing,max(body,feeler)),vec2f(p.x*0.35,y*0.46)*veins);
-}
-
-// Interleaved spiral petals. Integer counts close the angular seam.
-fn dreamBloom(p:vec2f,tint:vec3f,seed:f32,open:f32)->DreamFold {
-    let r=length(p);
-    let a=atan2(p.y,p.x+0.0001);
-    let count=5.+floor(5.*seed);
-    let turnRate=select(-1.,1.,seed>0.5);
-    let phase=turnRate*(4.1*r+0.35*s.orbit.x)+s.dream.y;
-    let spoke=cos(count*(a+0.38*phase));
-    let braid=sin((count+3.)*(a-0.233*phase)+2.19*spoke);
-    let edge=r-0.4-0.126*spoke-0.086*braid-0.09*open;
-    let petals=pin(edge,0.041)+0.48*pin(edge+0.14,0.035);
-    let iris=pin(r-0.142-0.048*braid,0.036);
-    let silk=mix(tint,tint.gbr,0.41+0.36*braid);
-    let color=silk*(0.112+0.67*petals)+mix(tint,vec3f(1.5,0.77,0.18),0.6)*iris;
-    let pull=vec2f(-p.y,p.x)*turnRate*(0.31+0.37*spoke);
-    return DreamFold(color,1.-smoothstep(0.04,0.29,edge),pull);
-}
-
-// Fold two halves of a feather into a face. At low energy the grooves
-// remain closed. Each pair opens at a different point in a phrase.
-fn dreamFace(p:vec2f,tint:vec3f,id:vec2f,seed:f32,open:f32,pulse:f32,centerUV:vec2f)->DreamFold {
-    let t=s.orbit.x;
-    let pair=smoothstep(0.34,0.42,seedAt(id-3.9));
-    let mirror=vec2f(abs(p.x),p.y);
-    let socket=vec2f(0.332,0.142)*pair;
-    let eye=turn(mirror-socket,-pair*(0.136+0.117*pulse));
-    let span=mix(0.51,0.267,pair);
-    let v=eye/span;
-    let line=0.017+0.767*open;
-    let lid=line*(1.-0.766*sq(v.x))-abs(v.y);
-    let angle=atan2(eye.y,eye.x+0.0001);
-    let d=length(eye);
-    let flow=4.17*d+0.59*t+4.81*seed;
-    let rib=cos(8.*angle+flow);
-    let ridge=sin(29.*d+1.23*rib+0.72*flow);
-    let fan=sin(29.*angle+11.*d+2.39*ridge);
-    let gold=mix(vec3f(1.53,0.48,0.093),tint,0.67);
-    let silk=mix(tint,tint.brg,0.43+0.35*ridge);
-    let brow=pin(v.y-1.23+sq(v.x)*0.49,0.171);
-    let tuft=sin(34.*angle+4.3*ridge+0.33*flow);
-    let filaments=0.21+0.12*sq(rib)+0.11*fan+0.09*ridge+0.063*tuft;
-    let plume=(silk*0.79+gold*0.24)*filaments;
-    let rim=pin(lid+0.089,0.076)+0.41*pin(lid+0.319,0.061);
-    var pigment=plume*(0.94+0.71*brow)+gold*(0.364*rim+0.17*brow);
-    let socketMask=smoothstep(-0.079,0.043,lid);
-    if socketMask>0. {
-        let eyeColor=dreamIris(vec2f(v.x*sign(p.x),v.y)*1.06,open,tint,seed,centerUV);
-        pigment=mix(pigment,eyeColor,socketMask);
+fn dreamRelief(p:vec2f,kind:f32,tint:vec3f,seed:f32,open:f32,centerUV:vec2f,lod:f32)->DreamFold {
+    let phase=seed*TAU+0.51*s.orbit.x;
+    let breath=sin(phase+1.23*s.dream.y);
+    let floatUp=0.073*breath+0.061*s.poise.z;
+    let wave=sin(6.3*p.y+phase+1.77*p.x);
+    let mirror=select(1.,-1.,seed>0.5);
+    var q=vec2f(mirror*p.x+0.055*wave,p.y-floatUp+0.033*cos(phase-6.1*p.x));
+    var layer=3;
+    var pore=vec2f(0.);
+    var radius=0.;
+    if kind<0.36 {
+        // Eyelashes become feathered gills as the lid unfurls.
+        layer=select(3,5,kind<0.199);
+        q.y*=1.+0.52*(1.-open)+0.116*breath;
+        if kind>0.287 {
+            // Reflect the feathered lid into a face. Let the inner lashes
+            // meet at a bridge whose outline tracks the turning head.
+            q=turn(vec2f(abs(q.x)-0.311,q.y-0.093),-0.18-0.12*breath)*1.81;
+        }
+        radius=select(0.217,0.136,layer==5);
+    } else if kind<0.63 {
+        layer=select(0,1,kind>0.506);
+        q.x+=0.15*breath*q.y;
+        q.y=0.89*q.y+0.061*sq(q.x)+0.066*(1.-open);
+        // A second pupil grows where the stipe divides into gills.
+        pore=select(vec2f(0.,0.164),vec2f(-0.132,0.31),layer==1);
+        radius=select(0.107,0.069,layer==1)*smoothstep(0.32,0.94,open);
+    } else if kind<0.82 {
+        layer=select(2,4,kind>0.724);
+        if layer==2 {
+            q.x=abs(q.x)*(1.12+0.18*breath-0.14*s.melody.y);
+            q.y+=sq(q.x)*(0.28*wave-0.19*open);
+            pore=vec2f(0.46,0.29);
+            radius=0.09;
+        } else {
+            q=turn(q,0.76*breath+0.57*dot(q,q));
+            pore=vec2f(0.045,0.104);
+            radius=0.064;
+        }
+    } else {
+        layer=select(6,7,kind>0.882);
+        q=turn(q,phase+dot(q,q)*(0.77*breath+0.51*s.melody.z));
+        radius=0.159;
     }
-    // Soft muzzle with a wet, heart-shaped nose at the join.
-    let snout=vec2f(mirror.x,p.y+0.154);
-    let nose=vec2f(snout.x*0.81,snout.y-0.26*snout.x);
-    let button=length(nose)/0.117;
-    let cheek=length((snout-vec2f(0.117,-0.13))*vec2f(1.01,1.28));
-    let whisker=sin(51.*cheek+0.93*rib+0.11*t);
-    let chin=pin(cheek-0.104,0.127);
-    let mouth=pin(cheek-0.25,0.024)*(1.-smoothstep(-0.14,0.,snout.y));
-    let face=(0.52*gold+0.48*silk)*(0.28+0.17*whisker+0.32*chin)*(1.-0.91*mouth);
-    let fleck=pin(length(nose-vec2f(0.048,0.065)),0.031);
-    let tip=vec3f(0.002,0.014,0.022)+tint*(0.27*fleck+0.094*pin(button-0.76,0.177));
-    let snub=mix(tip,face,smoothstep(0.82,1.13,button));
-    let muzzle=1.-smoothstep(0.14,0.415,length(snout*vec2f(0.99,1.08)));
-    pigment=mix(pigment,snub,pair*muzzle*(1.-socketMask));
-    let alpha=0.64+0.21*open+0.15*socketMask;
-    // Blend the two pulls across the nose to keep the sampled image continuous.
-    let side=2.*smoothstep(-0.13,0.13,p.x)-1.;
-    let normal=p-vec2f(side*socket.x,socket.y);
-    let ridgePull=pin(lid+0.26,0.57)+0.55*pin(lid+0.91,0.48);
-    return DreamFold(max(pigment,vec3f(0.)),alpha,normal*ridgePull);
+
+    let uv=0.5+vec2f(0.5,-0.5)*q;
+    let relief=textureSampleLevel(reliefs,linearClamp,uv,layer,lod);
+    let delta=q-pore;
+    let eye=smoothstep(0.,0.041,radius)*(1.-smoothstep(radius*0.71,radius+0.013,length(delta)));
+    // Bend a faint, larger imprint around the same pore. The negative
+    // spaces between gills become finer gills when the music sustains.
+    let spiral=turn(delta,0.42*breath+0.49*dot(delta,delta));
+    let echoUV=0.5+vec2f(0.5,-0.5)*(pore+spiral*(0.72+0.06*wave));
+    let echo=textureSampleLevel(reliefs,linearClamp,echoUV,layer,lod+0.5);
+    let ghost=echo.b*open*(0.32+0.24*wave);
+    if relief.a+eye+ghost<=0. {return DreamFold();}
+    let slope=(relief.rg-128./255.)*2.;
+    let sheen=relief.b;
+    let lit=dot(slope,vec2f(cos(phase),0.75+0.24*s.melody.w));
+    let arc=9.*q.y+5.*q.x+1.58*wave+phase;
+    let tide=sin(arc+3.7*sheen+lit);
+    let glint=pin(lit+0.29*tide-0.47,0.162);
+    let pearl=mix(tint,tint.gbr,0.35+0.28*tide);
+    let hues=mix(vec3f(0.064,0.66,1.17),vec3f(1.23,0.18,0.066),0.5+0.5*cos(arc+lit));
+    let glaze=mix(pearl,hues,0.42);
+    let thread=pin(sheen+0.21*tide-0.72,0.096);
+    var color=glaze*(0.072+0.47*sq(sheen)+0.34*glint)+tint*(0.16*lit+0.22*thread);
+    var cover=relief.a*(0.62+0.19*tide+0.18*sheen);
+    let fringe=ghost*(1.-cover);
+    color+=fringe*(0.66*pearl+0.21*hues);
+    cover+=fringe;
+    if eye>0. {
+        let iris=dreamIris(delta/max(0.024,radius),open,tint,seed,centerUV);
+        color=mix(color,iris,eye);
+        cover=mix(cover,1.,eye);
+    }
+    return DreamFold(max(color,vec3f(0.)),cover,vec2f(mirror,1.)*(slope*0.132+fringe*(echo.rg-0.5)*0.22));
 }
 
 // The outline of a singing profile is also the wall of a vessel.
@@ -233,7 +187,7 @@ fn dreamDuet(p:vec2f,tint:vec3f,seed:f32,open:f32)->DreamFold {
     return DreamFold(color,coverage,pull*pin(d,0.115)*coverage);
 }
 
-fn dreamMask(cell:vec2f,axis:f32,id:vec2f,tint:vec3f,depth:f32,centerUV:vec2f)->DreamFold {
+fn dreamMask(cell:vec2f,axis:f32,id:vec2f,tint:vec3f,depth:f32,lod:f32,centerUV:vec2f)->DreamFold {
     let seed=seedAt(id);
     let lens=0.73+0.29*seedAt(id+7.32);
     let pulse=0.5+0.5*cos(0.63*s.orbit.x+TAU*seed+0.7*s.dream.y);
@@ -246,24 +200,16 @@ fn dreamMask(cell:vec2f,axis:f32,id:vec2f,tint:vec3f,depth:f32,centerUV:vec2f)->
     let phase=fract(clock);
     let strength=feather*rise*smoothstep(0.,0.067,min(phase,1.-phase));
     if strength<=0. {return DreamFold();}
-    let spin=0.81*(seedAt(id-13.5)-0.5);
+    let spin=0.67*(seedAt(id-13.5)-0.5);
     let p=turn(vec2f(cell.x,-cell.y),axis+spin)/size;
     let open=smoothstep(0.26,0.97,rise+0.15*s.poise.z);
     let cycle=floor(clock)-48.*floor(clock/48.);
     let kind=seedAt(id+vec2f(3.04,cycle+1.93));
     var fold:DreamFold;
-    // Take a few cells from the eyes and flowers. The other seeds keep
-    // their positions and their original eight-bar cycle.
     if kind<0.094 || kind>=0.943 {
         fold=dreamDuet(p,tint,seed,open);
-    } else if kind<0.36 {
-        fold=dreamFace(p,tint,id,seed,open,pulse,centerUV);
-    } else if kind<0.63 {
-        fold=dreamMushroom(p,tint,seed,open);
-    } else if kind<0.82 {
-        fold=dreamMoth(p,tint,seed,open);
     } else {
-        fold=dreamBloom(p,tint,seed,open);
+        fold=dreamRelief(p,kind,tint,seed,open,centerUV,lod-log2(size));
     }
     return DreamFold(fold.color,fold.cover*strength,turn(fold.pull,-spin)*strength);
 }
@@ -272,13 +218,19 @@ fn dreamBud(v:vec2f,id:vec2f,seed:f32,open:f32,shade:vec3f,centerUV:vec2f)->vec4
     let r=length(v);
     let fade=open*(1.-smoothstep(0.79,0.99,r));
     if fade<=0. {return vec4f(0.);}
-    if seedAt(id+0.26)<0.42 {
+    let strain=seedAt(id+0.26);
+    if strain<0.68 {
+        // Fold a travelling vein back over itself. Each branch has its
+        // own handedness and number of lobes, even within the same ring.
         let a=atan2(v.y,v.x+0.0001);
-        let rays=cos((5.+floor(4.*seed))*a+0.86*s.orbit.x+4.7*r);
-        let star=pin(r-0.26-0.29*sq(0.5+0.5*rays)*open,0.061);
-        let flame=mix(shade,shade.brg,0.48+0.38*rays);
-        let core=pin(r,0.091);
-        return vec4f(flame*(0.61*star+0.71*core),fade*(0.25+0.75*max(star,core)));
+        let lobes=2.+floor(6.*fract(4.2*strain));
+        let turnRate=17.*(strain-0.34);
+        let curl=a*lobes+turnRate*r+TAU*seed+0.43*s.orbit.x;
+        let rib=sin(curl+1.36*sin(6.8*r-0.69*s.orbit.x));
+        let vein=pin(r-0.42-0.218*rib,0.059);
+        let lace=pin(r-0.57-0.116*rib-0.095*cos(3.*curl),0.048);
+        let glass=mix(shade,shade.brg,0.47+0.37*rib);
+        return vec4f(glass*(0.42*vein+0.31*lace),fade*(vein+lace)*0.44);
     }
     let lid=(0.116+0.39*open)*(1.-1.64*sq(v.x))-abs(v.y);
     let alpha=fade*smoothstep(-0.24,0.019,lid);
@@ -341,13 +293,16 @@ fn dreamBud(v:vec2f,id:vec2f,seed:f32,open:f32,shade:vec3f,centerUV:vec2f)->vec4
     // Only the soft glow drives growth. A bright narrow line crossing
     // the face can change its colour without making the whole eye jump.
     let growth=depth-0.147+0.188*smoothstep(0.053,0.44,broad);
-    let mask=dreamMask(local,axis,id,shade,growth,centerUV);
-    // High phrases fill the gaps with tiny irises and spinning starbursts.
+    // Estimate cell size before any branches. The pass is capped at 409600 pixels.
+    let height=min(s.view.y,640.*sqrt(s.view.y/s.view.x));
+    let lod=log2(256./(0.349*height*r));
+    let mask=dreamMask(local,axis,id,shade,growth,lod,centerUV);
+    // High phrases fill the gaps with tiny irises and spiral fronds.
     // Use the finer cell's own angle so a large cell seam cannot cut an eye.
     var bud=vec4f(0.);
     let budDepth=depth-0.089*(1.-mass);
     if budDepth>0.54 && mask.cover<0.97 {
-        let small=field*2.+vec2f(0.32,0.51);
+        let small=field*2.+vec2f(0.32,0.51)+0.103*vec2f(broad+sin(6.*a+r*7.+0.32*t),gradient.y);
         let tile=floor(small);
         let period=2.*sectors;
         let motif=vec2f(tile.x-period*floor(tile.x/period),tile.y+11.);
@@ -378,7 +333,7 @@ fn dreamBud(v:vec2f,id:vec2f,seed:f32,open:f32,shade:vec3f,centerUV:vec2f)->vec4
     let lace=groove*(0.39+1.17*mask.cover)+sheen*(0.034+0.31*strand)*grain;
     let filigree=bud.a*(1.-mask.cover)*0.711;
     let cloth=mix(lace,bud.rgb,filigree);
-    let value=mix(cloth,mask.color,mask.cover);
+    let value=mix(cloth,mask.color+0.21*groove,mask.cover*0.86);
     let opacity=mix(0.261+0.67*filigree,1.,mask.cover);
     let exposure=1.-0.259*smoothstep(0.52,0.93,fine);
     let weight=0.89*edge*depth*mix(0.199,0.924,mass)*exposure;

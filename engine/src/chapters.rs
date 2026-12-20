@@ -51,6 +51,42 @@ const TITLES: [&str; WORLDS] = [
     "Resonance",
     "Grotto",
     "Firebird",
+    "Paper Flight",
+    "Switchyard",
+    "Solar Barque",
+    "Counterflow",
+    "Wisteria",
+    "Censer",
+    "Tidepool",
+    "Arcade",
+    "Bismuth",
+    "Manta",
+    "Voltage",
+    "Cassini",
+    "Beacon",
+    "Ferrofluid",
+    "Damask",
+    "Slipstream",
+    "Reliquary",
+    "Painted Desert",
+    "Borealis",
+    "Rill",
+    "Palmette",
+    "Halocline",
+    "Fugue",
+    "Antiphon",
+    "Redshift",
+    "Lantern",
+    "Inkfall",
+    "Harmonograph",
+    "Chambers",
+    "Sandglass",
+    "Fathom",
+    "Knotwork",
+    "Scorpio",
+    "Sidereal",
+    "Confluence",
+    "Undertow",
 ];
 
 #[derive(Default)]
@@ -74,6 +110,14 @@ impl Chapters {
             )?;
         }
         Ok(())
+    }
+}
+
+#[test]
+fn every_world_has_a_distinct_chapter_title() {
+    for (i, title) in TITLES.iter().enumerate() {
+        assert!(!title.trim().is_empty());
+        assert!(!TITLES[..i].contains(title), "duplicate chapter {title}");
     }
 }
 

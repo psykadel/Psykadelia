@@ -1,5 +1,12 @@
 # Psykadelia
 
+## Visual design
+
+- Keep every scene psychedelic and awe-inspiring, even in quiet passages. Use depth, shifting scale, unexpected forms and light that moves with the music. Avoid cheerful mascots, smiling faces, cartoon styling and playful props. Review scenes together and rework anything that breaks the mood.
+- Use Blender Agent Studio for modeling objects and 3D forms. Check proportions, silhouettes, materials and lighting from multiple angles, then inspect the result in the running visualization. Keep the app self-contained and verify that new artwork preserves real-time performance.
+
+## Development
+
 - Work on main. Commit or push only when explicitly requested. Invoking `$kbb-go` to ship includes committing and pushing the reviewed release changes to main.
 - Keep the README short. Whenever the visuals change, refresh the screenshots with the current renderer and synthetic audio. Check the gallery and musical comparisons too. Keep links relative and verify them against files included in Git.
 - Run builds and verification locally. Do not add GitHub Actions workflows for these checks.

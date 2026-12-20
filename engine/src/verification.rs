@@ -18,7 +18,8 @@ fn metal() {
     } else {
         (2880, 1864)
     };
-    let input = Arc::new(unsafe { Box::from_raw(tide_input()) });
+    // Replay identical scene choices for a matched frame-time comparison.
+    let input = Arc::new(make_input_at(None, 0));
     let mut r = unsafe { Renderer::new(std::ptr::null_mut()).unwrap() };
     let texture = r.offscreen(w, h);
     let target = texture.create_view(&Default::default());
@@ -149,7 +150,7 @@ fn partial_tail_publishes_latest_hop() {
     let s = shared.clone();
     let input = Input {
         shared,
-        worker: Some(thread::spawn(move || analyze(s))),
+        worker: Some(thread::spawn(move || analyze(s, 0))),
     };
     let now = Instant::now();
     while tide_meter(&input).frames == 0 && now.elapsed() < Duration::from_millis(50) {
@@ -240,6 +241,31 @@ fn four_second_history_wraps() {
         .iter()
         .all(|row| row.iter().any(|v| *v > 0.6)));
 }
+#[test]
+fn reopening_the_input_and_changing_rate_keep_the_opening() {
+    let picture = |input: &Input| {
+        let j = input.shared.music.lock().unwrap().journey;
+        assert_eq!((j.next, j.mix), (j.current, 0.));
+        j.current
+    };
+    let first = picture(&make_input(None));
+    assert_eq!(picture(&make_input(None)), first);
+
+    let other = (first + 1) % choreography::WORLDS as u32;
+    let input = make_input_at(None, other);
+    assert_eq!(picture(&input), other);
+    for (step, rate) in [44100, 48000, 96000].into_iter().enumerate() {
+        let end = (step + 1) * HOP;
+        input.push(&[[0.1; 2]; HOP], rate, end as f64 / rate as f64);
+        let until = Instant::now() + Duration::from_secs(2);
+        while tide_meter(&input).frames < end as u64 {
+            assert!(Instant::now() < until, "no snapshot at {rate} Hz");
+            thread::yield_now();
+        }
+        assert_eq!(picture(&input), other);
+    }
+}
+
 #[test]
 fn reject_bad_rate_and_oversize_packet() {
     let input = unsafe { Box::from_raw(tide_input()) };

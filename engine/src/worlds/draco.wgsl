@@ -191,87 +191,59 @@ fn dracoBody(p:vec2f,w:Wyrm,l:Plumage,under:vec3f)->vec3f{
     let v=1.-smoothstep(-0.011,0.004,rim);
     return mix(outColor,skin+ribs,v)+0.41*pin(rim,0.004)*l.gilt;
 }
-fn dracoHead(p:vec2f,w:Wyrm,l:Plumage,under:vec3f)->vec3f{
-    if p.x< -0.781 || p.x>0.81 || abs(p.y)>0.731{return under;}
+// Project the head in its own local frame. Roll, reflection and the river
+// itself are applied after the projection, so the hinge follows the throat.
+fn dracoAngles()->vec3f {
     let t=s.orbit.x;
-    let delta=vec2f(-0.123,0.041);
-    let mane=p-delta;
+    let yaw=0.23+0.097*cos(0.31*t)+0.129*s.diction.w;
+    let pitch=0.173+0.11*sin(0.417*t)+0.103*s.poise.y;
+    return vec3f(pitch,yaw,0.);
+}
+fn singDraco(q:Joint,key:vec3u)->Joint {
+    var j=q;
+    let syllable=satur(0.96*s.poise.z+0.317*s.diction.y*s.lead.z+0.091*s.gesture.z);
+    if key.x==1u {
+        let hinge=vec3f(0.093,-0.117,0.);
+        j.p-=hinge;
+        j=rotateJoint(j,vec3f(0.,0.,-0.039-0.413*syllable));
+        j.p+=hinge;
+    }
+    if key.x==2u {j.glow=0.11+0.761*s.rhythm.x+0.33*s.kit.z;}
+    if key.x==3u {j.glow=0.171+0.713*s.melody.z+0.33*s.diction.y;}
+    if key.x==4u {
+        let w=riverDragon();
+        let look=normalize(turn(w.jewel-w.head,-w.yaw)-vec2f(0.184,0.057));
+        j.p+=vec3f(0.017*look.x,0.029*look.y,0.);
+    }
+    if key.x==5u {j.p.y-=0.026*s.melody.w;}
+    j=rotateJoint(j,dracoAngles());
+    j.p*=1.61;
+    return j;
+}
+fn dragonNose(local:vec2f)->vec2f {
+    let a=dracoAngles();
+    let p=1.61*pose(vec3f(local,0.),a.x,a.y,a.z);
+    return p.xy/((1.-0.249*p.z)*1.61);
+}
+fn dracoHead(p:vec2f,l:Plumage,under:vec3f)->vec3f {
+    if p.x< -0.891 || p.x>0.81 || abs(p.y)>0.779 {return under;}
+    let t=s.orbit.x;
+    let mane=p-vec2f(-0.123,0.041);
     let theta=atan2(mane.y,-mane.x);
     let locks=cos(21.*theta+14.61*length(mane)-0.683*t);
-    let hair=0.353+0.079*locks+0.061*sin(9.*theta-0.437*t);
+    let hair=0.39+0.079*locks+0.061*sin(9.*theta-0.437*t);
     let radius=length(mane*vec2f(0.839,1.219));
-    let fire=0.053*pin(radius-hair,0.017)+0.251*pin(locks-0.536,0.117);
+    let fire=0.083*pin(radius-hair,0.017)+0.171*pin(locks-0.536,0.117);
     let curls=cos(73.*theta+27.*length(mane)+3.1*locks-1.1*t);
-    let colour=l.deep+l.gilt*(0.033+fire+0.163*pin(curls+0.76,0.143))+l.jade*(0.219+0.201*locks);
-    var rgb=mix(under,colour,smoothstep(-0.037,0.14,-mane.x)*(1.-smoothstep(hair-0.013,hair,radius)));
-    let base=vec2f(0.033,0.182);
-    let horn=taperedStroke(p,base,vec2f(-0.27,0.413),0.076,0.034);
-    let tine=taperedStroke(p,vec2f(-0.27,0.413),vec2f(-0.473,0.671),0.038,0.002);
-    let spike=taperedStroke(p,vec2f(-0.248,0.391),vec2f(-0.582,0.513),0.031,0.002);
-    let tip=taperedStroke(p,vec2f(-0.106,0.289),vec2f(-0.172,0.518),0.041,0.001);
-    let antler=min(roundJoin(tine,horn,0.027),min(spike,tip));
-    let ivory=mix(l.gilt,l.fire,0.27+0.219*cos(19.*p.y));
-    let gold=ivory*(0.317+0.19*cos(p.y*161.))+l.fire*0.819*pin(antler,0.011);
-    rgb=mix(rgb,gold,1.-smoothstep(-0.009,0.003,antler));
-    let skull=oval(turn(p,0.19),vec2f(0.305,0.239));
-    let snout=taperedStroke(p,vec2f(0.2,0.017),vec2f(0.551,0.039),0.133,0.083);
-    let nostril=oval(p-vec2f(0.56,0.098),vec2f(0.112,0.09));
-    let open=0.127+0.427*s.poise.z+0.126*s.diction.y*s.lead.z+0.036*s.gesture.z;
-    let jaw=turn(p-vec2f(0.133,-0.103),open);
-    let lower=taperedStroke(jaw,vec2f(0.),vec2f(0.437,0.),0.089,0.041);
-    let mouth=roundJoin(skull,lower,0.043);
-    let head=roundJoin(roundJoin(mouth,snout,0.063),nostril,0.039);
-    let fang=min(taperedStroke(p,vec2f(0.517,-0.014),vec2f(0.502,-0.108),0.029,0.002),
-                 taperedStroke(p,vec2f(0.418,-0.016),vec2f(0.412,-0.087),0.019,0.001));
-    rgb=mix(rgb,0.35*l.fire+vec3f(0.367,0.291,0.149),1.-smoothstep(-0.008,0.002,fang));
-    // The lower scales and reflected light turn with the singing jaw.
-    if head<0.003 {
-        let down=smoothstep(0.189,0.316,p.x)*(1.-smoothstep(-0.146,-0.081,p.y));
-        let uv=mix(p,jaw+vec2f(0.133,-0.103),down);
-        let cuff=pin(uv.y+0.113,0.017)*down;
-        let arc=uv.y+0.064-0.171*uv.x;
-        let cheek=dragonSkin(uv*vec2f(-13.,16.)+vec2f(0.,uv.x*3.61),0.1,l);
-        let brow=pin(head,0.014);
-        let fold=0.077*pin(sin(74.*head+7.*uv.x),0.187);
-        let snarl=0.209*pin(uv.y+0.013+0.071*sin(uv.x*11.41),0.007);
-        let cheekbone=pin(arc+0.041,0.071);
-        let light=0.141+0.819*smoothstep(-0.199,0.161,arc);
-        let gem=l.fire*pin(arc+0.041,0.009)*(0.17+0.761*snarl);
-        let scales=(cheek*0.557+l.deep+l.jade*(0.087+0.087*cheekbone+fold))*light;
-        let face=scales+gem+l.gilt*(brow*0.547+snarl+0.159*cuff+0.041*cheekbone);
-        rgb=mix(rgb,face,1.-smoothstep(-0.006,0.003,head));
-    }
-    let nose=oval(turn(p-vec2f(0.607,0.107),-0.501),vec2f(0.037,0.019));
-    rgb=mix(rgb,l.deep*0.09,1.-smoothstep(-0.006,0.005,nose))+0.47*l.gilt*pin(nose,0.007);
-    let eye=turn(p-vec2f(0.113,0.066),0.213);
-    let release=0.044*s.melody.w+0.004*sin(t);
-    let lid=max(oval(eye,vec2f(0.124,0.078)),eye.y+0.41*eye.x-0.061+release);
-    let socket=1.-smoothstep(-0.011,0.047,lid);
-    rgb=mix(rgb,l.deep*0.33,socket*0.891);
-    if lid<0.019 {
-        let aim=turn(w.jewel-w.head,-w.yaw)-vec2f(0.113,0.066);
-        let look=turn(normalize(aim),0.213);
-        let gaze=eye-vec2f(0.027*look.x-0.009,0.034*look.y);
-        let d=length(gaze);
-        let a=atan2(gaze.y,gaze.x);
-        let pupil=oval(gaze,vec2f(0.018+0.007*s.melody.z,0.049));
-        let detail=0.5+0.49*cos(23.*a+39.*d+0.613*cos(9.*a+t));
-        let amber=mix(l.gilt,l.fire,0.28+0.43*detail);
-        let iris=amber*(0.197+0.531*detail)+l.fire*pin(d-0.048,0.008);
-        let lit=smoothstep(-0.001,0.005,pupil)*(1.-smoothstep(0.052,0.063,d));
-        let sparkle=pin(length(gaze-vec2f(0.013,0.019)),0.008);
-        let glass=mix(0.077*l.deep,iris,lit)+vec3f(3.)*sparkle;
-        rgb=mix(rgb,glass,1.-smoothstep(-0.011,0.003,lid));
-    }
-    rgb+=l.fire*0.679*pin(lid,0.005);
-    let ridge=taperedStroke(p,vec2f(-0.137,0.236),vec2f(0.231,0.111),0.033,0.012);
+    let colour=l.deep+l.gilt*(0.033+fire+0.163*pin(curls+0.76,0.143))+l.jade*(0.131+0.129*locks);
+    let base=mix(under,colour,smoothstep(-0.037,0.14,-mane.x)*(1.-smoothstep(hair-0.013,hair,radius)));
     let whisker=abs(p.y+0.187+0.139*sin(5.76*p.x-0.71*t));
-    let barb=1.-smoothstep(-0.006,0.003,ridge);
     let bristle=smoothstep(0.01,0.33,-p.x)*(1.-smoothstep(0.631,0.757,-p.x));
     let curl=abs(p.y+0.178+0.297*sin(6.01*p.x-0.71*t+0.611));
     let whiskers=0.437*pin(whisker,0.006)+0.234*pin(curl,0.0037);
-    return rgb+l.fire*(barb*0.371+whiskers*bristle);
+    return inlay(1.61*p,23u,base+l.fire*whiskers*bristle);
 }
+
 // A revolving pearl threaded with coloured flame. The inner spiral
 // opens on a syllable and the displaced outer lip trails its release.
 fn flamingPearl(delta:vec2f,r:f32,l:Plumage,voice:f32,under:vec3f)->vec3f {
@@ -348,7 +320,7 @@ fn riverScroll(p:vec2f,l:Plumage,t:f32,n:f32,under:vec3f)->vec3f {
     var rgb=dracoBody(p,w,l,sky+embers);
     rgb=riverScroll(screenPoint,l,t,mist,rgb);
     let head=turn(p-w.head,-w.yaw);
-    let nose=w.head+turn(vec2f(0.579,-0.071),w.yaw);
+    let nose=w.head+turn(dragonNose(vec2f(0.589,-0.093)),w.yaw);
     let toward=w.jewel-nose;
     let space=length(toward);
     let air=turn(p-nose,-atan2(toward.y,toward.x));
@@ -359,8 +331,8 @@ fn riverScroll(p:vec2f,l:Plumage,t:f32,n:f32,under:vec3f)->vec3f {
     let plume=air.y-wave*(0.043+0.057*s.poise.z)*sin(PI*v);
     let spark=pin(plume,width)*sin(PI*v);
     rgb+=l.gilt*spark*strength+0.49*l.fire*pin(plume,0.006)*strength*sin(PI*v);
-    rgb=dracoHead(head,w,l,rgb);
-    let whisker=head-vec2f(0.616,0.113);
+    rgb=dracoHead(head,l,rgb);
+    let whisker=head-dragonNose(vec2f(0.579,0.093));
     let u=satur(whisker.x/0.713);
     let hook=whisker.y-0.193*sin(5.67*u+0.117)-0.151*sin(0.73*t+2.71*u)*u;
     let hairs=pin(hook,0.004)+0.61*pin(hook-0.037*u,0.004);

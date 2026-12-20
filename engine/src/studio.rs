@@ -1,7 +1,7 @@
 //! Reproducible offline visual checks. This module only compiles in test builds.
 //! It never starts a tap, opens an audio file or uses the system audio output.
 use super::*;
-use crate::choreography::WORLDS;
+use crate::choreography::{CROSSINGS, WORLDS};
 use std::{f32::consts::TAU, fs::File, io::Write, path::PathBuf};
 
 #[path = "chapters.rs"]
@@ -138,6 +138,25 @@ fn option(name: &str, fallback: usize) -> usize {
         .and_then(|x| x.parse().ok())
         .unwrap_or(fallback)
 }
+
+// A directed comparison can use the same scene order as a cost run. These
+// controls exist only in the offline test harness and never alter the analyzer.
+fn scene_route(key: &str) -> Option<Vec<u32>> {
+    let value = std::env::var(key).ok()?;
+    let ids: Vec<u32> = value
+        .split(',')
+        .map(|s| {
+            let id = s
+                .trim()
+                .parse::<u32>()
+                .unwrap_or_else(|_| panic!("{key} needs comma-separated scene IDs"));
+            assert!(id < WORLDS as u32, "{key} contains unknown scene {id}");
+            id
+        })
+        .collect();
+    Some(ids)
+}
+
 #[test]
 #[ignore = "Offline Metal rendering, independent from timing runs"]
 fn replay() {
@@ -173,16 +192,40 @@ fn replay() {
             std::fs::write(dest.join("score.f32"), bytemuck::cast_slice(samples)).unwrap();
         }
     }
-    let stride = option("STRIDE", 0);
-    let gallery = option("GALLERY", 0);
-    let first = option("FIRST", 0);
-    let variants = option("VARIANTS", WORLDS).max(1);
+    // Share a single gallery schedule between the Mac and Windows exporters.
+    // A partial final interval must not wrap around and duplicate scene zero.
+    let gallery_stills = option("GALLERY_STILLS", 0) == 1;
+    let (start, end, stride, gallery, first, variants) = if gallery_stills {
+        assert!(std::env::var_os("MOVIE_PIPE").is_none());
+        let step = composed.as_ref().unwrap().len() / PER_FRAME / WORLDS;
+        assert!(step > 0);
+        (step * 2 / 3, step * WORLDS, step, step, 0, WORLDS)
+    } else {
+        (
+            start,
+            end,
+            option("STRIDE", 0),
+            option("GALLERY", 0),
+            option("FIRST", 0),
+            option("VARIANTS", WORLDS).max(1),
+        )
+    };
     let bridge = option("BRIDGE", 0).min(gallery);
     if gallery > 0 {
         assert!(first < WORLDS && variants <= WORLDS - first);
     }
+    let route = if gallery > 0 && !gallery_stills {
+        scene_route("SCENE_ROUTE")
+    } else {
+        None
+    };
+    let scene_at = |i: usize| match &route {
+        Some(ids) => ids[i % ids.len()],
+        None => (first + i % variants) as u32,
+    };
+    let mut stills = 0;
     let mut chapters = chapters::Chapters::default();
-    let passage = option("PASSAGE", 6);
+    let passage = option("PASSAGE", CROSSINGS);
     let edition = option("EDITION", 0) as u32;
     let mut last_world = u32::MAX;
     let reduced = option("REDUCED", 0) != 0;
@@ -190,6 +233,7 @@ fn replay() {
         .ok()
         .map(|p| File::create(p).unwrap());
     let mut a = Analyzer::new(48000.);
+    a.music.journey = crate::choreography::Journey::opening(option("OPENING", 0) as u32);
     let mut renderer = unsafe { Renderer::new(std::ptr::null_mut()).unwrap() };
     let texture = renderer.offscreen(w, h);
     let target = texture.create_view(&Default::default());
@@ -260,20 +304,21 @@ fn replay() {
                 if gallery != 0 {
                     // Override only the snapshot. The conductor must remain a
                     // pure function of the score under a study camera.
-                    let id = (first + (frame / gallery) % variants) as u32;
+                    let id = scene_at(frame / gallery);
                     latest.journey.current = id;
                     latest.journey.appearance = [edition; 2];
-                    let family = if passage < 6 {
+                    latest.journey.first_shape = [0; 2];
+                    let family = if passage < CROSSINGS {
                         passage
                     } else {
-                        (frame / gallery) % 6
+                        (frame / gallery) % CROSSINGS
                     };
                     latest.journey.bridge =
                         [family as f32, if family % 2 == 1 { -0.61 } else { 0.51 }];
                     let segment = frame % gallery;
                     let from = gallery - bridge;
                     if bridge > 0 && segment >= from && frame - segment + gallery < end {
-                        latest.journey.next = (first + (frame / gallery + 1) % variants) as u32;
+                        latest.journey.next = scene_at(frame / gallery + 1);
                         latest.journey.mix = (segment - from) as f32 / bridge as f32;
                     } else {
                         latest.journey.next = id;
@@ -302,6 +347,7 @@ fn replay() {
             file.write_all(&bytes).unwrap();
         } else {
             std::fs::write(dest.join(format!("{frame:04}.bgra")), bytes).unwrap();
+            stills += 1;
         }
         if mark {
             if cases {
@@ -314,6 +360,9 @@ fn replay() {
             println!("f={frame} t={:.2} phase={phase:.3} rms={:.5} energy={:.3} low={:.2} mid={:.2} high={:.2} hit={:.2}",
                 (frame+1) as f32/60.,m.meter.left,m.meter.energy,m.meter.bass,m.meter.mid,m.meter.treble,m.meter.onset);
         }
+    }
+    if gallery_stills {
+        assert_eq!(stills, WORLDS, "Incomplete scene gallery");
     }
     if stream.is_some() {
         chapters
@@ -398,6 +447,15 @@ fn subpixel_walk() {
         }
         let rms = (ss as f64 / total as f64).sqrt() * 0.5;
         let bright = sudden as f64 / total as f64 * 1e6;
+        // The two ear spans used to compound the camera pan, producing
+        // >1,600 ppm on these quarter-pixel steps. Leave device headroom.
+        // Unfiltered crystal steps also exceeded 1,700 ppm at this scale.
+        if matches!(id, 35 | 56) && (w, h) == (1280, 800) {
+            assert!(
+                bright < 1000.,
+                "Unstable scene {id} detail at {bright:.1} ppm"
+            );
+        }
         println!("scene={id:2} {w}x{h} midpoint_residual_rms={rms:.3} over_24_ppm={bright:.2} delta_green={:.3} peak={peak:?}",edges as f64/total as f64);
     }
 }
@@ -552,7 +610,9 @@ fn event_to_frame() {
     const FIRST: usize = RATE / 2;
     const NOTES: [f32; 4] = [44., 440., 110., 8000.];
     let (w, h) = (option("WIDTH", 3420) as u32, option("HEIGHT", 2146) as u32);
-    let input = Arc::new(unsafe { Box::from_raw(tide_input()) });
+    // Match the paced test's opening by default. A fresh app launch can
+    // otherwise give two timing runs different models for the same cue.
+    let input = Arc::new(make_input_at(None, option("OPENING", 0) as u32));
     let mut renderer = unsafe { Renderer::new(std::ptr::null_mut()).unwrap() };
     let texture = renderer.offscreen(w, h);
     let target = texture.create_view(&Default::default());
@@ -765,20 +825,19 @@ fn afterimage_dynamics() {
 
 /// Draw each directed pair once per bridge at its midpoint. Keep the note
 /// and time fixed. Rotate the bridge order so the first draw after changing
-/// pipelines is not always charged to the same bridge. Six samples can
+/// pipelines is not always charged to the same bridge. These samples can
 /// screen for expensive pairs, but are too few to estimate a tail per pair.
 fn screen_pairs(renderer: &mut Renderer, frame: Frame<'_>, snapshot: &Music) -> Vec<(u32, u32)> {
-    const BRIDGES: usize = 6;
     let count = WORLDS * (WORLDS - 1);
     let mut ranking = Vec::with_capacity(count);
-    let mut all = Vec::with_capacity(count * BRIDGES);
+    let mut all = Vec::with_capacity(count * CROSSINGS);
     for step in 1..WORLDS {
         for from in 0..WORLDS {
             let to = (from + step) % WORLDS;
             let pair = (from as u32, to as u32);
-            let mut times = [0.; BRIDGES];
+            let mut times = [0.; CROSSINGS];
             for (i, ms) in times.iter_mut().enumerate() {
-                let bridge = (from + i) % BRIDGES;
+                let bridge = (from + i) % CROSSINGS;
                 let start = Instant::now();
                 renderer.draw(Frame { ..frame }, |m| {
                     m.update_from(snapshot);
@@ -787,6 +846,7 @@ fn screen_pairs(renderer: &mut Renderer, frame: Frame<'_>, snapshot: &Music) -> 
                     j.next = pair.1;
                     j.mix = 0.5;
                     j.appearance = [pair.0 % 3, pair.1 % 3];
+                    j.first_shape = [0; 2];
                     j.bridge = [bridge as f32, if from < to { 0.71 } else { -0.63 }];
                 });
                 renderer.device.poll(wgpu::Maintain::Wait);
@@ -795,18 +855,19 @@ fn screen_pairs(renderer: &mut Renderer, frame: Frame<'_>, snapshot: &Music) -> 
             }
             all.extend_from_slice(&times);
             times.sort_unstable_by(f64::total_cmp);
-            ranking.push(((times[2] + times[3]) / 2., pair));
+            let median = (times[(CROSSINGS - 1) / 2] + times[CROSSINGS / 2]) * 0.5;
+            ranking.push((median, pair));
         }
         if step % 8 == 0 {
             println!("Midpoint sweep {}/{} pairs", ranking.len(), count);
         }
     }
     assert_eq!(ranking.len(), count);
-    assert_eq!(all.len(), count * BRIDGES);
+    assert_eq!(all.len(), count * CROSSINGS);
     ranking.sort_unstable_by(|a, b| b.0.total_cmp(&a.0));
     println!(
         "{}x{} pairs={} bridges={} frames={} p50={:.3} p95={:.3} p99={:.3} max={:.3} ms over_budget={}",
-        frame.width, frame.height, count, BRIDGES, all.len(),
+        frame.width, frame.height, count, CROSSINGS, all.len(),
         percentile(&mut all, 0.50), percentile(&mut all, 0.95),
         percentile(&mut all, 0.99), percentile(&mut all, 1.),
         all.iter().filter(|&&ms| ms > 1000. / 60.).count()
@@ -836,6 +897,7 @@ fn scene_cost() {
     let mut t = 24.;
     let first = option("FIRST", 0) as u32;
     let worlds = option("VARIANTS", WORLDS).max(1) as u32;
+    let crossing = option("PASSAGE", CROSSINGS);
     // Exercise each shader against the same heavy passage. Analyze the
     // preroll once. Neither synthesis nor readback belongs in these timings.
     let exhaustive = option("COST_PAIRS", 0) == 1;
@@ -875,18 +937,10 @@ fn scene_cost() {
             },
             attack,
         )
-    } else if let Ok(route) = std::env::var("COST_ROUTE") {
+    } else if let Some(ids) = scene_route("COST_ROUTE") {
         // Replay specific pairs seen in the paced test's slow-frame trace.
         // Repeat an ID to measure the settled scene with no second backdrop.
-        let ids: Vec<u32> = route
-            .split(',')
-            .map(|s| {
-                s.trim()
-                    .parse()
-                    .expect("COST_ROUTE needs comma-separated scene IDs")
-            })
-            .collect();
-        assert!(ids.len() >= 2 && ids.iter().all(|&v| v < WORLDS as u32));
+        assert!(ids.len() >= 2);
         ids.windows(2).map(|p| (p[0], p[1])).collect()
     } else {
         (0..worlds * 2)
@@ -940,6 +994,9 @@ fn scene_cost() {
                     m.journey.current = current;
                     m.journey.next = next;
                     m.journey.mix = mix;
+                    if crossing < CROSSINGS {
+                        m.journey.bridge = [crossing as f32, 0.71];
+                    }
                 },
             );
             renderer.device.poll(wgpu::Maintain::Wait);
@@ -1385,7 +1442,7 @@ mod listening;
 /// tests whether a detected accent can actually reach pixels in every scene.
 /// It deliberately says nothing about auditory classification accuracy.
 #[test]
-#[ignore = "Controlled Metal comparisons across all 48 scenes"]
+#[ignore = "Controlled Metal comparisons across all scenes"]
 fn musical_reach() {
     const LABELS: [&str; 6] = ["lead", "sub", "kick", "snare", "metal", "harmony"];
     let mut samples = LABELS.map(|_| (0_f32, 0, Music::default()));
@@ -1616,8 +1673,9 @@ fn transition_endpoints() {
         j.next = to as u32;
         j.mix = mix;
         j.appearance = [from as u32 % 3, to as u32 % 3];
+        j.first_shape = [0; 2];
         j.bridge = [
-            ((5 * from + to) % 6) as f32,
+            ((5 * from + to) % CROSSINGS) as f32,
             if from < to { 0.71 } else { -0.63 },
         ];
         renderer.draw(
@@ -1760,6 +1818,7 @@ fn stereo_lighting() {
                     m.journey.mix = if current == next { 0. } else { 0.51 };
                     m.journey.bridge = [family as f32, 0.67];
                     m.journey.appearance = [edition; 2];
+                    m.journey.first_shape = [0; 2];
                 },
             );
             let mut halves = [0u64; 2];
@@ -1779,7 +1838,7 @@ fn stereo_lighting() {
         );
     };
     // Quasar and Lotus leave both sides of each opening visible.
-    for family in 0..6 {
+    for family in 0..CROSSINGS as u32 {
         check(2, 4, family, 0, Burst);
     }
     // Leviathan changes direction on alternate visits. The bubble net

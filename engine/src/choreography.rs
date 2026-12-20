@@ -9,7 +9,8 @@ mod dance;
 #[path = "refrain.rs"]
 mod refrain;
 use crate::harmony::Harmony;
-pub const WORLDS: usize = 48;
+pub const WORLDS: usize = 84;
+pub const CROSSINGS: usize = 12;
 
 #[derive(Default, Clone, Copy, Debug)]
 pub struct Journey {
@@ -17,6 +18,9 @@ pub struct Journey {
     pub next: u32,
     pub mix: f32,
     pub appearance: [u32; 2],
+    /// The musical character of each scene's first entrance. Colors stay
+    /// independent, while the geometry evolves from this shape on reprises.
+    pub first_shape: [u8; 2],
     pub depth: f32,
     pub pitch: f32,
     pub warmth: f32,
@@ -43,17 +47,30 @@ pub struct Journey {
     pub recalled: Option<(u32, f32)>,
 }
 
+impl Journey {
+    pub fn opening(id: u32) -> Self {
+        assert!((id as usize) < WORLDS);
+        Self {
+            current: id,
+            next: id,
+            ..Self::default()
+        }
+    }
+}
+
 // Kept inline to avoid heap traffic when a device or track restarts.
 // Arrays larger than 32 elements need an explicit initial value.
 struct Tour {
     used: [usize; WORLDS],
     visits: [u32; WORLDS],
+    shapes: [u8; WORLDS],
 }
 impl Default for Tour {
     fn default() -> Self {
         Self {
             used: [0; WORLDS],
             visits: [0; WORLDS],
+            shapes: [0; WORLDS],
         }
     }
 }
@@ -74,7 +91,9 @@ pub struct Conductor {
     attacks: f32,
     darkness: f32,
     tour: Tour,
+    last_crossing: [usize; CROSSINGS],
     last: u32,
+    rotation: f32,
     ready: bool,
     mean: [f32; 6],
     singing: f32,
@@ -323,30 +342,252 @@ impl Conductor {
                 + 0.23 * space
                 + 0.341 * body
                 + 0.211 * throb, // Firebird
+            0.067
+                + 0.391 * sky
+                + 0.374 * sing
+                + 0.341 * space
+                + 0.431 * sustain
+                + 0.232 * swing
+                + 0.199 * echo, // Paper Flight
+            0.031
+                + 0.392 * metal
+                + 0.421 * pulse
+                + 0.359 * drive
+                + 0.41 * swing
+                + 0.328 * throb
+                + 0.204 * flux, // Switchyard
+            0.053
+                + 0.428 * dusk
+                + 0.338 * body
+                + 0.389 * space
+                + 0.348 * low
+                + 0.293 * sustain
+                + 0.28 * lift, // Solar Barque
+            0.019
+                + 0.513 * drive
+                + 0.329 * pulse
+                + 0.336 * metal
+                + 0.394 * flux
+                + 0.373 * swing
+                + 0.297 * space, // Counterflow
+            0.063
+                + 0.458 * sustain
+                + 0.397 * space
+                + 0.351 * sing
+                + 0.343 * sky
+                + 0.282 * echo
+                + 0.271 * metal, // Wisteria
+            0.036
+                + 0.483 * pulse
+                + 0.394 * low
+                + 0.414 * swing
+                + 0.367 * throb
+                + 0.317 * body
+                + 0.238 * space, // Censer
+            0.067
+                + 0.394 * metal
+                + 0.367 * sustain
+                + 0.397 * swing
+                + 0.348 * space
+                + 0.243 * sky
+                + 0.268 * flux, // Tidepool
+            0.026
+                + 0.414 * pulse
+                + 0.483 * swing
+                + 0.363 * throb
+                + 0.373 * drive
+                + 0.289 * lift
+                + 0.26 * dusk, // Arcade
+            0.04 + 0.351 * tension
+                + 0.357 * drive
+                + 0.436 * metal
+                + 0.346 * space
+                + 0.291 * lift
+                + 0.282 * flux, // Bismuth
+            0.063
+                + 0.327 * low
+                + 0.383 * sustain
+                + 0.379 * space
+                + 0.383 * sing
+                + 0.24 * dusk
+                + 0.331 * body, // Manta
+            // A busy, wide drum kit lights both sides of the city. Throb
+            // already includes low bass. A sustained sub alone is not a storm.
+            0.023
+                + 0.303 * drive
+                + 0.347 * flux
+                + 0.356 * throb
+                + 0.395 * metal
+                + 0.217 * dusk
+                + 0.389 * space, // Voltage
+            0.073
+                + 0.489 * space
+                + 0.361 * sustain
+                + 0.421 * low
+                + 0.25 * sing
+                + 0.277 * echo
+                + 0.238 * sky, // Cassini
+            0.049 + 0.51 * sustain + 0.339 * pulse + 0.436 * space + 0.32 * dusk + 0.27 * echo, // Beacon
+            0.023 + 0.651 * throb + 0.361 * lift + 0.342 * metal + 0.211 * drive + 0.296 * j.warmth, // Ferrofluid
+            0.081 + 0.36 * body + 0.393 * swing + 0.433 * space + 0.355 * sky + 0.274 * flux, // Damask
+            0.013 + 0.473 * pulse + 0.386 * metal + 0.399 * lift + 0.539 * drive + 0.159 * j.pitch, // Slipstream
+            0.039
+                + 0.433 * swing
+                + 0.533 * pulse
+                + 0.41 * self.attacks
+                + 0.264 * metal
+                + 0.211 * body, // Reliquary
+            0.091 + 0.413 * sky + 0.29 * low + 0.407 * j.warmth + 0.321 * sustain + 0.227 * flux, // Painted Desert
+            0.031
+                + 0.451 * space
+                + 0.346 * sustain
+                + 0.283 * width
+                + 0.419 * lift
+                + 0.297 * sky
+                + 0.193 * high, // Borealis
+            0.017
+                + 0.391 * body
+                + 0.311 * surprise
+                + 0.331 * sustain
+                + 0.283 * width
+                + 0.523 * sing
+                + 0.211 * throb, // Rill
+            0.017
+                + 0.391 * lift
+                + 0.374 * swing
+                + 0.476 * sing
+                + 0.311 * width
+                + 0.289 * high
+                + 0.203 * metal, // Palmette
+            0.033
+                + 0.481 * throb
+                + 0.311 * sky
+                + 0.311 * swing
+                + 0.337 * width
+                + 0.373 * light
+                + 0.203 * sustain, // Halocline
+            0.011
+                + 0.419 * drive
+                + 0.327 * metal
+                + 0.381 * tension
+                + 0.391 * self.attacks
+                + 0.291 * swing
+                + 0.233 * throb, // Fugue
+            0.013
+                + 0.531 * sing
+                + 0.311 * sustain
+                + 0.329 * high
+                + 0.347 * metal
+                + 0.223 * tension
+                + 0.219 * self.attacks
+                + 0.143 * j.pitch, // Antiphon
+            0.043
+                + 0.347 * dusk
+                + 0.427 * low
+                + 0.289 * surprise
+                + 0.351 * tension
+                + 0.317 * space
+                + 0.239 * throb, // Redshift
+            0.026
+                + 0.381 * tension
+                + 0.309 * throb
+                + 0.561 * sustain
+                + 0.271 * light
+                + 0.337 * space
+                + 0.281 * echo, // Lantern
+            0.014
+                + 0.371 * low
+                + 0.427 * sing
+                + 0.39 * swing
+                + 0.329 * dusk
+                + 0.291 * width
+                + 0.201 * sustain, // Inkfall
+            0.051
+                + 0.471 * width
+                + 0.453 * metal
+                + 0.311 * tension
+                + 0.233 * self.lead
+                + 0.298 * swing
+                + 0.29 * body, // Harmonograph
+            0.037
+                + 0.379 * throb
+                + 0.337 * swing
+                + 0.547 * sing
+                + 0.213 * space
+                + 0.324 * echo
+                + 0.227 * j.warmth, // Chambers
+            0.028
+                + 0.519 * pulse
+                + 0.327 * sustain
+                + 0.249 * j.pitch
+                + 0.481 * dusk
+                + 0.311 * lift
+                + 0.187 * low, // Sandglass
+            0.034 + 0.399 * width + 0.455 * pulse + 0.383 * drive + 0.429 * throb + 0.341 * flux, // Fathom
+            0.027
+                + 0.481 * swing
+                + 0.297 * tension
+                + 0.431 * pulse
+                + 0.387 * high
+                + 0.313 * echo
+                + 0.137 * light, // Knotwork
+            0.037
+                + 0.391 * tension
+                + 0.393 * drive
+                + 0.474 * low
+                + 0.471 * metal
+                + 0.317 * self.attacks, // Scorpio
+            0.039 + 0.473 * space + 0.351 * lift + 0.349 * high + 0.439 * sky + 0.391 * sustain, // Sidereal
+            0.027
+                + 0.389 * width
+                + 0.479 * tension
+                + 0.364 * echo
+                + 0.417 * swing
+                + 0.231 * self.lead
+                + 0.211 * pulse, // Confluence
+            0.033 + 0.413 * sustain + 0.417 * sing + 0.392 * echo + 0.377 * tension + 0.463 * lift, // Undertow
         ];
         self.cast(r, j, affinities)
     }
 
     fn crossing(&self, r: &Rhythm, j: &Journey, reprise: bool) -> [f32; 2] {
         let [light, power, change, memory] = j.climate;
-        let [low, high, pattern, width, body, _] = self.mean;
-        let scores = [
+        let [low, high, pattern, width, body, flux] = self.mean;
+        let scores: [f32; CROSSINGS] = [
             0.37 + 0.56 * body + 0.21 * light + 0.23 * r.groove.swing,
             0.12 + 0.92 * self.singing + 0.21 * width + 0.32 * change,
             0.16 + 0.55 * low + 0.34 * power + 0.24 * r.dynamics.drop,
             0.14 + 0.61 * width + 0.26 * r.groove.syncopation + 0.26 * self.lead,
             0.13 + 0.93 * high + 0.43 * pattern + 0.22 * self.attacks,
             0.09 + 0.45 * (1. - power) + 0.79 * memory + if reprise { 0.624 } else { 0. },
+            // Staggered reeds, echo rings, bubbles, a rotating fan,
+            // paper pleats and a wash of ink.
+            0.14 + 0.55 * pattern + 0.24 * body + 0.39 * r.groove.syncopation + 0.14 * power,
+            0.11 + 0.41 * power + 0.41 * low + 0.27 * memory + 0.16 * r.dynamics.drop,
+            0.17 + 0.69 * high + 0.39 * width + 0.24 * self.attacks + 0.277 * change,
+            0.073 + 0.31 * power + 0.28 * r.lock + 0.44 * r.groove.swing + 0.21 * width,
+            0.169 + 0.469 * self.lead + 0.41 * change + 0.41 * flux + 0.29 * width,
+            0.11 + 0.417 * (1. - power) + 0.29 * (1. - pattern) + 0.351 * self.singing,
         ];
         let mut top = f32::NEG_INFINITY;
         let mut choice = 0;
         for (i, x) in scores.into_iter().enumerate() {
-            if self.count > 0 && i == j.bridge[0] as usize {
+            // Keep the last three out of the running. Older crossings
+            // gradually become competitive again without a fixed playlist.
+            let last = self.last_crossing[i];
+            let age = self.count.saturating_sub(last);
+            if last > 0 && age < 3 {
                 continue;
             }
+            let recent = if last > 0 {
+                0.39 * unit(1. - age as f32 / 13.)
+            } else {
+                0.
+            };
             let drift = 0.186 * (i as f32 * 2.399 + r.phrase * 0.3 + 1.2 * j.pitch).sin();
-            if x + drift > top {
-                top = x + drift;
+            let score = x + drift - recent;
+            if score > top {
+                top = score;
                 choice = i;
             }
         }
@@ -373,9 +614,11 @@ impl Conductor {
                 self.last = j.current;
                 j.current = j.next;
                 j.appearance[0] = j.appearance[1];
+                j.first_shape[0] = j.first_shape[1];
                 self.tour.visits[j.current as usize] += 1;
                 self.count += 1;
                 self.tour.used[j.current as usize] = self.count;
+                self.last_crossing[j.bridge[0] as usize] = self.count;
                 self.change = 0.;
                 j.mix = 0.;
             }
@@ -396,7 +639,11 @@ impl Conductor {
     ) {
         if !self.ready {
             self.ready = true;
-            self.tour.visits[0] = 1;
+            self.last = j.current;
+            self.tour.visits[j.current as usize] = 1;
+            // Adjacent openings divide the circle at the golden angle.
+            // Keep this offset fixed for the whole performance.
+            self.rotation = (j.current as f32 * 0.618_034).fract();
             j.pitch = 0.5;
         }
         // Squared, normalized spectral mass across the melodic register.
@@ -557,7 +804,12 @@ impl Conductor {
         if cadence || self.eligible > 2.44 {
             self.reset = false;
             j.next = reprise.unwrap_or_else(|| self.choose(r, j));
-            j.appearance[1] = self.tour.visits[j.next as usize];
+            let index = j.next as usize;
+            j.appearance[1] = self.tour.visits[index];
+            if j.appearance[1] == 0 {
+                self.tour.shapes[index] = self.entrance(r, j);
+            }
+            j.first_shape[1] = self.tour.shapes[index];
             j.bridge = self.crossing(r, j, reprise.is_some());
             self.eligible = 0.;
             self.length = 0.;

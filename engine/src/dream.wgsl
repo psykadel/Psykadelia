@@ -111,12 +111,71 @@ fn opening(delta:vec2f, angle:f32, time:f32, stage:f32, incoming:bool)->Gate {
         torque=yaw*(0.097+0.047*cos(line));
         edge=0.033;
         strength=0.74;
-    }else{
+    }else if k==5u{
         // A refrain folds the borders inwards around the old silhouette.
         line=4.*a+yaw*(3.23*r+0.275*time);
         let arch=0.158*sin(line)+0.09*cos(2.*line+0.57*time);
         gate=0.914-0.569*r*(1.+arch);
         torque=-0.153*yaw;
+    }else if k==6u{
+        // Organ reeds rise on a syncopated ripple. Keep the faces flat
+        // enough to recognise the incoming picture between adjacent slats.
+        let x=v.x*5.3;
+        let col=floor(x);
+        let side=smoothstep(0.823,0.997,fract(x));
+        let seq=col*2.39+0.41*time;
+        let high=mix(cos(seq),cos(seq+2.39),side);
+        gate=0.481-0.317*v.y+0.204*high+0.097*yaw*v.x;
+        line=x+0.71*high;
+        torque=0.097*high;
+        strength=0.73;
+        edge=0.051;
+    }else if k==7u{
+        // Nested echo fronts, with a separate moving rim on each ring.
+        let wave=r*12.11+0.47*cos(3.*a+time*0.33)*smoothstep(0.,0.31,r);
+        let pulse=cos(wave-0.41*time);
+        gate=0.319+0.213*r+0.197*pulse;
+        line=3.*a+wave;
+        torque=yaw*0.117*pulse;
+        strength=0.73;
+        edge=0.071;
+    }else if k==8u{
+        // Offset rows of bubbles expand and meet. Use the nearer centre
+        // from the two sublattices so no grid divisions are visible.
+        let tile=v*3.13+vec2f(0.17*sin(0.51*time),0.143*time);
+        let p=fract(tile)-0.5;
+        let q=abs(p)-0.5;
+        let distance=sqrt(min(dot(p,p),dot(q,q)));
+        gate=0.039+1.09*distance+0.191*r+0.053*sin(7.*v.x+time*0.37);
+        line=6.*a+5.31*distance;
+        strength=0.557;
+        torque=0.047*yaw;
+        edge=0.081;
+    }else if k==9u{
+        // Swing opens opposite vanes around the axis of the same pinwheel.
+        line=2.*a+0.81*yaw*r+0.34*time;
+        let radial=smoothstep(0.,0.31,r);
+        gate=0.449+0.311*cos(line)*radial+0.077*r;
+        torque=yaw*0.211*radial;
+        edge=0.073;
+    }else if k==10u{
+        // A paper concertina unfolds from a zigzag across the page.
+        let fold=2.*abs(fract(2.137*v.y+0.217*cos(time*0.39))-0.5)-0.5;
+        let page=yaw*v.x+0.791*fold;
+        gate=0.119+0.539*abs(page)+0.079*v.y;
+        line=v.y*9.13+page*3.;
+        torque=0.071*sin(13.43*v.y+time*0.371);
+        edge=0.063;
+        strength=0.83;
+    }else{
+        // Wet ink spreading up the paper. The deeper dye sinks first.
+        let w=turn(v,0.29)*vec2f(2.91,1.61);
+        let cloud=weaveCloud(w+vec2f(time*0.057,-time*0.173));
+        gate=0.451+0.329*v.y+0.627*(cloud-0.43);
+        line=3.7*v.x+5.63*cloud;
+        torque=0.163*(cloud-0.5);
+        edge=0.082;
+        strength=0.63;
     }
     let start=smoothstep(0.,0.184,stage)*(1.-smoothstep(0.815,1.,stage));
     // The crest can move by at most 0.011 * 1.31 + 0.007. The

@@ -105,6 +105,42 @@ fn foldShape(id: u32, x: f32, z: f32, pressure: f32) -> Fold {
         case 44u: {return pumaFold(x,z,flexNote(pulse));}
         case 45u: {return chladniFold(x,z,pulse);}
         case 46u: {return grottoFold(x,z,flexNote(pulse));}
+        case 48u: {return paperflightFold(x,z,flexNote(pulse));}
+        case 49u: {return switchyardFold(x,z,flexNote(pulse));}
+        case 50u: {return barqueFold(x,z,flexNote(pulse));}
+        case 51u: {return counterflowFold(x,z,flexNote(pulse));}
+        case 52u: {return wisteriaFold(x,z,flexNote(pulse));}
+        case 53u: {return pendulumFold(x,z,flexNote(pulse));}
+        case 54u: {return tidepoolFold(x,z,flexNote(pulse));}
+        case 55u: {return arcadeFold(x,z,flexNote(pulse));}
+        case 56u: {return bismuthFold(x,z,flexNote(pulse));}
+        case 57u: {return mantaFold(x,z,flexNote(pulse));}
+        case 58u: {return voltageFold(x,z,flexNote(pulse));}
+        case 59u: {return cassiniFold(x,z,flexNote(pulse));}
+        case 60u: {return beaconFold(x,z,flexNote(pulse));}
+        case 61u: {return ferrofluidFold(x,z,flexNote(pulse));}
+        case 62u: {return damaskFold(x,z,flexNote(pulse));}
+        case 63u: {return slipstreamFold(x,z,flexNote(pulse));}
+        case 64u: {return reliquaryFold(x,z,flexNote(pulse));}
+        case 65u: {return strataFold(x,z,flexNote(pulse));}
+        case 66u: {return borealisFold(x,z,flexNote(pulse));}
+        case 67u: {return rillFold(x,z,flexNote(pulse));}
+        case 68u: {return palmetteFold(x,z,flexNote(pulse));}
+        case 69u: {return haloclineFold(x,z,flexNote(pulse));}
+        case 70u: {return reversibleFold(x,z,flexNote(pulse));}
+        case 71u: {return antiphonFold(x,z,flexNote(pulse));}
+        case 72u: {return redshiftFold(x,z,flexNote(pulse));}
+        case 73u: {return lanternFold(x,z,flexNote(pulse));}
+        case 74u: {return inkfallFold(x,z,flexNote(pulse));}
+        case 75u: {return harmonographFold(x,z,flexNote(pulse));}
+        case 76u: {return chambersFold(x,z,flexNote(pulse));}
+        case 77u: {return sandglassFold(x,z,flexNote(pulse));}
+        case 78u: {return fathomFold(x,z,flexNote(pulse));}
+        case 79u: {return knotworkFold(x,z,flexNote(pulse));}
+        case 80u: {return scorpioFold(x,z,flexNote(pulse));}
+        case 81u: {return siderealFold(x,z,flexNote(pulse));}
+        case 82u: {return confluenceFold(x,z,flexNote(pulse));}
+        case 83u: {return undertowFold(x,z,flexNote(pulse));}
         default: {
             // Flow through the pigment with a tilted double curl.
             let tt=t*0.374;
@@ -242,9 +278,34 @@ fn crossingShape(x:f32,z:f32,pressure:f32,t:f32,phase:f32)->vec2f {
     }else if family==4u {
         let diamond=0.19*abs(cos(4.*a-1.64*z));
         path=d*taper*(0.568+diamond+bright+0.41*sweep);
-    }else{
+    }else if family==5u{
         let star=0.91+0.116*sin(4.*a+0.217*t)+bright-0.27*sweep;
         path=turn(vec2f(1.17*sin(a),0.585*sin(2.*a)),0.41*angle-z)*star*taper;
+    }else if family==6u{
+        // A chord of upright reeds joined by a continuous travelling edge.
+        let col=sin(6.*u+0.53*t-2.19*z);
+        let rise=col*(0.33+bright)+0.89*sweep;
+        path=turn(vec2f(1.11*x,rise+0.133*sin(3.*u-2.91*z)),-0.61*angle)*taper;
+    }else if family==7u{
+        let arc=u*2.-1.713*z+0.21*t;
+        let e=0.657+0.267*x+0.106*sin(3.*u-0.89*t)+bright;
+        path=vec2f(1.26*cos(arc),sin(arc))*e*taper;
+    }else if family==8u{
+        let v=sin(3.*u+3.6*z+0.177*t);
+        let q=0.781+0.17*cos(2.*u-t*0.327)+bright;
+        path=turn(vec2f(1.226*sin(u),v*0.579),angle*0.377+0.319*z)*q*taper;
+    }else if family==9u{
+        let theta=angle-0.17*t+sign(angle)*(0.571*x+2.39*sweep)-1.61*z;
+        let vane=vec2f(cos(theta),sin(theta));
+        path=vane*sin(u)*(1.17+bright)*taper;
+    }else if family==10u{
+        let tooth=abs(fract(3.11*x+0.183*sin(t*0.39))-0.5)-0.25;
+        let v=vec2f((tooth*1.01+bright+0.47*sweep)*sign(angle),x);
+        path=turn(v,-angle*0.61+0.31*z)*taper;
+    }else{
+        let offset=sin(3.31*u-1.31*z+0.371*t);
+        let brush=0.241*sin(1.13*u+0.33*t+2.*z)+0.163*offset;
+        path=turn(vec2f(1.31*x,brush+bright-0.311*z+0.81*sweep),-angle*0.61);
     }
     return path;
 }
@@ -278,6 +339,40 @@ fn spectrumSheet(x:f32,z:f32,pressure:f32,broad:f32)->vec3f {
     let over=max(abs(projected)-0.69,vec2f(0.));
     let fitted=projected-sign(projected)*over*over/(0.29+over);
     return vec3f(fitted,depth);
+}
+
+// An open sheet can be sewn to the moving object instead of flattening
+// it. Keep the live edge on the silhouette and let its history billow.
+fn seamMount(id:u32)->vec3f {
+    switch id {
+        case 44u: {return vec3f(1.,0.,-0.53);}
+        case 13u,14u,47u: {return vec3f(0.881,0.,0.781);}
+        case 17u,35u: {return vec3f(0.951,1.,0.);}
+        case 28u,29u,70u,71u,74u: {return vec3f(0.837,0.,0.27);}
+        case 48u,50u,53u,55u,57u,67u,77u,80u: {return vec3f(0.941,0.,-1.);}
+        case 60u,66u,68u,78u: {return vec3f(0.917,0.,1.);}
+        case 49u,52u,58u,61u,62u,65u,69u,79u: {return vec3f(0.71,0.,0.77);}
+        case 54u,59u,63u,64u,73u,76u,81u: {return vec3f(0.95,1.,0.);}
+        case 51u,56u,72u,75u,82u,83u: {return vec3f(0.784,1.,0.);}
+        default: {return vec3f(0.);}
+    }
+}
+fn mountedSheet(pt:vec2f,open:vec2f,x:f32,z:f32,pressure:f32,broad:f32)->vec2f{
+    let mount=mix(seamMount(u32(s.form.x)),seamMount(u32(s.form.y)),shapeBlend());
+    if mount.x==0. {return open;}
+    let swell=sin(PI*z);
+    let twist=s.sheet.z;
+    let fold=cos(6.1*x-3.4*z+0.41*s.orbit.x);
+    let aspect=vec2f(s.view.x/s.view.y,1.);
+    let a=(pt-center())*aspect;
+    let pull=swell*(0.328+0.171*fold+0.18*broad);
+    let plane=vec2f(x*pull+twist*0.47*z,mount.z*(0.29*swell+0.27*pressure)+0.23*fold*z);
+    let spinning=turn(a,0.71*twist*z+0.17*swell*fold)*(1.+pull)-a;
+    let wind=mix(plane,spinning,mount.y);
+    let blown=pt+wind/aspect;
+    let over=max(abs(blown)-0.74,vec2f(0.));
+    let soft=blown-sign(blown)*over*over/(0.29+over);
+    return mix(open,soft,mount.x*(1.-0.331*z));
 }
 
 fn tide(u:f32,z:f32) -> Point {
@@ -365,7 +460,8 @@ fn tide(u:f32,z:f32) -> Point {
         let relief=detailHistory(q,z*60.*s.style.w).w;
         let open=spectrumSheet(x,z,pressure,relief);
         let weight=sheet*(0.72+0.16*z+0.11*abs(s.sheet.z));
-        pt=mix(pt,open.xy,weight);
+        let drape=mountedSheet(pt,open.xy,x,z,pressure,relief);
+        pt=mix(pt,drape,weight);
         depth=mix(depth,open.z,weight);
     }
     let side=speaker(pt);

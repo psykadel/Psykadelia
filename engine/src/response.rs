@@ -133,6 +133,7 @@ fn equal_energy() {
                 m.journey.next = world as u32;
                 m.journey.mix = 0.;
                 m.journey.appearance = [0; 2];
+                m.journey.first_shape = [0; 2];
             },
         );
         renderer.readback(&texture)

@@ -1,6 +1,6 @@
 //! Serial listening tests. The director only sees the effects of the samples
 //! on the analyzer. The fixture order, offsets and musical form stay here.
-use super::{composition, Analyzer, HOP, WORLDS};
+use super::{composition, Analyzer, CROSSINGS, HOP, WORLDS};
 
 const RATE: usize = 48_000;
 const STEP: f64 = HOP as f64 / RATE as f64;
@@ -8,8 +8,10 @@ const STEP: f64 = HOP as f64 / RATE as f64;
 #[derive(Default)]
 struct Show {
     order: Vec<usize>,
+    poses: Vec<u8>,
     starts: Vec<f64>,
-    gateways: [usize; 6],
+    gateways: [usize; CROSSINGS],
+    crossings: Vec<usize>,
     timings: Vec<f64>,
     grid: usize,
     down: usize,
@@ -26,12 +28,18 @@ impl Show {
         self.timings.push(m.meter.analysis_us as f64);
         self.echoes += usize::from(j.recalled.is_some());
         if self.order.last() == Some(&id) {
+            assert_eq!(self.poses.last(), Some(&j.first_shape[1]));
+            if j.current == j.next {
+                assert_eq!(j.first_shape[0], j.first_shape[1]);
+            }
             return;
         }
         let gate = j.bridge[0] as usize;
         let near = self.order.iter().rev().position(|k| *k == id);
         if !self.order.is_empty() {
             self.gateways[gate] += 1;
+            assert!(self.crossings.iter().rev().take(3).all(|&id| id != gate));
+            self.crossings.push(gate);
             let on = g.boundary && r.lock > 0.52;
             let bar = on && g.certainty > 0.38 && g.index == 0;
             self.grid += usize::from(on);
@@ -43,18 +51,24 @@ impl Show {
                 self.order.iter().filter(|&&k| k == id).count()
             );
         }
+        if let Some(i) = self.order.iter().position(|&k| k == id) {
+            assert_eq!(self.poses[i], j.first_shape[1], "reprise of {id}");
+        }
+        self.poses.push(j.first_shape[1]);
         self.starts.push(t);
         self.order.push(id);
         println!("play={} t={t:.3} id={id} pass={} gate={gate} ago={} recall={:.2} drive={:.2} sing={:.2} hue={:.2} space={:.2} low={:.2} bpm={:.1} beat={}/{} lock={:.2}",song+1,j.appearance[1],near.map_or(0, |n|n+1),j.climate[3],j.climate[1],m.voice.presence,j.climate[0],r.width,r.sub,r.bpm,g.index,g.beats,r.lock);
     }
     fn summary(mut self) {
         let mut seen = [0; WORLDS];
+        let mut shapes = [0; 5];
         let mut distinct = 0;
         let mut coverage = 0;
         for (i, &id) in self.order.iter().enumerate() {
             seen[id] += 1;
             if seen[id] == 1 {
                 distinct += 1;
+                shapes[self.poses[i] as usize] += 1;
                 if distinct == WORLDS {
                     coverage = i + 1;
                 }
@@ -86,6 +100,8 @@ impl Show {
         let mut spans: Vec<_> = self.starts.windows(2).map(|s| s[1] - s[0]).collect();
         println!("cues={} total={distinct} covered_at={coverage} bar={} beat={} played={} recalls={} gates={:?} per96s_min={} max_repeats={} gap_s_p50={:.2} gap_s_p95={:.2} analysis_us_p99={:.1}", self.order.len(),self.down,self.grid,self.onsets,self.echoes,self.gateways,windows.iter().min().unwrap(),max_exposures, super::percentile(&mut spans,0.5),super::percentile(&mut spans,0.95),super::percentile(&mut self.timings,0.99));
         println!("visits={seen:?}");
+        println!("entrances={shapes:?}");
+        assert!(shapes.iter().all(|&n| n > 0));
         assert!(distinct == WORLDS && self.gateways.iter().all(|&n| n > 0));
         assert!(max_exposures <= 2 && windows.iter().all(|&v| v >= 7));
     }
@@ -134,6 +150,51 @@ fn long_set() {
     }
     println!("duration={:.3}s", ticks as f64 * STEP);
     show.summary();
+}
+
+#[test]
+#[ignore = "Repeated performances of the same passage"]
+fn same_song_different_openings() {
+    use crate::choreography::Journey;
+    use std::collections::HashSet;
+
+    let music = composition::afterimage();
+    let passage = &music[28 * RATE..58 * RATE];
+    let listen = |id| {
+        let mut a = Analyzer::new(RATE as f32);
+        a.music.journey = Journey::opening(id);
+        let mut cues = Vec::new();
+        let mut previous = id;
+        for (i, block) in passage.chunks_exact(HOP).enumerate() {
+            a.push(block, (i + 1) as f64 * STEP);
+            let j = a.music.journey;
+            if j.next != previous {
+                assert_ne!(j.next, j.current);
+                cues.push((i, j.next));
+                previous = j.next;
+            }
+        }
+        cues
+    };
+    let reference = listen(0);
+    assert!(reference.len() >= 3);
+    assert_eq!(reference, listen(0));
+    let mut second_scenes = HashSet::new();
+    let mut sequences = HashSet::new();
+    for n in 0..16 {
+        let cues = listen((n * WORLDS / 16) as u32);
+        // The roll of the opening may break ties. It must never move
+        // the first musical cue, or change how the audio is interpreted.
+        assert_eq!(cues[0].0, reference[0].0);
+        second_scenes.insert(cues[0].1);
+        sequences.insert(cues.into_iter().map(|(_, id)| id).collect::<Vec<_>>());
+    }
+    println!(
+        "same passage: {} second scenes, {} sequences after the opening",
+        second_scenes.len(),
+        sequences.len()
+    );
+    assert!(second_scenes.len() >= 4 && sequences.len() >= 12);
 }
 
 #[test]

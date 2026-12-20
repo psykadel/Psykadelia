@@ -101,6 +101,42 @@ const LIGHTS: [[usize; 2]; crate::choreography::WORLDS] = [
     [0, 9],  // Resonance
     [0, 3],  // Grotto
     [0, 1],  // Firebird
+    [0, 3],  // Paper Flight
+    [0, 11], // Switchyard
+    [0, 9],  // Solar Barque
+    [0, 2],  // Counterflow
+    [0, 10], // Wisteria
+    [0, 6],  // Censer
+    [0, 5],  // Tidepool
+    [0, 3],  // Arcade
+    [0, 11], // Bismuth
+    [0, 7],  // Manta
+    [0, 8],  // Voltage
+    [0, 3],  // Cassini
+    [0, 11], // Beacon
+    [0, 6],  // Ferrofluid
+    [0, 8],  // Damask
+    [0, 1],  // Slipstream
+    [0, 9],  // Reliquary
+    [0, 4],  // Painted Desert
+    [0, 6],  // Borealis
+    [0, 8],  // Rill
+    [0, 9],  // Palmette
+    [0, 1],  // Halocline
+    [0, 10], // Fugue
+    [0, 4],  // Antiphon
+    [0, 3],  // Redshift
+    [0, 6],  // Lantern
+    [0, 8],  // Inkfall
+    [0, 10], // Harmonograph
+    [0, 9],  // Chambers
+    [0, 8],  // Sandglass
+    [0, 6],  // Fathom
+    [0, 1],  // Knotwork
+    [0, 8],  // Scorpio
+    [0, 9],  // Sidereal
+    [0, 4],  // Confluence
+    [0, 7],  // Undertow
 ];
 fn calibrated(samples: [u32; 7]) -> Pigments {
     let power = |rgb: [f32; 4]| {

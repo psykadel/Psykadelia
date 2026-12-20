@@ -196,6 +196,42 @@ fn orbitPoint(id:u32, u:f32, k:f32, note:f32, scatter:f32)->vec2f {
         case 39u: {return pumaOrbit(u,k,note,scatter);}
         case 40u: {return chladniOrbit(u,k,note,scatter);}
         case 41u: {return grottoOrbit(u,k,note,scatter);}
+        case 43u: {return paperflightOrbit(u,k,note,scatter);}
+        case 44u: {return switchyardOrbit(u,k,note,scatter);}
+        case 45u: {return barqueOrbit(u,k,note,scatter);}
+        case 46u: {return counterflowOrbit(u,k,note,scatter);}
+        case 47u: {return wisteriaOrbit(u,k,note,scatter);}
+        case 48u: {return pendulumOrbit(u,k,note,scatter);}
+        case 49u: {return tidepoolOrbit(u,k,note,scatter);}
+        case 50u: {return arcadeOrbit(u,k,note,scatter);}
+        case 51u: {return bismuthOrbit(u,k,note,scatter);}
+        case 52u: {return mantaOrbit(u,k,note,scatter);}
+        case 53u: {return voltageOrbit(u,k,note,scatter);}
+        case 54u: {return cassiniOrbit(u,k,note,scatter);}
+        case 55u: {return beaconOrbit(u,k,note,scatter);}
+        case 56u: {return ferrofluidOrbit(u,k,note,scatter);}
+        case 57u: {return damaskOrbit(u,k,note,scatter);}
+        case 58u: {return slipstreamOrbit(u,k,note,scatter);}
+        case 59u: {return reliquaryOrbit(u,k,note,scatter);}
+        case 60u: {return strataOrbit(u,k,note,scatter);}
+        case 61u: {return borealisOrbit(u,k,note,scatter);}
+        case 62u: {return rillOrbit(u,k,note,scatter);}
+        case 63u: {return palmetteOrbit(u,k,note,scatter);}
+        case 64u: {return haloclineOrbit(u,k,note,scatter);}
+        case 65u: {return reversibleOrbit(u,k,note,scatter);}
+        case 66u: {return antiphonOrbit(u,k,note,scatter);}
+        case 67u: {return redshiftOrbit(u,k,note,scatter);}
+        case 68u: {return lanternOrbit(u,k,note,scatter);}
+        case 69u: {return inkfallOrbit(u,k,note,scatter);}
+        case 70u: {return harmonographOrbit(u,k,note,scatter);}
+        case 71u: {return chambersOrbit(u,k,note,scatter);}
+        case 72u: {return sandglassOrbit(u,k,note,scatter);}
+        case 73u: {return fathomOrbit(u,k,note,scatter);}
+        case 74u: {return knotworkOrbit(u,k,note,scatter);}
+        case 75u: {return scorpioOrbit(u,k,note,scatter);}
+        case 76u: {return siderealOrbit(u,k,note,scatter);}
+        case 77u: {return confluenceOrbit(u,k,note,scatter);}
+        case 78u: {return undertowOrbit(u,k,note,scatter);}
         default:{
             let tt=t*0.57;
             let lid=0.57+0.061*sin(0.78*tt)-0.052*s.feeling.w-0.025*s.chapter.w;
