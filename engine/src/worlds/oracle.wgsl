@@ -6,7 +6,7 @@ fn iris(p:vec2f,t:f32,source:vec3f,ring:vec3f,band:f32)->vec3f{
     let streak=0.5+0.5*cos(132.*k-2.5*r+1.11*flutes);
     let coarse=sin(71.*k+4.*r+1.4*sin(3.*phi+r*8.));
     let around=cos(31.*r+2.1*flutes+1.01*coarse);
-    let pupil=0.291+0.148*s.chapter.w+0.049*sin(t*1.15)+0.052*s.feeling.w;
+    let pupil=select(0.,0.31*s.flight.z,s.flight.x==1.)+0.291+0.148*s.chapter.w+0.049*sin(t*1.15)+0.052*s.feeling.w;
     let near=smoothstep(pupil-0.003,pupil+0.044,r);
     let far=1.-smoothstep(0.81,1.06,r);
     let zone=0.41+0.114*flutes+0.126*coarse+0.080*around+0.19*streak*streak;
@@ -25,7 +25,9 @@ fn oracle(p:vec2f,time:f32,band:f32)->vec3f {
     let gold=vec3f(1.93,0.69,0.112);
     let turquoise=mix(vec3f(0.004,0.94,0.81),vec3f(0.022,0.31,1.42),shift);
     let ring=mix(vec3f(0.145,0.052,0.86),vec3f(1.27,0.019,0.395),shift);
-    let axis=turn(p,0.15*sin(t*0.39));
+    let gaze=0.055*sin(0.89*t)+0.071*s.stereo.x;
+    let centering=select(0.,s.flight.z,s.flight.x==1.);
+    let axis=turn(p,0.15*sin(t*0.39))+vec2f(gaze,0.042)*centering;
     let uv=vec2f(abs(axis.x),axis.y-0.042);
     let y=uv.y+0.031*sin(4.*uv.x-0.41*t);
     let z=vec2f(uv.x,y);
@@ -69,7 +71,7 @@ fn oracle(p:vec2f,time:f32,band:f32)->vec3f {
     let plume=0.17*shawl*shawl*veil+feathers;
     var col=plume*(0.43+0.69*flare)+veil*(0.36*flare+glow)+gold*0.152*fringe*ornate;
     col*=0.37+0.63*smoothstep(0.,0.28,lid);
-    let jewel=iris(vec2f(axis.x-0.055*sin(0.89*t)-0.071*s.stereo.x,uv.y)/0.263,t,turquoise,ring,band);
+    let jewel=iris(vec2f(axis.x-gaze,uv.y)/0.263,t,turquoise,ring,band);
     let sclera=pin(lid,0.12)*0.13*veil+ring*0.071*pow(arc,6.);
     col=mix(jewel+sclera,col,smoothstep(-0.012,0.013,lid));
     col+=goldleaf*mix(gold,ring,heat)*0.66+thin*mix(gold,turquoise,0.31+0.23*sin(6.*fan+0.48*t));

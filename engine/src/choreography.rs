@@ -6,11 +6,17 @@ use crate::voice::Voice;
 mod casting;
 #[path = "dance.rs"]
 mod dance;
+#[path = "flight.rs"]
+mod flight;
+pub(crate) use flight::{Descent, Flight};
 #[path = "refrain.rs"]
 mod refrain;
 use crate::harmony::Harmony;
 pub const WORLDS: usize = 84;
 pub const CROSSINGS: usize = 12;
+// Only stretch the time between cues. Beat tracking, accent windows and
+// movement inside each world stay in real audio seconds.
+const SCENE_TIME_SCALE: f32 = 2.;
 
 #[derive(Default, Clone, Copy, Debug)]
 pub struct Journey {
@@ -43,6 +49,8 @@ pub struct Journey {
     pub climate: [f32; 4],
     /// Family and inclination of the passage. Fixed throughout a handoff.
     pub bridge: [f32; 2],
+    pub(crate) flight: Flight,
+    pub(crate) descent: Descent,
     #[cfg(test)]
     pub recalled: Option<(u32, f32)>,
 }
@@ -80,6 +88,8 @@ pub struct Conductor {
     count: usize,
     length: f32,
     eligible: f32,
+    major_pending: bool,
+    next_descent: usize,
     change: f32,
     dancer: dance::Dancer,
     memory: refrain::Memory,
@@ -603,12 +613,14 @@ impl Conductor {
 
     // Always finish a transition, even if the input stops halfway
     // through. An idle canvas needs only one live world.
-    fn fold(&mut self, r: &Rhythm, j: &mut Journey, dt: f32) -> bool {
+    fn fold(&mut self, j: &mut Journey, dt: f32) -> bool {
         if j.next != j.current {
             // Once moving, always travel forwards. New sounds shape the
             // opening but cannot interrupt or restart an unfinished fold.
-            self.change +=
-                dt * (0.398 + 0.113 * r.lock + 0.135 * j.climate[1] + 0.084 * r.dynamics.drop);
+            // Let the smoothed energy set the pace. Individual drops can
+            // steer the camera without racing the dissolve to its endpoint.
+            self.change += dt / (5.6 - 1.3 * j.climate[1]);
+            j.flight.move_forward(j.mix, unit(self.change));
             j.mix = unit(self.change);
             if self.change >= 1. {
                 self.last = j.current;
@@ -620,6 +632,7 @@ impl Conductor {
                 self.tour.used[j.current as usize] = self.count;
                 self.last_crossing[j.bridge[0] as usize] = self.count;
                 self.change = 0.;
+                j.flight = Flight::default();
                 j.mix = 0.;
             }
             return true;
@@ -696,11 +709,13 @@ impl Conductor {
         if self.expiry == 0. {
             self.reserve = None;
         }
+        j.descent.advance(r, dt);
         if r.life < 0.035 {
             self.darkness += dt;
+            self.major_pending = false;
             self.eligible = 0.;
             smooth(&mut j.unison, 0., dt, 0.73);
-            self.fold(r, j, dt);
+            self.fold(j, dt);
             for x in j.climate.iter_mut() {
                 smooth(x, 0., dt, 0.46);
             }
@@ -757,8 +772,11 @@ impl Conductor {
             0.73,
         );
 
-        self.length += flow;
-        if self.fold(r, j, dt) {
+        self.length += flow / SCENE_TIME_SCALE;
+        if j.current != j.next {
+            j.flight.steer(r, voice, harmony, j.climate[2], dt);
+        }
+        if self.fold(j, dt) {
             return;
         }
 
@@ -781,6 +799,8 @@ impl Conductor {
         let impact = r.dynamics.drop > 0.23 || (r.kick > 0.5 && r.sub > self.mean[0] + 0.34);
         let new_part = j.climate[2] > 0.537 || (r.turn > 0.44 && r.turn > self.mean[5] + 0.12);
         let turning = (impact || new_part) && !intro;
+        // Remember a turning point while waiting for a downbeat.
+        self.major_pending |= turning;
         if self.length >= nominal || turning || reprise.is_some() || self.eligible > 0. {
             self.eligible += flow;
         }
@@ -811,6 +831,21 @@ impl Conductor {
             }
             j.first_shape[1] = self.tour.shapes[index];
             j.bridge = self.crossing(r, j, reprise.is_some());
+            j.flight = Flight::launch(
+                j,
+                r,
+                voice,
+                harmony,
+                self.major_pending || reprise.is_some(),
+            );
+            // Occasionally extend a crossing into the next phrase. Leave
+            // the signature shots and the conductor's scene clock alone.
+            let due = self.next_descent.max(2);
+            if self.count >= due && j.flight.can_descend(self.count - due) && !j.descent.active() {
+                j.descent = Descent::begin(j.bridge[1]);
+                self.next_descent = self.count + 5 + j.bridge[0] as usize % 3;
+            }
+            self.major_pending = false;
             self.eligible = 0.;
             self.length = 0.;
             self.reserve = None;
@@ -821,6 +856,48 @@ impl Conductor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sustained_turning_points_leave_room_for_the_whole_scene() {
+        let mut c = Conductor::default();
+        let mut j = Journey::default();
+        let mut r = Rhythm {
+            life: 1.,
+            turn: 1.,
+            ..Default::default()
+        };
+        r.dynamics.drop = 1.;
+        let mut launches = Vec::new();
+        let mut arrivals = 0;
+        for tick in 1..=4000 {
+            let (from, to) = (j.current, j.next);
+            c.step(
+                &r,
+                &[0.; 128],
+                &Voice::default(),
+                &Harmony::default(),
+                0.01,
+                &mut j,
+            );
+            if j.next != to {
+                assert_eq!(from, to);
+                launches.push(tick);
+            }
+            if j.current != from {
+                assert_eq!(j.current, to);
+                assert!((430..=561).contains(&(tick - launches.last().unwrap())));
+                arrivals += 1;
+            }
+        }
+        // A sustained drop holds the energy at 0.21. The first possible
+        // cues are 6.61 seconds into the opening and 13.08 seconds apart.
+        assert!((660..=662).contains(&launches[0]));
+        assert!(launches
+            .windows(2)
+            .all(|t| (1307..=1309).contains(&(t[1] - t[0]))));
+        assert_eq!(arrivals, 3);
+    }
+
     #[test]
     fn a_pause_finishes_the_fold_once_and_then_settles() {
         let mut c = Conductor::default();
@@ -841,7 +918,7 @@ mod tests {
                 j,
             )
         };
-        for _ in 0..2000 {
+        for _ in 0..2400 {
             tick(&mut c, &mut j, &r);
             if j.mix > 0.17 {
                 break;
@@ -887,7 +964,7 @@ mod tests {
             let mut previous = 0;
             let mut seen = [false; WORLDS];
             seen[0] = true;
-            for i in 0..WORLDS * 5000 {
+            for i in 0..WORLDS * 10000 {
                 c.step(
                     &r,
                     &[0.; 128],

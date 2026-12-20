@@ -240,7 +240,7 @@ fn dreamBud(v:vec2f,id:vec2f,seed:f32,open:f32,shade:vec3f,centerUV:vec2f)->vec4
     return vec4f(iris+0.43*rim,alpha);
 }
 
-@fragment fn dreamstate(pixel:Pixel)->@location(0) vec4f {
+fn reverie(pixel:Pixel)->vec4f {
     let depth=s.dream.x;
     if depth<=0. {return vec4f(0.);}
     let uv=pixel.uv;
@@ -342,4 +342,95 @@ fn dreamBud(v:vec2f,id:vec2f,seed:f32,open:f32,shade:vec3f,centerUV:vec2f)->vec4
     let pigment=value*mix(0.375,1.,tissue)+sheen*roots*0.112;
     // Pack two units of linear light into the normalized texture.
     return vec4f(0.5*weight*pigment,weight*opacity);
+}
+
+// The last three complete paintings, held entirely on the GPU. Distance
+// increases toward the vanishing point, so a fixed memory grows as we fall.
+@group(0) @binding(13) var paintings:texture_2d_array<f32>;
+
+fn visionTile(grid:vec2f, variation:f32)->vec4f {
+    let row=floor(grid.y);
+    let cell=vec2f(grid.x+0.5*row,grid.y);
+    let local=2.*fract(cell)-1.;
+    let sector=floor(cell.x);
+    let rank=u32((sector+row)-3.*floor((sector+row)/3.));
+    let count=s.memories.w;
+    let point=vec2f(local.x*(0.83+0.15*local.y),local.y+0.19*local.x*local.x);
+    let coords=0.5+point*vec2f(0.407,-0.5);
+    var surface=vec3f(0.);
+    if count>0u {
+        let layer=s.memories[rank%count];
+        surface=textureSampleLevel(paintings,linearClamp,coords,i32(layer),0.).rgb;
+    } else {
+        surface=textureSampleLevel(ink,linearClamp,coords,0.).rgb;
+    }
+    let fade=1.-smoothstep(0.49,1.,max(abs(local.x),abs(local.y)));
+    let luster=pin(length(point)-0.88-variation,0.039);
+    let pigmentLift=1.+0.53/(1.+4.*dreamValue(surface));
+    return vec4f(surface*(pigmentLift+0.37*luster),fade);
+}
+
+fn well(pixel:Pixel)->vec4f {
+    let d=s.descent;
+    let uv=pixel.uv;
+    let aspect=vec2f(s.view.x/s.view.y,1.);
+    let ray=((uv-0.5)*vec2f(2.,-2.)-center())*aspect;
+    let bend=vec2f(0.219*sin(1.17*d.y+2.7*d.z),0.181*cos(0.87*d.y));
+    let p=ray+bend*smoothstep(0.12,1.47,length(ray));
+    let r=max(length(p),0.0001);
+    let depth=-log2(r);
+    let angle=atan2(p.y,p.x+0.00001);
+    let roll=d.z*(0.53*depth-0.43*d.y);
+    let a=angle+roll+0.091*sin(angle*3.+1.31*depth+0.61*d.y);
+    let lobe=sin(6.*a+0.71*d.y);
+    let curl=0.113*lobe+0.057*sin(3.*a-1.37*depth+1.9*d.y);
+    let pulse=s.pressure[1].w;
+    let z=depth+d.y+curl+0.057*pulse;
+    // The aperture closes from the periphery. The live world stays
+    // visible ahead, behind layer after layer of rotating memories.
+    let throat=mix(1.84,0.085,d.x)*min(1.,aspect.x);
+    let cover=smoothstep(throat*0.65,throat*1.51,r)*smoothstep(0.,0.48,d.x);
+    let ripple=0.066*sin(9.*a+1.43*z)+0.049*cos(13.*a+2.04*z);
+    let grid=vec2f(a*(6./TAU)+0.13*sin(2.7*z),0.79*z);
+    let first=visionTile(grid,ripple);
+    let behind=visionTile(vec2f(-grid.x+0.38,grid.y+0.5),-ripple);
+    // Fade both edges of each panel before changing texture layers.
+    let fabric=mix(behind.rgb*behind.a,first.rgb,first.a);
+    let seam=sin(PI*grid.y+0.67*lobe+ripple);
+    let ridge=pin(seam,0.075)+0.36*pin(abs(seam)-0.16,0.035);
+    let veins=pin(sin(9.*a+2.14*z+0.53*lobe),0.093);
+    let dusk=0.5+0.5*cos(2.24*z-3.*a);
+    let pearl=mix(vec3f(0.12,0.57,1.48),vec3f(1.52,0.23,0.39),dusk);
+    let haze=0.46+0.54*smoothstep(0.05,0.38,r);
+    let shadow=0.84+0.16*cos(TAU*grid.y+0.5*lobe);
+    // Sweeping ribs and fine longitudinal currents give the walls a
+    // second scale of motion. Fade detail before it can alias at depth.
+    let course=PI*(depth+d.y+0.34*curl);
+    let contour=sin(course*1.39);
+    let rib=pin(contour,0.062);
+    let lip=pin(sin(course*1.39+0.24),0.41);
+    let shadowBand=pin(sin(course*1.39-0.37),0.54);
+    let fibre=pin(sin(18.*a+0.7*sin(6.*a)+1.8*depth),0.12);
+    let opal=mix(vec3f(0.083,0.69,1.21),vec3f(1.61,0.47,0.103),0.5+0.5*sin(3.*a+z));
+    let rim=opal*(0.073*lip+rib*(0.214+0.39*veins+0.31*fibre));
+    let light=pearl*(0.19*ridge+0.174*veins+0.022+0.079*fibre);
+    let wall=fabric*shadow*(1.54+0.49*pulse)*(1.-0.71*shadowBand)+(rim+light)*smoothstep(0.043,0.24,r);
+    let pupil=pin(r-0.115,0.046);
+    let glow=vec3f(0.12,0.69,1.52)*(0.13*pupil+0.39*pin(r,0.071));
+    let color=(wall*haze+glow)*(1.+0.81*s.sheet.x);
+    // See the current world far below rather than cropping a hole in it.
+    let window=(1.-cover)*smoothstep(0.43,0.97,d.x);
+    var far=vec3f(0.);
+    if window>0. {
+        let portal=0.5+0.5*(center()+p/aspect*(0.98/throat))*vec2f(1.,-1.);
+        far=textureSampleLevel(ink,linearClamp,portal,0.).rgb+glow;
+    }
+    return vec4f(0.5*(color*cover+far*window),cover+window);
+}
+
+@fragment fn dreamstate(pixel:Pixel)->@location(0) vec4f {
+    if s.descent.x<=0. { return reverie(pixel); }
+    let wall=well(pixel);
+    if wall.a>=1. {return wall;}
+    return wall+(1.-wall.a)*reverie(pixel);
 }

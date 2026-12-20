@@ -75,13 +75,14 @@ fn photonRing(p:vec2f,r:f32,spin:f32,blue:bool,px:f32)->vec4f {
 @fragment fn redshift(pixel:Pixel)->@location(0) vec4f {
     let q=domain(pixel,67u);
     if q.gain<=0.{return vec4f(0.);}
-    let p=turn(q.p,-binaryRoll());
+    let centering=select(0.,smoothstep(0.,0.74,s.flight.z),s.flight.x==1.);
     let t=s.orbit.x;
     let axis=binaryAxis();
     let share=smoothstep(-0.241,0.241,axis.z);
     let a=0.711*axis.xy;
     let b=-1.147*axis.xy;
-    let r=0.307+0.049*s.rhythm.x+0.031*s.kit.x;
+    let p=turn(q.p,-binaryRoll())+a*centering;
+    let r=0.307+0.049*s.rhythm.x+0.031*s.kit.x-select(0.,0.12*s.flight.z,s.flight.x==1.);
     let small=0.177+0.047*s.lead.y+0.026*s.kit.y;
     let u=gravitate(p,p-b,small,1.-share);
     let v=gravitate(p,p-a,r,share);

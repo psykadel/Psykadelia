@@ -263,11 +263,12 @@ fn replay() {
         }
         if last_world != m.journey.next {
             println!(
-                "world={} at {:.3} s, lock {:.2} bpm {:.1}",
+                "world={} at {:.3} s, lock {:.2} bpm {:.1} dive={}",
                 m.journey.next,
                 frame as f32 / 60.,
                 m.rhythm.lock,
-                m.rhythm.bpm
+                m.rhythm.bpm,
+                m.journey.descent.view(1., 1.)[2] != 0.
             );
             last_world = m.journey.next;
         }
@@ -306,6 +307,7 @@ fn replay() {
                     // pure function of the score under a study camera.
                     let id = scene_at(frame / gallery);
                     latest.journey.current = id;
+                    latest.journey.descent = Default::default();
                     latest.journey.appearance = [edition; 2];
                     latest.journey.first_shape = [0; 2];
                     let family = if passage < CROSSINGS {
@@ -319,6 +321,8 @@ fn replay() {
                     let from = gallery - bridge;
                     if bridge > 0 && segment >= from && frame - segment + gallery < end {
                         latest.journey.next = scene_at(frame / gallery + 1);
+                        latest.journey.flight =
+                            crate::choreography::Flight::directed(id, latest.journey.next);
                         latest.journey.mix = (segment - from) as f32 / bridge as f32;
                     } else {
                         latest.journey.next = id;
@@ -523,6 +527,8 @@ fn onset_pixels() {
     let first = option("FIRST", 0);
     let count = option("VARIANTS", WORLDS);
     let mut bad = 0;
+    // Also probe the live edge halfway through each kind of flight.
+    let flights = [(5, 72), (4, 23), (55, 12), (5, 22), (7, 12)];
     for hz in [44.0_f32, 110., 440., 8000.] {
         let mut analyzer = Analyzer::new(RATE);
         for hop in 1..=96 {
@@ -543,9 +549,21 @@ fn onset_pixels() {
             }
         }
         println!("{hz} Hz spectrum_fnv64={digest:016x}");
-        for id in first..first + count {
+        let settled = (first..first + count).map(|id| (id, id));
+        let probes = settled
+            .chain(flights)
+            .map(|pair| (pair, false))
+            .chain([((80, 80), true)]);
+        for ((id, next), diving) in probes {
+            frozen.journey.descent = if diving {
+                crate::choreography::Descent::midpoint(0.5)
+            } else {
+                Default::default()
+            };
             frozen.journey.current = id as u32;
-            frozen.journey.next = id as u32;
+            frozen.journey.next = next as u32;
+            frozen.journey.mix = if id == next { 0. } else { 0.5 };
+            frozen.journey.flight = crate::choreography::Flight::directed(id as u32, next as u32);
             let mut render = |hop: usize| {
                 frozen.edge = samples[hop].0;
                 frozen.detail = samples[hop].1;
@@ -589,7 +607,7 @@ fn onset_pixels() {
             let half = elapsed(0.5 * peak);
             let pass = peak >= 9. && first <= 21.34 && half <= 48.01;
             bad += usize::from(!pass);
-            println!("world={id} hz={hz} peak_px={peak:.1} first_3px_ms={first:.2} half_peak_ms={half:.2} pass={pass}");
+            println!("world={id} to={next} dive={diving} hz={hz} peak_px={peak:.1} first_3px_ms={first:.2} half_peak_ms={half:.2} pass={pass}");
         }
     }
     assert_eq!(bad, 0);
@@ -842,6 +860,7 @@ fn screen_pairs(renderer: &mut Renderer, frame: Frame<'_>, snapshot: &Music) -> 
                 renderer.draw(Frame { ..frame }, |m| {
                     m.update_from(snapshot);
                     let j = &mut m.journey;
+                    j.descent = Default::default();
                     j.current = pair.0;
                     j.next = pair.1;
                     j.mix = 0.5;
@@ -901,6 +920,7 @@ fn scene_cost() {
     // Exercise each shader against the same heavy passage. Analyze the
     // preroll once. Neither synthesis nor readback belongs in these timings.
     let exhaustive = option("COST_PAIRS", 0) == 1;
+    let descent = option("COST_DESCENT", 0) == 1;
     let common = if exhaustive || option("COST_SOURCE", 0) == 1 {
         let mut take = Vec::new();
         let mut listener = Analyzer::new(48000.);
@@ -994,6 +1014,12 @@ fn scene_cost() {
                     m.journey.current = current;
                     m.journey.next = next;
                     m.journey.mix = mix;
+                    m.journey.descent = if descent {
+                        crate::choreography::Descent::midpoint((tick % FPS) as f32 / FPS as f32)
+                    } else {
+                        Default::default()
+                    };
+                    m.journey.flight = crate::choreography::Flight::directed(current, next);
                     if crossing < CROSSINGS {
                         m.journey.bridge = [crossing as f32, 0.71];
                     }
@@ -1669,9 +1695,11 @@ fn transition_endpoints() {
     };
     let mut draw = |from: usize, to: usize, mix: f32| {
         let j = &mut music.journey;
+        j.descent = Default::default();
         j.current = from as u32;
         j.next = to as u32;
         j.mix = mix;
+        j.flight = crate::choreography::Flight::directed(j.current, j.next);
         j.appearance = [from as u32 % 3, to as u32 % 3];
         j.first_shape = [0; 2];
         j.bridge = [

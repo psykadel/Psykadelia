@@ -9,6 +9,7 @@ struct Scene {
     marks:array<vec4f,6>, pressure:array<vec4f,3>, side:array<vec4f,3>, glint:vec4f,
     pose:vec4f, tone:vec4f, kit:vec4f, sync:vec4f, dynamics:vec4f, melody:vec4f,
     climate:vec4f, variant:vec4f, wheel:vec4f, dream:vec4f, sheet:vec4f,
+    flight:vec4f, camera:vec4f, descent:vec4f, memories:vec4u,
     hueLight:vec4f, hueFocus:vec4f, hueTrail:array<vec4f,2>, hueEcho:vec4f,
     clouds:vec4u, particles:vec4u
 }
@@ -470,7 +471,7 @@ fn column(r:u32, c:u32)->u32{
     let width=p.width*clamp(s.view.y/1140.,0.79,2.1);
     let off=select(-1.,1.,(v&1u)==1u)*(width+0.81+CAVE_FILTER*worldWeight(46.));
     let xy=p.pos+2.*vec2f(-tangent.y,tangent.x)*off/s.view.xy;
-    return Wire(camera(xy),p.rgb*alpha,off,width,0.);
+    return Wire(camera(xy),p.rgb*alpha*(1.-0.37*s.descent.x),off,width,0.);
 }
 // Cubic position and derivative give a stable, continuous foreground strip
 // even at steep harmonic peaks. In-between vertices are spatial only.
@@ -558,6 +559,7 @@ fn random(index:u32)->f32{
 // expanding rings. The depth projection runs from far to near in musical time.
 @vertex fn spark(@builtin(vertex_index) v:u32,@builtin(instance_index) id:u32)->Gem{
     var g=particle(v,id);
+    if id>=2400u && (id<4048u || id>=4816u) { g.rgb*=1.-s.descent.x; }
     g.pos=camera(g.pos.xy);
     return g;
 }
@@ -673,12 +675,25 @@ fn particle(v:u32,id:u32)->Gem{
         let ray=vec2f(cos(angle),sin(angle));
         let dust=ray*(0.152+1.23*b*b)/z;
         point=center()+dust*ratio;
+        var fade=sq(sin(PI*age));
+        if s.descent.x>0. {
+            let driftAge=fract(c+0.31*s.descent.y);
+            let along=0.117*exp(2.94*driftAge);
+            let stream=turn(ray,s.descent.z*(0.43*s.descent.y+0.53*log2(along)));
+            // Each spark changes orbit while dark, including at wrap.
+            let handoff=s.descent.x-0.15-0.57*b;
+            if handoff>0. {
+                point=center()+stream*along*ratio;
+                fade=sq(sin(PI*driftAge));
+            }
+            fade*=smoothstep(0.,0.15,abs(handoff));
+        }
         let shine=sq(sin(t*0.74+37.*c));
         let bright=pow(d,12.);
         let power=(0.088+0.78*bright)*(0.422+0.71*shine+0.21*heat);
-        tint=mix(white,gem(7.1*b+0.21*t,0.74),0.44)*(power*sq(sin(PI*age)));
+        tint=mix(white,gem(7.1*b+0.21*t,0.74),0.44)*(power*fade);
         radius=(1.46+2.84*bright)*(0.85+0.62/(z+0.19));
-        streak=1.+0.37*age+0.61*heat;
+        streak=1.+0.37*age+0.61*heat+s.descent.x*age*3.1;
     } else if !ring {
         let column=u32(f32(STEPS-1u)*b);
         let row=u32((f32(ORBITS)-0.01)*a);

@@ -20,12 +20,13 @@ fn focus()->vec2f {
     let t=s.orbit.x;
     let orbit=vec2f(0.123*sin(t*0.251)+0.067*s.stereo.x,0.042*cos(0.28*t)+0.044*(s.feeling.x-0.35));
     let sway=vec2f(0.033*s.pose.x,0.011*s.pose.y+0.017*s.pose.z);
-    return vec2f(0.,0.027)+s.transport.w*(orbit+sway)*(1.-0.61*worldWeight(13.));
+    let fall=s.descent.x*vec2f(0.19*s.descent.z*sin(4.7*s.descent.w),-0.221+0.19*s.descent.w);
+    return fall+vec2f(0.,0.027)+s.camera.xy*vec2f(min(1.,s.view.y/s.view.x),1.)+s.transport.w*(orbit+sway)*(1.-0.61*worldWeight(13.));
 }
 fn lean()->f32 {
     let phrase=s.gesture.z;
     let sway=0.036*s.pose.x+0.057*s.pose.z+0.015*s.tone.w*s.sync.z;
-    return s.transport.w*(0.13*s.poise.x+0.069*phrase*(s.poise.z-0.31)+sway);
+    return s.camera.w+s.transport.w*(0.13*s.poise.x+0.069*phrase*(s.poise.z-0.31)+sway);
 }
 fn lensScale()->f32 {
     let aspect=s.view.x/s.view.y;
@@ -36,7 +37,7 @@ fn lensScale()->f32 {
     let flight=clamp(aspect/(1.527-0.187*portrait),0.332,0.948);
     let fit=mix(normal,flight,worldWeight(13.));
     let expression=0.083*s.pose.w+0.011*s.pose.y;
-    return (0.881+(0.103*s.feeling.w+expression)*s.transport.w+0.067*s.chapter.w)*fit;
+    return (0.881+(0.103*s.feeling.w+expression)*s.transport.w+0.067*s.chapter.w)*fit*(1.+s.camera.z);
 }
 @vertex fn world_surface(@builtin(vertex_index) i:u32,@builtin(instance_index) id:u32)->Pixel {
     let uv=vec2f(f32((i<<1u)&2u),f32(i&2u));
@@ -57,14 +58,14 @@ fn crestBand(angle:f32,time:f32)->f32 {
     return height(127.*u,0);
 }
 struct Gate { share:f32, spin:f32, relief:f32, light:vec3f, band:f32 }
-fn opening(delta:vec2f, angle:f32, time:f32, stage:f32, incoming:bool)->Gate {
+fn opening(delta:vec2f, point:vec2f, angle:f32, time:f32, stage:f32, incoming:bool)->Gate {
     let tilt=s.variant.w;
     let k=u32(s.variant.z);
     let v=turn(delta,0.61*tilt);
     let r=length(delta);
     let a=angle-tilt;
     let yaw=sign(tilt);
-    let travel=mix(-0.059,1.059,stage);
+    let travel=mix(-0.106,1.106,stage);
     let beat=s.chapter.w;
     let response=0.118*s.climate.z+0.127*s.climate.w+0.056*beat;
     var line=a;
@@ -177,7 +178,36 @@ fn opening(delta:vec2f, angle:f32, time:f32, stage:f32, incoming:bool)->Gate {
         edge=0.082;
         strength=0.63;
     }
+    // Preserve each crossing's character around the outside. At the
+    // throat, reveal the next material through the live wire surface.
+    if s.flight.z>0. {
+        let radius=length(point);
+        var contour=radius*(1.+0.13*sin(3.*angle-6.*radius+tilt));
+        var lock=0.57;
+        if s.flight.x==1. {
+            contour=radius;
+            lock=0.96;
+            line=angle*6.+radius*13.;
+        }
+        if s.flight.x==2. {
+            let spiral=angle+3.91*radius*s.flight.y;
+            contour=radius*(1.+0.19*cos(6.*spiral)+0.21*cos(2.*spiral));
+            line=2.*spiral;
+            lock=0.84;
+        }
+        if s.flight.x==3. {
+            let bay=abs(point*vec2f(1.29,1.));
+            contour=mix(max(bay.x,bay.y),radius,0.41+0.53*s.flight.y);
+            line=angle*4.;
+            lock=0.91;
+        }
+        gate=mix(gate,0.277+0.76*contour,lock*smoothstep(0.,0.71,s.flight.z));
+        edge+=0.026*s.flight.z;
+    }
     let start=smoothstep(0.,0.184,stage)*(1.-smoothstep(0.815,1.,stage));
+    // Feather the moving boundary most where the two worlds intertwine.
+    // Narrow it again at the ends so each world arrives fully intact.
+    edge=0.044+0.68*edge+0.068*start;
     // The crest can move by at most 0.011 * 1.31 + 0.007. The
     // soft ends below never cross the shoulder. Skip both spectrum
     // lookups only where the entire displaced band is already hidden.
@@ -205,7 +235,7 @@ fn opening(delta:vec2f, angle:f32, time:f32, stage:f32, incoming:bool)->Gate {
     let t=1.-smoothstep(-edge,edge,d);
     let share=select(1.-t,t,incoming);
     if share<=0. {return Gate(0.,0.,0.,vec3f(0.),0.);}
-    let arc=start*pin(d,0.126);
+    let arc=start*pin(d,0.178);
     // Two colours straddle the shadow. Percussion and emphasis on
     // the lead open them apart, then a chord release changes the hue.
     let fringe=gem(line*2.+0.24*time+1.37*dye+0.91*s.chord.w,0.87);
@@ -214,9 +244,9 @@ fn opening(delta:vec2f, angle:f32, time:f32, stage:f32, incoming:bool)->Gate {
     let key=pin(d+space,0.007);
     let echo=pin(d-space,0.006);
     let luster=0.063*pin(d,0.069)+0.073*depth;
-    let hollow=1.-depth*(0.349*start*strength);
+    let hollow=1.-depth*(0.17*start*strength);
     let pair=fringe*(key+luster)+fringe.brg*echo*0.493;
-    let radiance=pair*(0.047+0.381*live+0.067*level+0.77*response)*start*strength;
+    let radiance=pair*(0.029+0.24*live+0.046*level+0.49*response)*start*strength;
     return Gate(share*hollow,torque*arc,(0.077+0.043*live)*arc,radiance,level);
 }
 
@@ -238,7 +268,7 @@ fn domain(p:Pixel,id:u32)->Domain {
     let current=u32(s.chapter.x);
     var gate=Gate(1.,0.,0.,vec3f(0.),0.);
     if incoming!=current {
-        gate=opening(delta,a,time,step,id!=current);
+        gate=opening(delta,xy,a,time,step,id!=current);
         if gate.share<=0. {return Domain(vec2f(0.),0.,0.,vec3f(0.));}
     } else {
         gate.band=crestBand(a,time);
@@ -266,11 +296,28 @@ fn domain(p:Pixel,id:u32)->Domain {
     let landscape=(xy-vec2f(0.,lift))*scaleNote;
     let ripple=0.054*front;
     let refraction=0.15*smoothstep(0.12,0.21,radius)*dot(wavefront,vec4f(1.)/(1.+q2*207.11));
-    let warped=turn(landscape*(1.+gate.relief-ripple),gate.spin+0.017*front-tip);
+    var spin=gate.spin+0.017*front-tip;
+    if s.flight.z>0. {
+        // Radial parallax keeps the throat steady while the outer material
+        // sweeps past. Sample outgoing and incoming worlds in one space.
+        let bend=s.flight.z*smoothstep(0.12,1.03,radius);
+        spin+=0.54*bend*s.variant.w;
+        if s.flight.x==2. {
+            spin+=1.87*bend*(s.flight.y-0.26);
+        }
+    }
+    let warped=turn(landscape*(1.+gate.relief-ripple),spin);
     let edge=exp(-0.39*dot(uv,uv));
     let bottom=1.-0.42*smoothstep(0.74,1.16,abs(uv.y));
     let scale=(0.112+0.888*bottom)*edge*(0.084+1.026*life);
-    return Domain(warped,scale*gate.share*(1.+refraction+0.12*high),band,gate.light);
+    var light=gate.light;
+    if s.flight.x>=2. && s.flight.z>0. {
+        // Hold the heart of the flower or the distant lamp in view
+        // while the surrounding material changes hands.
+        let lamp=pin(length(landscape),0.042);
+        light+=s.flight.z*vec3f(1.73,0.81,0.27)*lamp*(0.84+band);
+    }
+    return Domain(warped,scale*gate.share*(1.+refraction+0.12*high),band,light);
 }
 @fragment fn wings(p:Pixel)->@location(0) vec4f {
     let q=domain(p,0u);

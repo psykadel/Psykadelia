@@ -84,12 +84,12 @@ impl Show {
         let mut windows = Vec::new();
         let mut max_exposures = 0;
         for (i, t) in self.starts.iter().enumerate() {
-            if t + 96. > *self.starts.last().unwrap() {
+            if t + 192. > *self.starts.last().unwrap() {
                 break;
             }
             let mut counts = [0; WORLDS];
             for k in i..self.order.len() {
-                if self.starts[k] >= t + 96. {
+                if self.starts[k] >= t + 192. {
                     break;
                 }
                 counts[self.order[k]] += 1;
@@ -98,7 +98,7 @@ impl Show {
             windows.push(counts.iter().filter(|&&n| n > 0).count());
         }
         let mut spans: Vec<_> = self.starts.windows(2).map(|s| s[1] - s[0]).collect();
-        println!("cues={} total={distinct} covered_at={coverage} bar={} beat={} played={} recalls={} gates={:?} per96s_min={} max_repeats={} gap_s_p50={:.2} gap_s_p95={:.2} analysis_us_p99={:.1}", self.order.len(),self.down,self.grid,self.onsets,self.echoes,self.gateways,windows.iter().min().unwrap(),max_exposures, super::percentile(&mut spans,0.5),super::percentile(&mut spans,0.95),super::percentile(&mut self.timings,0.99));
+        println!("cues={} total={distinct} covered_at={coverage} bar={} beat={} played={} recalls={} gates={:?} per192s_min={} max_repeats={} gap_s_p50={:.2} gap_s_p95={:.2} analysis_us_p99={:.1}", self.order.len(),self.down,self.grid,self.onsets,self.echoes,self.gateways,windows.iter().min().unwrap(),max_exposures, super::percentile(&mut spans,0.5),super::percentile(&mut spans,0.95),super::percentile(&mut self.timings,0.99));
         println!("visits={seen:?}");
         println!("entrances={shapes:?}");
         assert!(shapes.iter().all(|&n| n > 0));
@@ -116,14 +116,19 @@ fn pieces() -> [Vec<[f32; 2]>; 3] {
 }
 
 #[test]
-#[ignore = "Sixteen minutes of uninterrupted score changes and pauses"]
+#[ignore = "Two full sets of uninterrupted score changes and pauses"]
 fn long_set() {
     let pieces = pieces();
     let mut player = Analyzer::new(RATE as f32);
     let mut show = Show::default();
     let mut ticks = 0;
     // Only change the samples. Never restart analysis between tracks.
-    for (i, &song) in [0, 1, 2, 1, 0, 2, 2, 0, 1].iter().enumerate() {
+    for (i, song) in [0, 1, 2, 1, 0, 2, 2, 0, 1]
+        .into_iter()
+        .enumerate()
+        .cycle()
+        .take(18)
+    {
         let pcm = &pieces[song];
         let speed = [1.0, 1.0, 1.0, 0.913, 1.13, 0.939, 1.121, 1., 1.][i];
         let gain = [1.0, 1., 1., 0.117, 0.33, 0.57, 0.073, 0.79, 0.46][i];
@@ -159,7 +164,7 @@ fn same_song_different_openings() {
     use std::collections::HashSet;
 
     let music = composition::afterimage();
-    let passage = &music[28 * RATE..58 * RATE];
+    let passage = &music[28 * RATE..88 * RATE];
     let listen = |id| {
         let mut a = Analyzer::new(RATE as f32);
         a.music.journey = Journey::opening(id);
@@ -205,7 +210,7 @@ fn sixty_starts() {
     for (index, pcm) in pieces().into_iter().enumerate() {
         let mut count = [0u32; WORLDS];
         for take in 0..20 {
-            let skip = (pcm.len() - RATE * 8) * take / 19;
+            let skip = (pcm.len() - RATE * 16) * take / 19;
             let mut a = Analyzer::new(RATE as f32);
             for (i, block) in pcm[skip..].chunks_exact(HOP).enumerate() {
                 let t = (i + 1) as f64 * STEP;

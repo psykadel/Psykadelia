@@ -6,7 +6,7 @@ fn archTravel(index:u32)->f32 {
 }
 fn passageBend()->vec2f{
     let t=s.orbit.x;
-    return vec2f(0.147*sin(0.263*t+edition(55.)) + 0.079*s.pose.x,-0.117+0.051*s.poise.y);
+    return vec2f(0.147*sin(0.263*t+edition(55.)) + 0.079*s.pose.x,-0.117+0.051*s.poise.y)*select(1.,1.-s.flight.z,s.flight.x==3.);
 }
 fn stepThrough(q:Joint,key:vec3u,depth:f32)->Joint {
     let t=s.orbit.x;

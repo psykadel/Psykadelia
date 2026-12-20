@@ -375,6 +375,63 @@ fn mountedSheet(pt:vec2f,open:vec2f,x:f32,z:f32,pressure:f32,broad:f32)->vec2f{
     return mix(open,soft,mount.x*(1.-0.331*z));
 }
 
+// Each row is a different instant of the spectrum. The newest row
+// traces the rim while older notes fan out behind it in perspective.
+fn flightSheet(x:f32,z:f32,note:f32)->vec2f {
+    let phase=s.flight.y;
+    let a=PI*x;
+    let reach=z*(0.77+0.31*s.flight.w);
+    var angle=a+0.83*reach+0.57*phase;
+    var radius=0.29+0.81*reach+0.23*note;
+    var tilt=0.78;
+    if s.flight.x==1. {
+        // Golden thread at the pupil. As the iris opens, the older
+        // rows shear away into the tilted plane of the accretion disc.
+        radius=0.091+0.234*phase+reach*(0.36+0.81*phase)+0.107*note;
+        tilt=1.-0.87*smoothstep(0.04,0.82,z)*phase;
+        angle=a+phase*1.63+reach*(0.37+2.87*phase);
+    } else if s.flight.x==2. {
+        // Unfurl six lobes into a pair of arms. Keep x=0 pinned to the
+        // shared heart, including as the arms exchange depth.
+        let arm=abs(x);
+        let petal=0.47-0.37*cos(6.*a);
+        let open=smoothstep(0.17,0.82,phase);
+        radius=mix(petal,1.27*arm,open)+0.31*reach*smoothstep(0.,0.16,arm)+0.18*note;
+        angle=mix(a,clamp(9.*x,-1.,1.)*PI*0.5,open)+0.31*s.orbit.x
+            -open*5.91*radius/(0.73+0.43*radius)+reach*1.79;
+        tilt=0.91-0.27*open;
+    } else if s.flight.x==3. {
+        // Water curls back under the arch. Space rows exponentially so
+        // that the closest vault accelerates past the viewer.
+        let roundness=smoothstep(0.14,0.91,phase);
+        let theta=a+0.71*reach*roundness;
+        let hoop=vec2f(sin(theta),cos(theta));
+        let column=hoop/max(0.54,abs(hoop.x));
+        let arch=select(hoop,column,hoop.y<0.);
+        let lip=vec2f(0.73*arch.x,max(-0.46,arch.y));
+        let frame=mix(lip,hoop,roundness);
+        let bay=0.109*exp(2.63*reach+0.47*phase)+0.17*note;
+        let wake=0.037*sin(29.*x+31.*z+s.orbit.x*2.)*(1.-roundness);
+        return frame*bay+vec2f(0.,wake*smoothstep(0.,0.37,-hoop.y));
+    } else {
+        let flutes=3.+floor(s.variant.z*0.49);
+        radius+=0.069*cos(flutes*a+3.91*reach+s.orbit.x*0.46);
+        angle+=s.variant.w*(2.74*reach+phase);
+        // Alternate between a fluted throat, folded wings and a twisting
+        // double wave without dropping the original crossing on either side.
+        let style=u32(s.variant.z)%3u;
+        if style==1u {
+            tilt=0.58+0.33*cos(3.*a+reach*4.);
+            angle+=0.43*sin(2.*a-reach*3.);
+        } else if style==2u {
+            tilt=0.91;
+            radius+=0.137*sin(2.*a+reach*6.1);
+        }
+    }
+    let ray=vec2f(cos(angle),sin(angle)*tilt);
+    return ray*radius;
+}
+
 fn tide(u:f32,z:f32) -> Point {
     let x = u*2.-1.;
     let age = 218.*z*(0.147+0.853*z)*s.style.w;
@@ -464,6 +521,25 @@ fn tide(u:f32,z:f32) -> Point {
         pt=mix(pt,drape,weight);
         depth=mix(depth,open.z,weight);
     }
+    let lock=smoothstep(0.,0.91,s.flight.z);
+    if lock>0. {
+        let rim=flightSheet(x,zeta,pressure);
+        let plane=turn(rim,lean())+vec2f(0.,lift);
+        let projected=center()+plane*lensScale()*vec2f(s.view.y/s.view.x,1.);
+        pt=mix(pt,projected,lock);
+        depth=mix(depth,0.73-1.5*zeta,lock);
+    }
+    // Bend the sounding edge around the throat. Older rows climb the
+    // walls, shrinking the visible chord into a far-away ring of light.
+    if s.descent.x>0. {
+        let d=s.descent;
+        let radius=0.157*exp(2.42*zeta)+0.22*pressure*(1.+zeta);
+        let angle=PI*x+d.z*(0.43*d.y+log2(radius)*0.53);
+        let ray=vec2f(cos(angle),sin(angle));
+        let fluting=1.+0.086*sin(6.*angle+0.57*d.y)+0.057*cos(3.*angle-4.*zeta);
+        pt=mix(pt,center()+ray*radius*fluting*vec2f(s.view.y/s.view.x,1.),d.x);
+        depth=mix(depth,1.71*zeta-0.77,d.x);
+    }
     let side=speaker(pt);
     let hit=stroke.energy+0.79*side*stroke.balance;
     let pan=balance*side;
@@ -503,14 +579,17 @@ fn tide(u:f32,z:f32) -> Point {
     let silk=1.-worldWeight(30.)*fine*(0.777-0.071*edge);
     let wire = (tint*energy*liftSide+shine*(0.31+0.89*edge)+silver)*(1.-0.12*cave*(1.-edge))*silk;
     let cloth = fabric*liftSide+shine*(1.36+0.44*s.lead.w);
-    if sheet==0. {
+    if sheet==0. && lock==0. {
         return Point(pt,width+0.33*max(hit.x,hit.y),flare,pigment(wire),level,cloth,depth);
     }
     let dye=gem(4.3*q+3.2*z+0.57*flow+0.64*curl,0.5+0.45*level);
     let satin=mix(dye,pearl,0.07+0.26*attack+0.19*spec);
     let glow=(0.18+0.23*level+0.29*attack+0.12*spec)*(1.-smoothstep(0.26,1.,z));
     let yarn=satin*(glow+0.54*edge)*presence*liftSide+shine;
-    let strandLight=mix(wire,yarn,sheet);
+    let gold=vec3f(1.78,0.671,0.083);
+    let core=select(satin,gold,s.flight.x==1. || s.flight.x==3.);
+    let thread=mix(core,dye,smoothstep(0.,0.69,z))*(0.21+0.31*level+0.87*edge);
+    let strandLight=mix(mix(wire,yarn,sheet),thread*presence+shine,lock);
     let silkLight=mix(cloth,yarn,0.88*sheet);
     return Point(pt,width+0.33*max(hit.x,hit.y)+sheet*0.14,flare,pigment(strandLight),level,silkLight,depth);
 }

@@ -184,8 +184,11 @@ impl Renderer {
             // and issue the correct ones on this same frame.
             commands = self.commands(&frame, actual);
         }
+        let memory = self
+            .visual
+            .remember(&self.device, &self.latest, frame.style);
         self.visual.upload(&self.queue, &self.latest, &frame, light);
-        self.queue.submit([commands]);
+        self.queue.submit(memory.into_iter().chain([commands]));
         self.latest.meter
     }
     pub fn present(&mut self, input: &Input, w: u32, h: u32, time: f32, style: Style) -> f64 {

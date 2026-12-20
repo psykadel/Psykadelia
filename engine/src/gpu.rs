@@ -14,7 +14,7 @@ use wgpu::*;
 
 pub const FORMAT: TextureFormat = TextureFormat::Bgra8Unorm;
 // The compute stage writes one position per node, shared by all adjoining
-// line segments. No geometry readback or previous-frame color buffer.
+// line segments. No geometry readback.
 const LOCAL_LIGHTS: u32 = 4816;
 const GROTTO_LIGHTS: u32 = 12288;
 const MEDUSA_LIGHTS: u32 = 12288;
@@ -341,6 +341,10 @@ struct Scene {
     wheel: [f32; 4],
     dream: [f32; 4],
     sheet: [f32; 4],
+    flight: [f32; 4],
+    camera: [f32; 4],
+    descent: [f32; 4],
+    memories: [u32; 4],
     room: RoomLight,
     clouds: [u32; 4],
     // Also consumed as DrawIndirectArgs. Keep it in the same queue write
@@ -397,6 +401,10 @@ pub trait Visual {
 struct Targets {
     size: (u32, u32),
     deep: TextureView,
+    painting: Texture,
+    archive: Texture,
+    memories: [u32; 4],
+    settled: Option<u32>,
     light: TextureView,
     veil: TextureView,
     visions: TextureView,
@@ -895,15 +903,69 @@ impl SpectralTide {
         dest.unmap();
         profile
     }
+    // Save the last complete painting before the next crossing replaces it.
+    // The texture contains only generated art, before compositing the tunnel.
+    // Do this after the late music snapshot, never during speculative encoding.
+    pub(super) fn remember(
+        &mut self,
+        d: &Device,
+        music: &Music,
+        style: Style,
+    ) -> Option<CommandBuffer> {
+        let targets = self.targets.as_mut()?;
+        let j = &music.journey;
+        if style.motion < 0.5 || music.rhythm.life < 0.035 {
+            targets.settled = None;
+            return None;
+        }
+        if j.current == j.next {
+            targets.settled = Some(j.current);
+            return None;
+        }
+        if targets.settled.take() != Some(j.current) {
+            return None;
+        }
+        // Keep the walls fixed if the next cue comes during the exit.
+        if j.descent.exiting() {
+            return None;
+        }
+        let [recent, previous, _, count] = targets.memories;
+        let slot = (recent + 1) % 3;
+        targets.memories = [slot, recent, previous, (count + 1).min(3)];
+        let mut encoder = d.create_command_encoder(&Default::default());
+        let mut dst = targets.archive.as_image_copy();
+        dst.origin.z = slot;
+        encoder.copy_texture_to_texture(
+            targets.painting.as_image_copy(),
+            dst,
+            targets.painting.size(),
+        );
+        Some(encoder.finish())
+    }
+
     fn resize(&mut self, d: &Device, w: u32, h: u32) {
         let scale = (1_075_000.0_f32 / (w as f32 * h as f32)).sqrt().min(1.);
-        let deep = texture(
+        let painting = texture(
             d,
             (w as f32 * scale).round().max(1.) as u32,
             (h as f32 * scale).round().max(1.) as u32,
             self.hdr,
-        )
-        .create_view(&Default::default());
+        );
+        let deep = painting.create_view(&Default::default());
+        let archive = d.create_texture(&TextureDescriptor {
+            label: Some("Remembered worlds"),
+            size: Extent3d {
+                depth_or_array_layers: 3,
+                ..painting.size()
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: TextureDimension::D2,
+            format: self.hdr,
+            view_formats: &[],
+            usage: TextureUsages::COPY_DST | TextureUsages::TEXTURE_BINDING,
+        });
+        let wall = archive.create_view(&Default::default());
         let light =
             texture(d, (w / 4).max(1), (h / 4).max(1), self.hdr).create_view(&Default::default());
         let veil =
@@ -938,6 +1000,7 @@ impl SpectralTide {
                 (3, BindingResource::Sampler(&self.sampler)),
                 (7, BindingResource::TextureView(&veil)),
                 (12, BindingResource::TextureView(&self.reliefs)),
+                (13, BindingResource::TextureView(&wall)),
             ],
         );
         let finish = group(
@@ -955,6 +1018,10 @@ impl SpectralTide {
         self.targets = Some(Targets {
             size: (w, h),
             deep,
+            painting,
+            archive,
+            memories: [0; 4],
+            settled: None,
             visions,
             dream,
             light,
@@ -1013,6 +1080,11 @@ impl Visual for SpectralTide {
         let h0 = m.harmony;
         let motion = s.motion;
         let form = active_form(m, s);
+        let (flight, camera) = if form[0] == form[1] {
+            ([0.; 4], [0.; 4])
+        } else {
+            j.flight.view(form[2], j.bridge[1])
+        };
         let (clouds, particles) = cloud_draw(form);
         let scene = Scene {
             clouds,
@@ -1051,6 +1123,10 @@ impl Visual for SpectralTide {
             tone: j.movement.tone,
             dream: dream_cues(m, motion),
             sheet: sheet_cues(m, motion),
+            flight,
+            camera,
+            descent: j.descent.view(motion, r.life),
+            memories: self.targets.as_ref().map_or([0; 4], |t| t.memories),
             room: if motion < 0.5 {
                 RoomLight::default()
             } else {

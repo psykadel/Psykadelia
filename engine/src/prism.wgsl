@@ -136,7 +136,7 @@ fn currents(x:f32,h:f32,note:f32,broad:f32)->vec3f {
 }
 
 fn vanishingPoint(t:f32)->vec2f {
-    return vec2f(0.39*sin(0.37*t),0.184*cos(0.43*t+0.71));
+    return vec2f(0.39*sin(0.37*t),0.184*cos(0.43*t+0.71))*select(1.,1.-s.flight.z,s.flight.x==3.);
 }
 
 fn passageOrder(e:f32)->f32 {
