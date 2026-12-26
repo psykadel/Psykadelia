@@ -113,16 +113,12 @@ fn equal_energy() {
     let texture = renderer.offscreen(width, height);
     let target = texture.create_view(&Default::default());
     let mut draw = |input: &Music, world: usize| {
+        // Each take needs its own waveform seed, even at a fixed clock.
+        renderer.visual.reset_feedback();
         renderer.draw(
             Frame {
                 time: 6.4,
-                style: Style {
-                    motion: 1.,
-                    curl: 1.,
-                    hue: 0.,
-                    bloom: 1.,
-                    trails: 1.,
-                },
+                style: Style::default(),
                 target: &target,
                 width,
                 height,

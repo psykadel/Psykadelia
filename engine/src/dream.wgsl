@@ -168,7 +168,7 @@ fn opening(delta:vec2f, point:vec2f, angle:f32, time:f32, stage:f32, incoming:bo
         torque=0.071*sin(13.43*v.y+time*0.371);
         edge=0.063;
         strength=0.83;
-    }else{
+    }else if k==11u{
         // Wet ink spreading up the paper. The deeper dye sinks first.
         let w=turn(v,0.29)*vec2f(2.91,1.61);
         let cloud=weaveCloud(w+vec2f(time*0.057,-time*0.173));
@@ -177,6 +177,34 @@ fn opening(delta:vec2f, point:vec2f, angle:f32, time:f32, stage:f32, incoming:bo
         torque=0.163*(cloud-0.5);
         edge=0.082;
         strength=0.63;
+    }else if k==12u{
+        // Two ripples meet. Trace both channels along the same line of
+        // interference so that a stereo phase change splits the seam.
+        let ears=vec2f(0.42+0.21*s.stereo.y,0.);
+        let left=length(v+ears);
+        let right=length(v-ears);
+        let lane=0.5+0.49*sin(2.7*v.y+0.31*time);
+        let index=lane*255.;
+        let i=u32(index);
+        let pens=mix(bands.waveform[i],bands.waveform[i+1u],fract(index));
+        line=6.4*(left-right)+0.54*time;
+        let fringe=sin(line+0.47*(pens.x-pens.y));
+        gate=0.073+0.34*(left+right)+0.147*fringe+0.052*tilt*v.y;
+        torque=0.139*fringe;
+        strength=0.82;
+        edge=0.047;
+    }else{
+        // Keep both worlds visible between the turns of a logarithmic
+        // spiral. Release successive turns as the chord opens.
+        let reach=smoothstep(0.,0.24,r);
+        let winding=2.88*log(0.1+r)+0.36*time;
+        line=4.*a+yaw*winding;
+        let blade=cos(line+0.68*sin(2.*a-winding));
+        let glint=cos(9.2*winding-0.4*blade+0.87*s.chord.w);
+        gate=0.35+0.18*r+reach*(0.255*blade+0.069*glint);
+        torque=yaw*(0.12*blade+0.13);
+        strength=0.67;
+        edge=0.057;
     }
     // Preserve each crossing's character around the outside. At the
     // throat, reveal the next material through the live wire surface.

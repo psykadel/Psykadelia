@@ -150,25 +150,8 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         full.keyEquivalentModifierMask = [.control, .command]
         view.addItem(withTitle: "Show Controls", action: #selector(showControls), keyEquivalent: "k").target = self
         view.addItem(.separator())
-        for (tag, name) in ["Petal Curl", "Shift Palette", "Bloom", "Long Trails"].enumerated() {
-            let item = view.addItem(withTitle: name, action: #selector(tune(_:)), keyEquivalent: String(tag+1))
-            item.target = self
-            item.tag = tag
-            item.state = tag == 1 ? .off : .on
-        }
-        view.addItem(.separator())
         view.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         NSApp.mainMenu = main
-    }
-    @objc private func tune(_ item: NSMenuItem) {
-        item.state = item.state == .on ? .off : .on
-        let active = item.state == .on
-        switch item.tag {
-        case 0: style.curl = active ? 1 : 0
-        case 1: style.hue = active ? .pi : 0
-        case 2: style.bloom = active ? 1 : 0
-        default: style.trails = active ? 1 : 0.45
-        }
     }
     @objc private func showControls() { ui.reveal(); window.makeFirstResponder(ui.source) }
     @objc private func begin() {

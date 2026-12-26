@@ -356,10 +356,18 @@ fn crossingShape(x:f32,z:f32,pressure:f32,t:f32,phase:f32)->vec2f {
         let tooth=abs(fract(3.11*x+0.183*sin(t*0.39))-0.5)-0.25;
         let v=vec2f((tooth*1.01+bright+0.47*sweep)*sign(angle),x);
         path=turn(v,-angle*0.61+0.31*z)*taper;
-    }else{
+    }else if family==11u {
         let offset=sin(3.31*u-1.31*z+0.371*t);
         let brush=0.241*sin(1.13*u+0.33*t+2.*z)+0.163*offset;
         path=turn(vec2f(1.31*x,brush+bright-0.311*z+0.81*sweep),-angle*0.61);
+    }else if family==12u {
+        let ears=0.42+0.21*s.stereo.y;
+        let looped=vec2f(2.*ears*sin(u),0.49*sin(2.*u+0.67*z));
+        path=turn(looped*(1.+bright+0.34*sweep)*taper,-0.61*angle);
+    }else{
+        let coil=0.61+0.37*x+bright+0.26*sweep;
+        let theta=2.*u-sign(angle)*(0.72*log(max(0.1,coil))+0.09*t)-1.38*z;
+        path=vec2f(cos(theta),sin(theta))*coil*taper;
     }
     return path;
 }

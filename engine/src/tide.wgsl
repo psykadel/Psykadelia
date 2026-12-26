@@ -10,7 +10,7 @@ struct Scene {
     pose:vec4f, tone:vec4f, kit:vec4f, sync:vec4f, dynamics:vec4f, melody:vec4f,
     climate:vec4f, variant:vec4f, wheel:vec4f, dream:vec4f, sheet:vec4f, wrap:vec4f,
     flight:vec4f, camera:vec4f, descent:vec4f, memories:vec4u,
-    currents:array<vec4f,3>,
+    currents:array<vec4f,3>, waves:vec4f,
     hueLight:vec4f, hueFocus:vec4f, hueTrail:array<vec4f,2>, hueEcho:vec4f,
     clouds:vec4u, particles:vec4u
 }
@@ -19,6 +19,7 @@ struct Atlas {
     level: array<f32,30848>,
     detail: array<u32,30848>,
     pitch: array<vec4f,241>,
+    waveform: array<vec2f,256>,
 }
 @group(0) @binding(1) var<storage, read> bands: Atlas;
 @group(0) @binding(2) var ink: texture_2d<f32>;
@@ -964,5 +965,6 @@ fn roomWave(uv:vec2f)->LightWave {
     let layer=textureSample(visions,linearClamp,uv);
     let art=pigment(color*(1.-layer.a)+layer.rgb*2.);
     let shading=mix(0.64*s.sheet.x,0.36+0.24*s.wrap.y,s.wrap.x);
-    return vec4f(1.-exp(-(art*(1.-shading)+wave.glow)),1.);
+    let scene=1.-exp(-(art*(1.-shading)+wave.glow));
+    return vec4f(waveDuet(uv,scene),1.);
 }

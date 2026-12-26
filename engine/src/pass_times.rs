@@ -1,10 +1,10 @@
 //! Optional Metal stage counters for the offline comparison harness.
 //! Vertex work can overlap earlier passes on a tile-based GPU. Report
-//! deltas between completions, then the span from compute to last light.
+//! deltas between completions, then the span from wave feedback to last light.
 //! Use fenced wall time without counters for end-to-end measurements.
 use wgpu::*;
 
-const PASSES: u32 = 7;
+const PASSES: u32 = 8;
 const BYTES: u64 = PASSES as u64 * 2 * 8;
 
 pub struct Counters {
@@ -39,19 +39,20 @@ impl Counters {
     pub fn weave(&self) -> ComputePassTimestampWrites<'_> {
         ComputePassTimestampWrites {
             query_set: &self.query,
-            beginning_of_pass_write_index: Some(0),
-            end_of_pass_write_index: Some(1),
+            beginning_of_pass_write_index: Some(2),
+            end_of_pass_write_index: Some(3),
         }
     }
 
     pub fn render(&self, label: &str) -> RenderPassTimestampWrites<'_> {
         let index = match label {
-            "Dream" => 2,
-            "Gather" => 4,
-            "Diffuse" => 6,
-            "Currents" => 8,
-            "Dreamstate" => 10,
-            "Spectral Tide" => 12,
+            "Wave echoes" => 0,
+            "Dream" => 4,
+            "Gather" => 6,
+            "Diffuse" => 8,
+            "Currents" => 10,
+            "Dreamstate" => 12,
+            "Spectral Tide" => 14,
             _ => unreachable!(),
         };
         RenderPassTimestampWrites {

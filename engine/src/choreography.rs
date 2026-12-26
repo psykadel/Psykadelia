@@ -13,7 +13,7 @@ pub(crate) use flight::{Descent, Flight};
 mod refrain;
 use crate::harmony::Harmony;
 pub const WORLDS: usize = 138;
-pub const CROSSINGS: usize = 12;
+pub const CROSSINGS: usize = 14;
 // Measure from the start of one crossing to the next. Even at maximum
 // drive, allow at least 24.77 s between cues after the opening, including
 // the 6–7.5 s fold. The wait for a musical accent doesn't scale with it.
@@ -671,6 +671,10 @@ impl Conductor {
             0.073 + 0.31 * power + 0.28 * r.lock + 0.44 * r.groove.swing + 0.21 * width,
             0.169 + 0.469 * self.lead + 0.41 * change + 0.41 * flux + 0.29 * width,
             0.11 + 0.417 * (1. - power) + 0.29 * (1. - pattern) + 0.351 * self.singing,
+            // Wide mixes split the image into two acoustic foci. A
+            // harmonic change feeds the revolving, nested apertures.
+            0.13 + 0.87 * width + 0.32 * body + 0.28 * pattern + 0.31 * change,
+            0.11 + 0.47 * self.lead + 0.39 * power + 0.39 * change + 0.26 * memory,
         ];
         let mut top = f32::NEG_INFINITY;
         let mut choice = 0;

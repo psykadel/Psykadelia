@@ -78,13 +78,7 @@ mod tests {
         music.rhythm.life = 1.;
         music.rhythm.phrase = 4.;
         music.meter.energy = 0.8;
-        let style = Style {
-            motion: 1.,
-            curl: 1.,
-            hue: 0.,
-            bloom: 1.,
-            trails: 1.,
-        };
+        let style = Style::default();
         (music, style)
     }
 

@@ -270,13 +270,7 @@ impl App {
             preparing: true,
             placement: None,
             layout: (0, 0, 0),
-            style: Style {
-                motion: 1.,
-                curl: 1.,
-                hue: 0.,
-                bloom: 1.,
-                trails: 1.,
-            },
+            style: Style::default(),
             time: 0.,
             last: now(),
             last_sound: now(),
@@ -385,120 +379,79 @@ impl App {
         self.resize();
     }
 
-    fn toggles(&self) -> [bool; 4] {
-        [
-            self.style.curl > 0.,
-            self.style.hue != 0.,
-            self.style.bloom > 0.,
-            self.style.trails > 0.5,
-        ]
-    }
-    fn tune(&mut self, index: usize) {
-        let active = !self.toggles()[index];
-        match index {
-            0 => self.style.curl = if active { 1. } else { 0. },
-            1 => self.style.hue = if active { std::f32::consts::PI } else { 0. },
-            2 => self.style.bloom = if active { 1. } else { 0. },
-            _ => self.style.trails = if active { 1. } else { 0.45 },
-        }
-    }
-
-    unsafe fn menu(&mut self, source: bool) {
+    unsafe fn source_menu(&mut self) {
         set_cursor_hidden(self.window, false);
         let Ok(popup) = CreatePopupMenu() else { return };
         let item = |id: usize, text: &str, checked: bool| {
             let check = if checked { MF_CHECKED } else { MF_UNCHECKED };
             let _ = AppendMenuW(popup, MF_STRING | check, id, &HSTRING::from(text));
         };
-        let mut pos = POINT::default();
-        let _ = GetCursorPos(&mut pos);
-        let mut flags = TPM_RETURNCMD | TPM_RIGHTBUTTON;
-        if source {
-            let mut r = RECT::default();
-            let _ = GetWindowRect(self.ui.source, &mut r);
-            pos = POINT {
-                x: r.left,
-                y: r.top - 8,
-            };
-            flags |= TPM_BOTTOMALIGN;
-            let room = self.source.room;
-            if self.source.enabled() {
-                item(
-                    1,
-                    "Follow Windows Output",
-                    !room && self.source.pinned.is_none(),
-                );
-            } else {
-                item(2, "Enable System Audio", false);
-            }
-            item(3, "Listen to the Room", room);
-            if self.source.enabled() {
-                let _ = AppendMenuW(popup, MF_SEPARATOR, 0, None);
-                for (i, output) in self.status.devices.iter().enumerate() {
-                    item(
-                        10 + i,
-                        &output.name.replace('&', "&&"),
-                        !room && self.source.pinned.as_ref() == Some(&output.id),
-                    );
-                }
-                if let Some(id) = &self.source.pinned {
-                    if !room && !self.status.devices.iter().any(|d| &d.id == id) {
-                        let _ =
-                            AppendMenuW(popup, MF_GRAYED | MF_CHECKED, 0, w!("Unavailable Output"));
-                    }
-                }
-                let _ = AppendMenuW(popup, MF_SEPARATOR, 0, None);
-                item(
-                    2,
-                    if room {
-                        "Retry Microphone"
-                    } else {
-                        "Retry System Audio"
-                    },
-                    false,
-                );
-            }
+        let mut r = RECT::default();
+        let _ = GetWindowRect(self.ui.source, &mut r);
+        let room = self.source.room;
+        if self.source.enabled() {
+            item(
+                1,
+                "Follow Windows Output",
+                !room && self.source.pinned.is_none(),
+            );
         } else {
-            item(1, "Full Screen\tF11", self.placement.is_some());
+            item(2, "Enable System Audio", false);
+        }
+        item(3, "Listen to the Room", room);
+        if self.source.enabled() {
             let _ = AppendMenuW(popup, MF_SEPARATOR, 0, None);
-            for (i, label) in ["Petal Curl", "Shift Palette", "Bloom", "Long Trails"]
-                .iter()
-                .enumerate()
-            {
+            for (i, output) in self.status.devices.iter().enumerate() {
                 item(
                     10 + i,
-                    &format!("{label}\tCtrl+{}", i + 1),
-                    self.toggles()[i],
+                    &output.name.replace('&', "&&"),
+                    !room && self.source.pinned.as_ref() == Some(&output.id),
                 );
             }
+            if let Some(id) = &self.source.pinned {
+                if !room && !self.status.devices.iter().any(|d| &d.id == id) {
+                    let _ = AppendMenuW(popup, MF_GRAYED | MF_CHECKED, 0, w!("Unavailable Output"));
+                }
+            }
+            let _ = AppendMenuW(popup, MF_SEPARATOR, 0, None);
+            item(
+                2,
+                if room {
+                    "Retry Microphone"
+                } else {
+                    "Retry System Audio"
+                },
+                false,
+            );
         }
-        let choice = TrackPopupMenu(popup, flags, pos.x, pos.y, 0, self.window, None).0 as usize;
+        let choice = TrackPopupMenu(
+            popup,
+            TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_BOTTOMALIGN,
+            r.left,
+            r.top - 8,
+            0,
+            self.window,
+            None,
+        )
+        .0 as usize;
         let _ = DestroyMenu(popup);
-        if source && choice != 0 {
-            match choice {
-                3 => {
-                    self.source.room = !self.source.room;
-                    self.apply_source();
-                }
-                2 => self.enable_audio(),
-                1 | 10.. => {
-                    self.source.room = false;
-                    self.source.pinned = if choice == 1 {
-                        None
-                    } else {
-                        Some(self.status.devices[choice - 10].id.clone())
-                    };
-                    save(w!("sourceUID"), self.source.pinned.as_deref().unwrap_or(""));
-                    self.enable_audio();
-                }
-                _ => return,
+        match choice {
+            3 => {
+                self.source.room = !self.source.room;
+                self.apply_source();
             }
-        } else if !source {
-            match choice {
-                1 => self.fullscreen(),
-                10..=13 => self.tune(choice - 10),
-                _ => (),
+            2 => self.enable_audio(),
+            1 | 10.. => {
+                self.source.room = false;
+                self.source.pinned = if choice == 1 {
+                    None
+                } else {
+                    Some(self.status.devices[choice - 10].id.clone())
+                };
+                save(w!("sourceUID"), self.source.pinned.as_deref().unwrap_or(""));
+                self.enable_audio();
             }
+            _ => (),
         }
         let _ = SetFocus(self.window);
     }
@@ -628,7 +581,7 @@ impl App {
                     }
                 }
             }
-            SOURCE if !self.synthetic => self.menu(true),
+            SOURCE if !self.synthetic => self.source_menu(),
             _ => (),
         }
         let _ = SetFocus(self.window);
@@ -785,10 +738,6 @@ impl App {
                     self.fullscreen();
                     return;
                 }
-                WM_RBUTTONUP => {
-                    self.menu(false);
-                    return;
-                }
                 WM_LBUTTONDOWN => {
                     let _ = SetFocus(self.window);
                 }
@@ -811,10 +760,6 @@ impl App {
                     self.fullscreen();
                     return;
                 }
-                VK_APPS => {
-                    self.menu(false);
-                    return;
-                }
                 VK_RETURN if GetFocus() != self.window => {
                     SendMessageW(GetFocus(), BM_CLICK, WPARAM(0), LPARAM(0));
                     return;
@@ -822,10 +767,6 @@ impl App {
                 VK_K if ctrl && !self.synthetic => {
                     self.show_controls_for_navigation();
                     let _ = SetFocus(self.ui.source);
-                    return;
-                }
-                VIRTUAL_KEY(0x31..=0x34) if ctrl => {
-                    self.tune((key.0 - 0x31) as usize);
                     return;
                 }
                 VK_TAB => {
@@ -1144,13 +1085,6 @@ fn window_smoke() {
         let meter = tide::tide_meter(&app.input);
         assert!(meter.frames > 0 && meter.energy > 0.);
         assert_eq!(app.layout.0, client(app.canvas).right);
-        for i in 0..4 {
-            let initial = app.toggles()[i];
-            app.tune(i);
-            assert_ne!(initial, app.toggles()[i]);
-            app.tune(i);
-            assert_eq!(initial, app.toggles()[i]);
-        }
         println!(
             "window frames={frames} startup_ms={:.1} dropped={}",
             (ready.unwrap() - start) * 1000.,

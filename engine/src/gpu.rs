@@ -1,5 +1,5 @@
 //! Device-independent visual pass. Only the host creates the presentation surface.
-use crate::analysis::{Music, BANDS, ROWS};
+use crate::analysis::{Music, BANDS, ROWS, SCOPE};
 #[path = "currents.rs"]
 mod currents;
 #[path = "models.rs"]
@@ -9,6 +9,8 @@ mod models;
 mod pass_times;
 #[path = "shaders.rs"]
 mod shaders;
+#[path = "waves.rs"]
+mod waves;
 
 use bytemuck::{Pod, Zeroable};
 use wgpu::util::DeviceExt;
@@ -179,7 +181,7 @@ const BACKGROUNDS: [&str; crate::choreography::WORLDS - 5] = [
     "ophanim",
 ];
 const BACKDROPS: usize = BACKGROUNDS.len();
-const ATLAS_BYTES: u64 = ((ROWS + 1) * (BANDS * 8 + 16)) as u64;
+const ATLAS_BYTES: u64 = ((ROWS + 1) * (BANDS * 8 + 16) + SCOPE * 8) as u64;
 
 fn active_form(music: &Music, style: Style) -> [f32; 4] {
     let j = &music.journey;
@@ -254,6 +256,7 @@ fn shader_source() -> String {
         "dream.wgsl",
         "dreamstate.wgsl",
         "currents.wgsl",
+        "waves.wgsl",
         "nature.wgsl",
         "sculpture.wgsl",
         "traces.wgsl",
@@ -403,6 +406,19 @@ pub struct Style {
     pub bloom: f32,
     pub trails: f32,
 }
+
+impl Default for Style {
+    fn default() -> Self {
+        Self {
+            motion: 1.,
+            curl: 1.,
+            hue: 0.,
+            bloom: 1.,
+            trails: 1.,
+        }
+    }
+}
+
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
 pub struct RoomLight {
@@ -463,6 +479,7 @@ struct Scene {
     descent: [f32; 4],
     memories: [u32; 4],
     currents: [[f32; 4]; 3],
+    waves: [f32; 4],
     room: RoomLight,
     clouds: [u32; 4],
     // Also consumed as DrawIndirectArgs. Keep it in the same queue write
@@ -528,11 +545,12 @@ struct Targets {
     visions: TextureView,
     clock: currents::Clock,
     fields: [TextureView; 2],
+    waves: waves::Targets,
     transport: [BindGroup; 2],
     dream: [BindGroup; 2],
     diffuse: BindGroup,
     down: BindGroup,
-    finish: BindGroup,
+    finish: [BindGroup; 2],
 }
 pub struct SpectralTide {
     hdr: TextureFormat,
@@ -553,6 +571,7 @@ pub struct SpectralTide {
     downsample: RenderPipeline,
     diffuse: RenderPipeline,
     currents: RenderPipeline,
+    waves: waves::Pipelines,
     quill: RenderPipeline,
     pen: BindGroup,
     dreamstate: RenderPipeline,
@@ -567,6 +586,9 @@ pub struct SpectralTide {
     points: Buffer,
     #[cfg(test)]
     pub counters: Option<pass_times::Counters>,
+    // Isolate the trails' contribution in the pixel comparison test.
+    #[cfg(test)]
+    pub(crate) suppress_wave_overlay: bool,
 }
 fn pipeline(
     device: &Device,
@@ -837,6 +859,7 @@ impl SpectralTide {
             mipmap_filter: FilterMode::Linear,
             ..Default::default()
         });
+        let waves = waves::Pipelines::new(d, &stages, &scene, &music);
         // Baked by script/sculpture/dreamstate.py. Keep the same array across resizes.
         let reliefs = d
             .create_texture_with_data(
@@ -1015,6 +1038,7 @@ impl SpectralTide {
             downsample,
             diffuse,
             currents,
+            waves,
             quill,
             pen,
             dreamstate,
@@ -1029,6 +1053,8 @@ impl SpectralTide {
             points,
             #[cfg(test)]
             counters: pass_times::Counters::new(d),
+            #[cfg(test)]
+            suppress_wave_overlay: false,
         }
     }
     /// Test-only probe of the exact vertices consumed by the final native
@@ -1056,6 +1082,13 @@ impl SpectralTide {
         dest.unmap();
         profile
     }
+    #[cfg(test)]
+    pub(crate) fn reset_feedback(&mut self) {
+        if let Some(targets) = &mut self.targets {
+            targets.clock = currents::Clock::default();
+        }
+    }
+
     // Save the last complete painting before the next crossing replaces it.
     // The texture contains only generated art, before compositing the tunnel.
     // Do this after the late music snapshot, never during speculative encoding.
@@ -1169,6 +1202,7 @@ impl SpectralTide {
                 ],
             )
         });
+        let waves = self.waves.resize(d, &self.scene, &self.sampler, dw, dh);
         let dream = std::array::from_fn(|i| {
             group(
                 d,
@@ -1184,18 +1218,21 @@ impl SpectralTide {
                 ],
             )
         });
-        let finish = group(
-            d,
-            &self.compose,
-            &[
-                (0, self.scene.as_entire_binding()),
-                (2, BindingResource::TextureView(&deep)),
-                (3, BindingResource::Sampler(&self.sampler)),
-                (4, BindingResource::TextureView(&light)),
-                (7, BindingResource::TextureView(&veil)),
-                (10, BindingResource::TextureView(&visions)),
-            ],
-        );
+        let finish = std::array::from_fn(|i| {
+            group(
+                d,
+                &self.compose,
+                &[
+                    (0, self.scene.as_entire_binding()),
+                    (2, BindingResource::TextureView(&deep)),
+                    (3, BindingResource::Sampler(&self.sampler)),
+                    (4, BindingResource::TextureView(&light)),
+                    (7, BindingResource::TextureView(&veil)),
+                    (10, BindingResource::TextureView(&visions)),
+                    (15, BindingResource::TextureView(&waves.light[i])),
+                ],
+            )
+        });
         self.targets = Some(Targets {
             size: (w, h),
             deep,
@@ -1205,6 +1242,7 @@ impl SpectralTide {
             settled: None,
             clock: currents::Clock::default(),
             fields,
+            waves,
             transport,
             visions,
             dream,
@@ -1270,6 +1308,13 @@ impl Visual for SpectralTide {
             j.flight.view(form[2], j.bridge[1])
         };
         let (clouds, particles) = cloud_draw(form);
+        let waves = waves::cues(m, s);
+        #[cfg(test)]
+        let waves = if self.suppress_wave_overlay {
+            [0.; 4]
+        } else {
+            waves
+        };
         let scene = Scene {
             clouds,
             particles,
@@ -1313,6 +1358,7 @@ impl Visual for SpectralTide {
             camera,
             descent: j.descent.view(motion, r.life),
             currents: self.targets.as_ref().map_or([[0.; 4]; 3], |t| t.clock.cues),
+            waves,
             memories: self.targets.as_ref().map_or([0; 4], |t| t.memories),
             room: if motion < 0.5 {
                 RoomLight::default()
@@ -1373,6 +1419,7 @@ impl Visual for SpectralTide {
             bytemuck::cast_slice(&m.detail),
             bytemuck::cast_slice(&m.retained),
             bytemuck::cast_slice(&m.pitch_track),
+            bytemuck::cast_slice(&m.waveform),
         ] {
             let (head, rest) = dest.split_at_mut(bytes.len());
             head.copy_from_slice(bytes);
@@ -1387,6 +1434,16 @@ impl Visual for SpectralTide {
             self.resize(d, f.width, f.height);
         }
         let targets = self.targets.as_ref().unwrap();
+        let slot = targets.clock.write;
+        if f.style.motion >= 0.5 {
+            self.waves.encode(
+                encoder,
+                &targets.waves,
+                slot,
+                #[cfg(test)]
+                &self.counters,
+            );
+        }
         {
             let mut pass = encoder.begin_compute_pass(&ComputePassDescriptor {
                 label: Some("Weave"),
@@ -1422,7 +1479,6 @@ impl Visual for SpectralTide {
             pass.set_bind_group(0, &self.film_inputs, &[]);
             pass.draw(0..2 * (SEA_STEPS + 1), 0..SEA_ROWS - 1);
         }
-        let slot = targets.clock.write;
         for (label, target, pipe, bind) in [
             ("Gather", &targets.light, &self.downsample, &targets.down),
             ("Diffuse", &targets.veil, &self.diffuse, &targets.diffuse),
@@ -1466,7 +1522,7 @@ impl Visual for SpectralTide {
                 &self.counters,
             );
             pass.set_pipeline(&self.compose);
-            pass.set_bind_group(0, &targets.finish, &[]);
+            pass.set_bind_group(0, &targets.finish[slot], &[]);
             pass.draw(0..3, 0..1);
             // Far to near. The sheet fills in two cross-lines per interval.
             // The first row is drawn separately over the other light.
@@ -2080,13 +2136,7 @@ mod tests {
     #[test]
     fn any_two_worlds_share_a_stable_drawing_order() {
         let mut m = Music::default();
-        let mut style = Style {
-            motion: 1.,
-            curl: 1.,
-            hue: 0.,
-            bloom: 1.,
-            trails: 1.,
-        };
+        let mut style = Style::default();
         for a in 0..crate::choreography::WORLDS as u32 {
             for b in 0..crate::choreography::WORLDS as u32 {
                 m.journey.current = a;
