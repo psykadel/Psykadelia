@@ -4,7 +4,7 @@ use super::{scene_offset, smooth, Music, Style};
 
 #[derive(Default)]
 pub(super) struct Clock {
-    last: Option<(f32, f64)>,
+    last: Option<(f32, f64, u32)>,
     pub write: usize,
     pub cues: [[f32; 4]; 3],
 }
@@ -19,10 +19,13 @@ impl Clock {
             return;
         }
         let meter = music.meter;
-        let previous = self.last.replace((phase, meter.stamp));
+        let previous = self.last.replace((phase, meter.stamp, style.waves));
         // Both hosts advance the animation phase at this energy-dependent
         // speed. Recover display time even between consecutive audio hops.
-        let dt = previous.and_then(|(time, stamp)| {
+        let dt = previous.and_then(|(time, stamp, mode)| {
+            if mode != style.waves {
+                return None;
+            }
             let step = (phase - time) / (0.23 + 0.96 * meter.energy);
             ((0.0..=0.15).contains(&step) && (0.0..=0.2).contains(&(meter.stamp - stamp)))
                 .then_some(step)
@@ -78,13 +81,7 @@ mod tests {
         music.rhythm.life = 1.;
         music.rhythm.phrase = 4.;
         music.meter.energy = 0.8;
-        let style = Style {
-            motion: 1.,
-            curl: 1.,
-            hue: 0.,
-            bloom: 1.,
-            trails: 1.,
-        };
+        let style = Style::default();
         (music, style)
     }
 

@@ -1,6 +1,6 @@
 # Psykadelia
 
-A psychedelic music visualizer for Mac and Windows.
+A psychedelic music visualizer for Mac and Windows. Your music shapes 138 scenes and draws trails of light from the left and right audio channels.
 
 [All releases](https://github.com/psykadel/Psykadelia/releases) (Windows and macOS release separately)
 
@@ -26,7 +26,17 @@ For live music, choose **System Audio → Listen to the Room** and allow microph
 
 Hue defaults to **Spatial Accents Low** and **Medium** intensity. During each sequence, waves bend the image and leave trails that follow the lights. Choose **Spatial Accents Always** for continuous sequences or **Spatial Accents Off** for regular lighting. **Cap Brightness** limits Hue output to 25%.
 
-Play music. Double-click for full screen and press **Esc** to return. On Windows, **F11** also toggles full screen. Right-click the visuals for effects.
+Play music. Double-click for full screen and press **Esc** to return. On Windows, **F11** also toggles full screen.
+
+Right-click the picture to choose a mode, or hold **⌘** on Mac or **Ctrl** on Windows and press a number.
+
+| Key | Mode | What you’ll see |
+| --- | --- | --- |
+| 5 | Scene Only | The original scenes and their live spectrum |
+| 6 | Wave Duet (default) | Stereo waveforms weave through the shadows of each scene |
+| 7 | Wave Solo | The two channels draw interlocking rings, spirals and bowed strings |
+
+Kicks push the trails outwards and snares split their reflections. Turn off **Long Trails** for shorter echoes. **Reduce Motion** turns off the waves and keeps one scene on screen.
 
 To start in full screen, run `.\Psykadelia.exe -fullscreen` on Windows or `open -a Psykadelia --args -fullscreen` on Mac.
 
@@ -49,6 +59,8 @@ Use `-BuildOnly` to create `dist\Psykadelia-Windows-x64` without launching. Run 
 ```
 
 Both builds download Rust into the project. After dependency changes, run `./script/bootstrap.sh` on Mac or `.\script\bootstrap.ps1` on Windows to refresh the offline cache. The Mac build opens `dist/Psykadelia.app`. Run `./script/test.sh` for silent tests.
+
+For a silent preview on Mac or Linux with FFmpeg installed, run `WAVES=2 WIDTH=640 HEIGHT=400 START_FRAME=540 END_FRAME=780 ./script/replay.sh solo movie`. Set `WAVES` to `0` for Scene Only or `1` for Wave Duet.
 
 ## License
 

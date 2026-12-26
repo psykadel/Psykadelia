@@ -16,13 +16,7 @@ fn offscreen_smoke() {
     let (w, h) = (321, 180);
     let texture = renderer.offscreen(w, h);
     let target = texture.create_view(&Default::default());
-    let style = Style {
-        motion: 1.,
-        curl: 1.,
-        hue: 0.,
-        bloom: 1.,
-        trails: 1.,
-    };
+    let style = Style::default();
     let input = make_input_at(None, 0);
     // Hold the animation clock fixed while changing the audio.
     let mut draw = || {
@@ -44,7 +38,9 @@ fn offscreen_smoke() {
     assert_eq!(meter.frames, u64::from(FRAMES));
     assert_eq!(meter.dropped, 0);
     assert!(meter.left > 0.);
-    assert!(active.chunks_exact(4).any(|p| p[..3].iter().any(|&v| v > 64)));
+    assert!(active
+        .chunks_exact(4)
+        .any(|p| p[..3].iter().any(|&v| v > 64)));
     assert!(active != quiet, "renderer returned a frozen frame");
 }
 
@@ -67,13 +63,7 @@ fn metal() {
     let mut r = unsafe { Renderer::new(std::ptr::null_mut()).unwrap() };
     let texture = r.offscreen(w, h);
     let target = texture.create_view(&Default::default());
-    let style = Style {
-        motion: 1.,
-        curl: 1.,
-        hue: 0.,
-        bloom: 1.,
-        trails: 1.,
-    };
+    let style = Style::default();
     // Software drivers may compile on the first draw, before the timing run.
     #[cfg(target_os = "linux")]
     {
@@ -240,7 +230,7 @@ fn tone_bands_and_stereo() {
                 "{hz} @ {rate} measured {measured}"
             );
             assert!((a.music.meter.left / a.music.meter.right - 2.).abs() < 0.01);
-            assert!(a.music.waveform.iter().any(|s| s.abs() > 0.08));
+            assert!(a.music.waveform.iter().flatten().any(|s| s.abs() > 0.08));
         }
     }
 }

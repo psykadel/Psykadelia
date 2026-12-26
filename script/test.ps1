@@ -10,7 +10,7 @@ if ($Suite -eq 'standard') {
 $target = @('--lib')
 $filters = switch ($Suite) {
     music { 'rhythm::lab:: harmony::tests:: vocalise::tests:: long_memory afterimage_track afterimage_dynamics song_phrases composition:: arrangement_lab tempo_changes studio::listening:: layered_attacks attack_support' }
-    graphics { 'first_light onset_pixels clock_seams event_to_frame background_compilation cancel_startup musical_reach' }
+    graphics { 'first_light onset_pixels clock_seams event_to_frame background_compilation cancel_startup musical_reach currents_follow_only_submitted_frames wave_modes' }
     motion { 'subpixel_walk' }
     expression { 'response::equal_energy' }
     transitions { 'transition_endpoints stereo_lighting room_lighting' }

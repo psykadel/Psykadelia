@@ -385,13 +385,7 @@ fn project(r: &crate::renderer::Renderer, music: &crate::analysis::Music) {
     use super::{Frame, RoomLight, Style, Visual};
     let f = Frame {
         time: 0.5,
-        style: Style {
-            motion: 1.,
-            curl: 1.,
-            hue: 0.,
-            bloom: 1.,
-            trails: 1.,
-        },
+        style: Style::default(),
         target: &r.visual.models.layers[0],
         width: WIDTH,
         height: HEIGHT,

@@ -10,7 +10,7 @@ struct Scene {
     pose:vec4f, tone:vec4f, kit:vec4f, sync:vec4f, dynamics:vec4f, melody:vec4f,
     climate:vec4f, variant:vec4f, wheel:vec4f, dream:vec4f, sheet:vec4f, wrap:vec4f,
     flight:vec4f, camera:vec4f, descent:vec4f, memories:vec4u,
-    currents:array<vec4f,3>,
+    currents:array<vec4f,3>, waves:vec4f,
     hueLight:vec4f, hueFocus:vec4f, hueTrail:array<vec4f,2>, hueEcho:vec4f,
     clouds:vec4u, particles:vec4u
 }
@@ -19,6 +19,7 @@ struct Atlas {
     level: array<f32,30848>,
     detail: array<u32,30848>,
     pitch: array<vec4f,241>,
+    waveform: array<vec2f,256>,
 }
 @group(0) @binding(1) var<storage, read> bands: Atlas;
 @group(0) @binding(2) var ink: texture_2d<f32>;
@@ -549,6 +550,10 @@ fn column(r:u32, c:u32)->u32{
     let width=p.width*clamp(s.view.y/1140.,0.79,2.1);
     let off=select(-1.,1.,(v&1u)==1u)*(width+0.81+CAVE_FILTER*worldWeight(46.));
     let xy=p.pos+2.*vec2f(-tangent.y,tangent.x)*off/s.view.xy;
+    // Open space for the duet between notes. A strong partial keeps
+    // its own brightness and stereo direction all the way down the mesh.
+    let gap=1.-smoothstep(0.012,0.32,p.pad);
+    alpha*=1.-0.48*s.waves.w*gap;
     return Wire(camera(xy),p.rgb*alpha*(1.-0.37*s.descent.x),off,width,0.);
 }
 // Cubic position and derivative give a stable, continuous foreground strip

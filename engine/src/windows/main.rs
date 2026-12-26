@@ -270,13 +270,7 @@ impl App {
             preparing: true,
             placement: None,
             layout: (0, 0, 0),
-            style: Style {
-                motion: 1.,
-                curl: 1.,
-                hue: 0.,
-                bloom: 1.,
-                trails: 1.,
-            },
+            style: Style::default(),
             time: 0.,
             last: now(),
             last_sound: now(),
@@ -394,6 +388,10 @@ impl App {
         ]
     }
     fn tune(&mut self, index: usize) {
+        if (4..=6).contains(&index) {
+            self.style.waves = (index - 4) as u32;
+            return;
+        }
         let active = !self.toggles()[index];
         match index {
             0 => self.style.curl = if active { 1. } else { 0. },
@@ -471,6 +469,14 @@ impl App {
                     self.toggles()[i],
                 );
             }
+            let _ = AppendMenuW(popup, MF_SEPARATOR, 0, None);
+            for (i, label) in ["Scene Only", "Wave Duet", "Wave Solo"].iter().enumerate() {
+                item(
+                    14 + i,
+                    &format!("{label}\tCtrl+{}", i + 5),
+                    self.style.waves == i as u32,
+                );
+            }
         }
         let choice = TrackPopupMenu(popup, flags, pos.x, pos.y, 0, self.window, None).0 as usize;
         let _ = DestroyMenu(popup);
@@ -496,7 +502,7 @@ impl App {
         } else if !source {
             match choice {
                 1 => self.fullscreen(),
-                10..=13 => self.tune(choice - 10),
+                10..=16 => self.tune(choice - 10),
                 _ => (),
             }
         }
@@ -824,7 +830,7 @@ impl App {
                     let _ = SetFocus(self.ui.source);
                     return;
                 }
-                VIRTUAL_KEY(0x31..=0x34) if ctrl => {
+                VIRTUAL_KEY(0x31..=0x37) if ctrl => {
                     self.tune((key.0 - 0x31) as usize);
                     return;
                 }
@@ -1150,6 +1156,10 @@ fn window_smoke() {
             assert_ne!(initial, app.toggles()[i]);
             app.tune(i);
             assert_eq!(initial, app.toggles()[i]);
+        }
+        for i in [4, 6, 5] {
+            app.tune(i);
+            assert_eq!(app.style.waves, (i - 4) as u32);
         }
         println!(
             "window frames={frames} startup_ms={:.1} dropped={}",

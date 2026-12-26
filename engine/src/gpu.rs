@@ -1,5 +1,5 @@
 //! Device-independent visual pass. Only the host creates the presentation surface.
-use crate::analysis::{Music, BANDS, ROWS};
+use crate::analysis::{Music, BANDS, ROWS, SCOPE};
 #[path = "currents.rs"]
 mod currents;
 #[path = "models.rs"]
@@ -9,6 +9,8 @@ mod models;
 mod pass_times;
 #[path = "shaders.rs"]
 mod shaders;
+#[path = "waves.rs"]
+mod waves;
 
 use bytemuck::{Pod, Zeroable};
 use wgpu::util::DeviceExt;
@@ -179,7 +181,7 @@ const BACKGROUNDS: [&str; crate::choreography::WORLDS - 5] = [
     "ophanim",
 ];
 const BACKDROPS: usize = BACKGROUNDS.len();
-const ATLAS_BYTES: u64 = ((ROWS + 1) * (BANDS * 8 + 16)) as u64;
+const ATLAS_BYTES: u64 = ((ROWS + 1) * (BANDS * 8 + 16) + SCOPE * 8) as u64;
 
 fn active_form(music: &Music, style: Style) -> [f32; 4] {
     let j = &music.journey;
@@ -254,6 +256,7 @@ fn shader_source() -> String {
         "dream.wgsl",
         "dreamstate.wgsl",
         "currents.wgsl",
+        "waves.wgsl",
         "nature.wgsl",
         "sculpture.wgsl",
         "traces.wgsl",
@@ -402,7 +405,23 @@ pub struct Style {
     pub hue: f32,
     pub bloom: f32,
     pub trails: f32,
+    /// 0 = scene only, 1 = duet, 2 = solo.
+    pub waves: u32,
 }
+
+impl Default for Style {
+    fn default() -> Self {
+        Self {
+            motion: 1.,
+            curl: 1.,
+            hue: 0.,
+            bloom: 1.,
+            trails: 1.,
+            waves: 1,
+        }
+    }
+}
+
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
 pub struct RoomLight {
@@ -463,6 +482,7 @@ struct Scene {
     descent: [f32; 4],
     memories: [u32; 4],
     currents: [[f32; 4]; 3],
+    waves: [f32; 4],
     room: RoomLight,
     clouds: [u32; 4],
     // Also consumed as DrawIndirectArgs. Keep it in the same queue write
@@ -528,6 +548,7 @@ struct Targets {
     visions: TextureView,
     clock: currents::Clock,
     fields: [TextureView; 2],
+    waves: waves::Targets,
     transport: [BindGroup; 2],
     dream: [BindGroup; 2],
     diffuse: BindGroup,
@@ -553,6 +574,7 @@ pub struct SpectralTide {
     downsample: RenderPipeline,
     diffuse: RenderPipeline,
     currents: RenderPipeline,
+    waves: waves::Pipelines,
     quill: RenderPipeline,
     pen: BindGroup,
     dreamstate: RenderPipeline,
@@ -837,6 +859,7 @@ impl SpectralTide {
             mipmap_filter: FilterMode::Linear,
             ..Default::default()
         });
+        let waves = waves::Pipelines::new(d, &stages, &scene, &music);
         // Baked by script/sculpture/dreamstate.py. Keep the same array across resizes.
         let reliefs = d
             .create_texture_with_data(
@@ -1015,6 +1038,7 @@ impl SpectralTide {
             downsample,
             diffuse,
             currents,
+            waves,
             quill,
             pen,
             dreamstate,
@@ -1056,6 +1080,13 @@ impl SpectralTide {
         dest.unmap();
         profile
     }
+    #[cfg(test)]
+    pub(crate) fn reset_feedback(&mut self) {
+        if let Some(targets) = &mut self.targets {
+            targets.clock = currents::Clock::default();
+        }
+    }
+
     // Save the last complete painting before the next crossing replaces it.
     // The texture contains only generated art, before compositing the tunnel.
     // Do this after the late music snapshot, never during speculative encoding.
@@ -1069,7 +1100,7 @@ impl SpectralTide {
         let style = frame.style;
         targets.clock.advance(music, style, frame.time);
         let j = &music.journey;
-        if style.motion < 0.5 || music.rhythm.life < 0.035 {
+        if style.motion < 0.5 || music.rhythm.life < 0.035 || style.wave_solo() {
             targets.settled = None;
             return None;
         }
@@ -1169,6 +1200,7 @@ impl SpectralTide {
                 ],
             )
         });
+        let waves = self.waves.resize(d, &self.scene, &self.sampler, dw, dh);
         let dream = std::array::from_fn(|i| {
             group(
                 d,
@@ -1181,6 +1213,7 @@ impl SpectralTide {
                     (12, BindingResource::TextureView(&self.reliefs)),
                     (13, BindingResource::TextureView(&wall)),
                     (14, BindingResource::TextureView(&fields[i])),
+                    (15, BindingResource::TextureView(&waves.light[i])),
                 ],
             )
         });
@@ -1205,6 +1238,7 @@ impl SpectralTide {
             settled: None,
             clock: currents::Clock::default(),
             fields,
+            waves,
             transport,
             visions,
             dream,
@@ -1245,6 +1279,9 @@ impl Visual for SpectralTide {
     type Plan = [u32; 2];
 
     fn plan(music: &Music, style: Style) -> Self::Plan {
+        if style.wave_solo() {
+            return [0, 0];
+        }
         // The two active illustrations are additive. Keep a stable order
         // when they trade places. Sculptures can share a single sky.
         let [current, next, ..] = active_form(music, style);
@@ -1313,6 +1350,7 @@ impl Visual for SpectralTide {
             camera,
             descent: j.descent.view(motion, r.life),
             currents: self.targets.as_ref().map_or([[0.; 4]; 3], |t| t.clock.cues),
+            waves: waves::cues(m, s),
             memories: self.targets.as_ref().map_or([0; 4], |t| t.memories),
             room: if motion < 0.5 {
                 RoomLight::default()
@@ -1373,6 +1411,7 @@ impl Visual for SpectralTide {
             bytemuck::cast_slice(&m.detail),
             bytemuck::cast_slice(&m.retained),
             bytemuck::cast_slice(&m.pitch_track),
+            bytemuck::cast_slice(&m.waveform),
         ] {
             let (head, rest) = dest.split_at_mut(bytes.len());
             head.copy_from_slice(bytes);
@@ -1387,6 +1426,20 @@ impl Visual for SpectralTide {
             self.resize(d, f.width, f.height);
         }
         let targets = self.targets.as_ref().unwrap();
+        let slot = targets.clock.write;
+        if f.style.waves != 0 && f.style.motion >= 0.5 {
+            self.waves.encode(
+                encoder,
+                &targets.waves,
+                slot,
+                f,
+                #[cfg(test)]
+                &self.counters,
+            );
+            if f.style.wave_solo() {
+                return;
+            }
+        }
         {
             let mut pass = encoder.begin_compute_pass(&ComputePassDescriptor {
                 label: Some("Weave"),
@@ -1422,7 +1475,6 @@ impl Visual for SpectralTide {
             pass.set_bind_group(0, &self.film_inputs, &[]);
             pass.draw(0..2 * (SEA_STEPS + 1), 0..SEA_ROWS - 1);
         }
-        let slot = targets.clock.write;
         for (label, target, pipe, bind) in [
             ("Gather", &targets.light, &self.downsample, &targets.down),
             ("Diffuse", &targets.veil, &self.diffuse, &targets.diffuse),
@@ -2080,13 +2132,7 @@ mod tests {
     #[test]
     fn any_two_worlds_share_a_stable_drawing_order() {
         let mut m = Music::default();
-        let mut style = Style {
-            motion: 1.,
-            curl: 1.,
-            hue: 0.,
-            bloom: 1.,
-            trails: 1.,
-        };
+        let mut style = Style::default();
         for a in 0..crate::choreography::WORLDS as u32 {
             for b in 0..crate::choreography::WORLDS as u32 {
                 m.journey.current = a;

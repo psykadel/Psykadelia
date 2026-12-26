@@ -31,7 +31,7 @@ OSStatus captureIO(AudioObjectID, const AudioTimeStamp *, const AudioBufferList 
 bool supportedPCM(AudioStreamBasicDescription);
 OSStatus attachMeter(AudioObjectID, TapContext *, AudioDeviceIOProcID *);
 typedef struct Renderer Renderer;
-typedef struct { float motion, curl, hue, bloom, trails; } TideStyle;
+typedef struct { float motion, curl, hue, bloom, trails; uint32_t waves; } TideStyle;
 Renderer *tide_renderer(void *layer);
 // Nonblocking poll on the layer's thread. 0 preparing, 1 ready, -1 failed.
 int32_t tide_ready(Renderer *);

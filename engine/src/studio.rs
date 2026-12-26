@@ -195,6 +195,9 @@ fn replay() {
     // Share a single gallery schedule between the Mac and Windows exporters.
     // A partial final interval must not wrap around and duplicate scene zero.
     let gallery_stills = option("GALLERY_STILLS", 0) == 1;
+    // Software adapters can sample the same lead-in less often. Keep
+    // intervals inside the feedback clock's discontinuity threshold.
+    let warmup_stride = option("WARMUP_STRIDE", 1).clamp(1, 6);
     let (start, end, stride, gallery, first, variants) = if gallery_stills {
         assert!(std::env::var_os("MOVIE_PIPE").is_none());
         let step = composed.as_ref().unwrap().len() / PER_FRAME / WORLDS;
@@ -240,10 +243,8 @@ fn replay() {
     let mut phase = 0.;
     let style = Style {
         motion: if reduced { 0. } else { 1. },
-        curl: 1.,
-        hue: 0.,
-        bloom: 1.,
-        trails: 1.,
+        waves: option("WAVES", 1).min(2) as u32,
+        ..Style::default()
     };
     let mut room = (option("HUE_PREVIEW", 0) != 0).then(hue::preview);
     let mut cue = gpu::RoomLight::default();
@@ -291,7 +292,9 @@ fn replay() {
                 });
         // Give each gallery still its own moving history. The unrendered
         // tail between worlds trips the same time-gap reset as live playback.
-        let warmup = gallery_stills && frame % gallery < start;
+        let warmup = gallery_stills
+            && frame % gallery < start
+            && (start - frame % gallery) % warmup_stride == 0;
         if !capture && !warmup {
             continue;
         }
@@ -344,7 +347,7 @@ fn replay() {
                     } else {
                         j.next
                     };
-                    chapters.observe(frame - start, id as usize);
+                    chapters.observe(frame - start, (!style.wave_solo()).then_some(id as usize));
                 }
                 cue
             },
@@ -394,13 +397,7 @@ fn subpixel_walk() {
     let mut renderer = unsafe { Renderer::new(std::ptr::null_mut()).unwrap() };
     let texture = renderer.offscreen(w, h);
     let target = texture.create_view(&Default::default());
-    let style = Style {
-        motion: 1.,
-        curl: 1.,
-        hue: 0.,
-        bloom: 1.,
-        trails: 1.,
-    };
+    let style = Style::default();
     let mut analyzer = Analyzer::new(48000.);
     for n in 0..674 {
         let signal: [_; PER_FRAME] = std::array::from_fn(|j| score(j + n * PER_FRAME));
@@ -519,13 +516,7 @@ fn onset_pixels() {
     let mut renderer = unsafe { Renderer::new(std::ptr::null_mut()).unwrap() };
     let texture = renderer.offscreen(w, h);
     let target = texture.create_view(&Default::default());
-    let style = Style {
-        motion: 1.,
-        curl: 1.,
-        hue: 0.,
-        bloom: 1.,
-        trails: 1.,
-    };
+    let style = Style::default();
     let mut frozen = Music::default();
     frozen.rhythm.life = 1.;
     frozen.rhythm.travel = 10.31;
@@ -640,13 +631,7 @@ fn event_to_frame() {
     let mut renderer = unsafe { Renderer::new(std::ptr::null_mut()).unwrap() };
     let texture = renderer.offscreen(w, h);
     let target = texture.create_view(&Default::default());
-    let style = Style {
-        motion: 1.,
-        curl: 1.,
-        hue: 0.,
-        bloom: 1.,
-        trails: 1.,
-    };
+    let style = Style::default();
     let hz = |i: usize| NOTES[i % NOTES.len()];
     let sender = input.clone();
     let start = Instant::now();
@@ -908,13 +893,7 @@ fn scene_cost() {
     let mut renderer = unsafe { Renderer::new(std::ptr::null_mut()).unwrap() };
     let texture = renderer.offscreen(w, h);
     let target = texture.create_view(&Default::default());
-    let style = Style {
-        motion: 1.,
-        curl: 1.,
-        hue: 0.,
-        bloom: 1.,
-        trails: 1.,
-    };
+    let style = Style::default();
     let mut a = Analyzer::new(48000.);
     let length = option("COUNT", 72);
     let mut i = 460800;
@@ -1360,13 +1339,7 @@ fn first_light() {
     let (width, height) = (3420, 2146);
     let texture = r.offscreen(width, height);
     let target = texture.create_view(&Default::default());
-    let style = Style {
-        motion: 1.,
-        curl: 1.,
-        hue: 0.,
-        bloom: 1.,
-        trails: 1.,
-    };
+    let style = Style::default();
     r.draw(
         Frame {
             time: 0.,
@@ -1404,13 +1377,7 @@ fn clock_seams() {
     let pixels = (width * height) as f64;
     let texture = renderer.offscreen(width, height);
     let target = texture.create_view(&Default::default());
-    let style = Style {
-        motion: 1.,
-        curl: 1.,
-        hue: 0.,
-        bloom: 1.,
-        trails: 1.,
-    };
+    let style = Style::default();
     let mut bad = vec![];
     let start = option("FIRST", 0);
     let count = option("VARIANTS", WORLDS - start);
@@ -1510,13 +1477,7 @@ fn musical_reach() {
     let mut renderer = unsafe { Renderer::new(std::ptr::null_mut()).unwrap() };
     let texture = renderer.offscreen(width, height);
     let target = texture.create_view(&Default::default());
-    let style = Style {
-        motion: 1.,
-        curl: 1.,
-        hue: 0.,
-        bloom: 1.,
-        trails: 1.,
-    };
+    let style = Style::default();
     let mut draw = |frozen: &Music| {
         renderer.draw(
             Frame {
@@ -1691,13 +1652,7 @@ fn transition_endpoints() {
     let (width, height) = (option("WIDTH", 624) as u32, option("HEIGHT", 390) as u32);
     let texture = renderer.offscreen(width, height);
     let target = texture.create_view(&Default::default());
-    let style = Style {
-        motion: 1.,
-        curl: 1.,
-        hue: 0.,
-        bloom: 1.,
-        trails: 1.,
-    };
+    let style = Style::default();
     let mut draw = |from: usize, to: usize, mix: f32| {
         let j = &mut music.journey;
         j.descent = Default::default();
@@ -1773,13 +1728,7 @@ fn stereo_lighting() {
     let mut renderer = unsafe { Renderer::new(std::ptr::null_mut()).unwrap() };
     let texture = renderer.offscreen(width, height);
     let target = texture.create_view(&Default::default());
-    let style = Style {
-        motion: 1.,
-        curl: 1.,
-        hue: 0.,
-        bloom: 1.,
-        trails: 1.,
-    };
+    let style = Style::default();
     let details = [0, 1].map(|side| {
         let mut a = Analyzer::new(48000.);
         // Same deterministic burst on either channel, including the treble.
@@ -1814,6 +1763,7 @@ fn stereo_lighting() {
     let quiet = Analyzer::new(48000.).music;
     let mut check = |current, next, family: u32, edition, sound: Sound| {
         let light = [0, 1].map(|channel| {
+            renderer.visual.reset_feedback();
             renderer.draw(
                 Frame {
                     time: 7.31,
@@ -1922,10 +1872,7 @@ fn room_lighting() {
     let mut capture = |motion, cue| {
         let style = Style {
             motion,
-            curl: 1.,
-            hue: 0.,
-            bloom: 1.,
-            trails: 1.,
+            ..Style::default()
         };
         input.shared.accents.publish(cue);
         renderer.draw_latest(&input, 3., style, &target, width, height);
@@ -2013,10 +1960,7 @@ fn currents_follow_only_submitted_frames() {
                 target: &target,
                 style: Style {
                     motion,
-                    curl: 1.,
-                    hue: 0.,
-                    bloom: 1.,
-                    trails: 1.,
+                    ..Style::default()
                 },
             },
             |snapshot| snapshot.update_from(m),
@@ -2055,4 +1999,92 @@ fn currents_follow_only_submitted_frames() {
         event(&m) == event(&cross),
         "speculative encoder advanced history"
     );
+}
+
+#[test]
+#[ignore = "Stereo wave feedback and mode changes on a graphics adapter"]
+fn wave_modes() {
+    let mut renderer = unsafe { Renderer::new(std::ptr::null_mut()).unwrap() };
+    let mut input = Analyzer::new(48000.);
+    for n in 0..420 {
+        let block: [_; PER_FRAME] = std::array::from_fn(|j| score(n * PER_FRAME + j));
+        input.push(&block, (n + 1) as f64 / FPS as f64);
+    }
+    let mut m = input.music;
+    m.journey = crate::choreography::Journey::opening(0);
+    m.rhythm.phrase = 1.5;
+    let mut draw = |m: &Music, time, style, (width, height)| {
+        let texture = renderer.offscreen(width, height);
+        renderer.draw(
+            Frame {
+                time,
+                width,
+                height,
+                target: &texture.create_view(&Default::default()),
+                style,
+            },
+            |latest| latest.update_from(m),
+        );
+        renderer.readback(&texture)
+    };
+    let changed = |a: &[u8], b: &[u8]| {
+        a.chunks_exact(4)
+            .zip(b.chunks_exact(4))
+            .filter(|(a, b)| (0..3).any(|i| a[i].abs_diff(b[i]) > 8))
+            .count()
+    };
+    let size = (480, 300);
+    let duet_mode = Style::default();
+    let solo = Style {
+        waves: 2,
+        ..duet_mode
+    };
+    let original = Style {
+        waves: 0,
+        ..duet_mode
+    };
+    let scene = draw(&m, 1., original, size);
+    let duet = draw(&m, 1., duet_mode, size);
+    assert!(changed(&scene, &duet) > 500);
+    let seed = draw(&m, 1., solo, size);
+    for i in 1..=24 {
+        draw(&m, 1. + i as f32 / 60., solo, size);
+    }
+    let trail = draw(&m, 1.4, solo, size);
+    assert!(changed(&seed, &trail) > 2000);
+    assert!(trail == draw(&m, 1.4, solo, size));
+    let reduced = |style| Style {
+        motion: 0.,
+        ..style
+    };
+    assert!(draw(&m, 1.4, reduced(solo), size) == draw(&m, 1.4, reduced(original), size));
+    assert!(seed == draw(&m, 1., solo, size));
+    // Switch back in for identical exposure without old trails.
+    for style in [
+        Style {
+            hue: TAU * 0.5,
+            ..solo
+        },
+        Style { curl: 0., ..solo },
+    ] {
+        draw(&m, 1., original, size);
+        assert!(changed(&seed, &draw(&m, 1., style, size)) > 500);
+    }
+    let mut reversed = m.clone();
+    for pair in &mut reversed.waveform {
+        pair[1] *= -1.;
+    }
+    // The spectra, clock, beat and left pen are unchanged.
+    draw(&m, 1., original, size);
+    let other = draw(&reversed, 1., solo, size);
+    assert!(changed(&seed, &other) > 500);
+    let tall = draw(&m, 1., solo, (300, 480));
+    assert!(tall
+        .chunks_exact(4)
+        .any(|p| p[..3].iter().any(|&v| v > 100)));
+    assert!(seed == draw(&m, 1., solo, size));
+    m.rhythm.life = 0.;
+    assert!(draw(&m, 1.1, solo, size)
+        .chunks_exact(4)
+        .all(|p| p[..3] == [0; 3]));
 }

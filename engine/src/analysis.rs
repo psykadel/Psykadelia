@@ -14,6 +14,7 @@ mod attack;
 pub const BANDS: usize = 128;
 pub const ROWS: usize = 240;
 pub const HOP: usize = 256;
+pub const SCOPE: usize = 256;
 const N: usize = 2048;
 
 /// Spatial and transient information for a single log-frequency interval.
@@ -65,7 +66,7 @@ pub struct Music {
     pub voice: Voice,
     pub harmony: Harmony,
     pub upper: [f32; 12],
-    pub waveform: [f32; HOP],
+    pub waveform: [[f32; 2]; SCOPE],
     pub spectrum: [f32; BANDS],
     /// Full spectrum plus new energy that has not reached the main window yet.
     pub edge: [f32; BANDS],
@@ -109,7 +110,7 @@ impl Default for Music {
             voice: Voice::default(),
             harmony: Harmony::default(),
             upper: [0.; 12],
-            waveform: [0.; HOP],
+            waveform: [[0.; 2]; SCOPE],
             spectrum: [0.; BANDS],
             edge: [0.; BANDS],
             history: vec![[0.; BANDS]; ROWS].into_boxed_slice(),
@@ -147,6 +148,49 @@ pub struct Analyzer {
 pub fn frequency(i: f32) -> f32 {
     32.0 * (18000.0_f32 / 32.0).powf(i / BANDS as f32)
 }
+
+// A stereo oscilloscope. Trigger both pens from the louder channel so
+// opposite polarities and small time differences survive alignment. Look
+// back at most one bass period, entirely inside the existing FFT window.
+fn scope(samples: &[C; N], head: usize, rate: f32, meter: &Meter, out: &mut [[f32; 2]; SCOPE]) {
+    let peak = meter.left.max(meter.right);
+    if peak < 0.0001 {
+        out.fill([0.; 2]);
+        return;
+    }
+    let at = |i: usize| samples[(head + i) % N];
+    let channel = |z: C| {
+        if meter.left >= meter.right {
+            z.re
+        } else {
+            z.im
+        }
+    };
+    let span = (rate * 0.009).min((N / 2) as f32);
+    let last = N - 2 - span.ceil() as usize;
+    let first = last.saturating_sub((0.021 * rate) as usize);
+    let mut start = last as f32;
+    let mut armed = false;
+    for i in (first..last).rev() {
+        let (a, b) = (channel(at(i)), channel(at(i + 1)));
+        armed |= b > 0.45 * peak;
+        if armed && a <= 0. && b > 0. {
+            start = i as f32 - a / (b - a);
+            break;
+        }
+        if b < -0.45 * peak {
+            armed = false;
+        }
+    }
+    let gain = 1. / (0.008 + 1.42 * peak);
+    for (i, pair) in out.iter_mut().enumerate() {
+        let t = start + span * (i as f32 / (SCOPE - 1) as f32);
+        let k = t as usize;
+        let z = (at(k) + (at(k + 1) - at(k)) * t.fract()) * gain;
+        *pair = [z.re, z.im].map(|x| x / (1. + x.abs()));
+    }
+}
+
 fn smooth(old: f32, new: f32, dt: f32, attack: f32, release: f32) -> f32 {
     let tau = if new > old { attack } else { release };
     new + (old - new) * (-dt / tau).exp()
@@ -228,7 +272,6 @@ impl Analyzer {
             self.bins[i] = s * self.window[i];
             if i >= N - HOP {
                 rms += C::new(s.re * s.re, s.im * s.im);
-                m.waveform[i + HOP - N] = (s.re + s.im) * 0.5;
             }
         }
         let a = &mut m.meter;
@@ -236,6 +279,7 @@ impl Analyzer {
         a.stamp = stamp;
         a.left = smooth(a.left, (rms.re / HOP as f32).sqrt(), dt, 0.004, 0.085);
         a.right = smooth(a.right, (rms.im / HOP as f32).sqrt(), dt, 0.004, 0.085);
+        scope(&self.samples, self.pos, self.rate, a, &mut m.waveform);
         // Pack L and R into one complex FFT. Average powers of mirrored bins
         // so even phase-inverted stereo remains visible.
         self.fft
@@ -386,5 +430,61 @@ impl Analyzer {
             attack.advance(&self.samples, self.pos, scale, &mut m.edge);
         }
         a.analysis_us = start.elapsed().as_secs_f32() * 1e6;
+    }
+}
+
+#[cfg(test)]
+mod scope_tests {
+    use super::*;
+
+    #[test]
+    fn shared_trigger_keeps_phase_and_pitch_across_sample_rates_and_wraps() {
+        let mut reference = None;
+        for rate in [8000., 44100., 48000., 96000.] {
+            let mut a = Analyzer::new(rate);
+            for hop in 0..24 {
+                let samples: [_; HOP] = std::array::from_fn(|i| {
+                    let phase = (hop * HOP + i) as f32 * TAU * 250. / rate;
+                    [0.15 * phase.cos(), 0.32 * phase.sin()]
+                });
+                a.push(&samples, (hop + 1) as f64 * HOP as f64 / rate as f64);
+                if hop < 16 {
+                    continue;
+                }
+                let trace = a.music.waveform;
+                assert!(trace[0][0] > 0.25 && trace[0][1].abs() < 0.001);
+                assert!(trace[16][1] > 0.33);
+                let first = reference.get_or_insert(trace);
+                for (x, y) in trace.iter().flatten().zip(first.iter().flatten()) {
+                    assert!((x - y).abs() < 0.04, "unstable trace at {rate} Hz");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn inverse_polarity_survives_and_silence_clears_both_channels() {
+        let mut a = Analyzer::new(48000.);
+        let input: [_; HOP] = std::array::from_fn(|i| {
+            let x = 0.4 * (TAU * i as f32 / 64.).sin();
+            [x, -x]
+        });
+        for i in 1..=20 {
+            a.push(&input, i as f64 * HOP as f64 / 48000.);
+        }
+        assert!(a.music.waveform.iter().any(|v| v[0] > 0.45));
+        for [l, r] in a.music.waveform {
+            assert_eq!(l, -r);
+        }
+        a.push(&[[0., 0.]; N], 0.15);
+        assert_eq!(a.music.waveform, [[0.; 2]; SCOPE]);
+        a.change_rate(384000.);
+        a.push(&input, 0.151);
+        assert!(a
+            .music
+            .waveform
+            .iter()
+            .flatten()
+            .all(|x| x.is_finite() && x.abs() <= 1.));
     }
 }
