@@ -16,7 +16,7 @@ REPLAY_DIR="$(mktemp -d "$PWD/.tools/studio/$name.XXXXXX")"
 export REPLAY_DIR
 echo "Synthetic output in $REPLAY_DIR"
 run() {
-  "$CARGO_HOME/bin/cargo" test --release --manifest-path engine/Cargo.toml --offline --locked verification::studio::replay -- --ignored --nocapture
+  cargo_local test --release --offline --locked verification::studio::replay -- --ignored --nocapture
 }
 case "$mode" in
   gallery)

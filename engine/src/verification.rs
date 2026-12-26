@@ -6,6 +6,48 @@ fn percentile(a: &mut [f64], p: f64) -> f64 {
     a.sort_unstable_by(f64::total_cmp);
     a[((a.len() - 1) as f64 * p).round() as usize]
 }
+
+// Small enough for a software Vulkan device. Exercise the live input queue,
+// analysis, rendering and padded texture readback without a display or speakers.
+#[test]
+#[ignore = "Requires a graphics adapter (software is fine)"]
+fn offscreen_smoke() {
+    let mut renderer = unsafe { Renderer::new(std::ptr::null_mut()).unwrap() };
+    let (w, h) = (321, 180);
+    let texture = renderer.offscreen(w, h);
+    let target = texture.create_view(&Default::default());
+    let style = Style {
+        motion: 1.,
+        curl: 1.,
+        hue: 0.,
+        bloom: 1.,
+        trails: 1.,
+    };
+    let input = make_input_at(None, 0);
+    // Hold the animation clock fixed while changing the audio.
+    let mut draw = || {
+        let meter = renderer.draw_latest(&input, 0., style, &target, w, h);
+        let pixels = renderer.readback(&texture);
+        assert_eq!(pixels.len(), (w * h * 4) as usize);
+        (meter, pixels)
+    };
+    let (_, quiet) = draw();
+    const FRAMES: u32 = 4096;
+    let end = FRAMES as f64 / 48000.;
+    fixture::tide_fixture(&input, 0, FRAMES, end);
+    let start = Instant::now();
+    while tide_meter(&input).stamp < end {
+        assert!(start.elapsed() < Duration::from_secs(5), "analysis stalled");
+        thread::sleep(Duration::from_millis(1));
+    }
+    let (meter, active) = draw();
+    assert_eq!(meter.frames, u64::from(FRAMES));
+    assert_eq!(meter.dropped, 0);
+    assert!(meter.left > 0.);
+    assert!(active.chunks_exact(4).any(|p| p[..3].iter().any(|&v| v > 64)));
+    assert!(active != quiet, "renderer returned a frozen frame");
+}
+
 #[test]
 #[ignore = "Metal integration and wall-clock test"]
 fn metal() {
@@ -13,7 +55,9 @@ fn metal() {
         .unwrap_or("2".into())
         .parse::<f64>()
         .unwrap();
-    let (w, h) = if std::env::var("RETINA").as_deref() == Ok("1") {
+    let (w, h) = if cfg!(target_os = "linux") {
+        (640, 360)
+    } else if std::env::var("RETINA").as_deref() == Ok("1") {
         (3420, 2146)
     } else {
         (2880, 1864)
@@ -30,6 +74,12 @@ fn metal() {
         bloom: 1.,
         trails: 1.,
     };
+    // Software drivers may compile on the first draw, before the timing run.
+    #[cfg(target_os = "linux")]
+    {
+        r.draw_latest(&input, 0., style, &target, w, h);
+        r.device.poll(wgpu::Maintain::Wait);
+    }
     let mut render = Vec::new();
     let mut lag = Vec::new();
     let mut n = 0u64;

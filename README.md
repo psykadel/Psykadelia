@@ -48,7 +48,7 @@ Use `-BuildOnly` to create `dist\Psykadelia-Windows-x64` without launching. Run 
 ./script/build_and_run.sh
 ```
 
-Both builds download Rust into the project. After dependency changes, run `./script/bootstrap.sh` on Mac or `.\script\bootstrap.ps1` on Windows to refresh the offline cache. The Mac build opens `dist/Psykadelia.app`.
+Both builds download Rust into the project. After dependency changes, run `./script/bootstrap.sh` on Mac or `.\script\bootstrap.ps1` on Windows to refresh the offline cache. The Mac build opens `dist/Psykadelia.app`. Run `./script/test.sh` for silent tests.
 
 ## License
 

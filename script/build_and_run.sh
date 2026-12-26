@@ -4,6 +4,23 @@ cd "$(dirname "$0")/.."
 source script/env.sh
 mode="${1:-run}"
 if [[ $# -gt 0 ]]; then shift; fi
+if [[ $OSTYPE == linux* ]]; then
+  # The cloud host is the silent replay harness. Never create a release bundle.
+  case "$mode" in
+    --build)
+      cargo_local build --release --locked --offline --lib
+      cargo_local test --release --locked --offline --lib --no-run ;;
+    --verify)
+      unset TIDE_SHADER_DIR
+      cargo_local test --release --locked --offline --lib \
+        -- --ignored --exact verification::offscreen_smoke --nocapture ;;
+    run)
+      WIDTH="${WIDTH:-640}" HEIGHT="${HEIGHT:-360}" ./script/replay.sh cloud stills
+      echo "Verification/Loom/cloud-sheet.png" ;;
+    *) echo "usage: $0 [run|--build|--verify]" >&2; exit 2 ;;
+  esac
+  exit
+fi
 if [[ ! -x "$CARGO_HOME/bin/cargo" ]]; then ./script/bootstrap.sh; fi
 app="$PWD/dist/Psykadelia.app"
 if [[ "$mode" != --build ]]; then

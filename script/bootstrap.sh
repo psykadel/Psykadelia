@@ -2,6 +2,10 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source script/env.sh
+if [[ $OSTYPE == linux* ]]; then
+  cargo_local fetch --locked --target "$(rustc -vV | awk '/^host:/ {print $2}')"
+  exit
+fi
 mkdir -p .tools
 if [[ ! -x "$CARGO_HOME/bin/rustup" ]]; then
   url=https://static.rust-lang.org/rustup/archive/1.29.3/aarch64-apple-darwin/rustup-init

@@ -18,3 +18,13 @@ When changing Cargo dependencies, review the licenses and update `THIRD_PARTY_NO
 
 - Public and private Mac releases may use local ad hoc signing without Apple notarization. Verify the signature and include the Gatekeeper warning from the macOS release guide for locally signed builds.
 - Windows signing is optional. Verify any signature present, publish the ZIP's SHA-256 and disclose unsigned Windows builds and possible SmartScreen warnings.
+
+## Cloud development
+
+Linux is for headless engine work only. Keep native UI, device capture, packaging and release checks on Mac or Windows. Use Rust 1.100.1, a Vulkan driver (software is fine) and FFmpeg. The scripts use the cloud Rust cache and can fall back to Chromium’s SwiftShader when there is no system driver.
+
+- Run `./script/bootstrap.sh` if the Cargo cache is cold or dependencies changed. Then use `./script/build_and_run.sh --build` and `./script/test.sh`.
+- Run `./script/build_and_run.sh --verify` for a small synthetic audio and graphics check. Run without arguments for a silent contact sheet in `Verification/Loom/cloud-sheet.png`. Use `./script/soak.sh 10` for a 10-second stability check at 640×360.
+- For a short motion check, run `WIDTH=384 HEIGHT=216 START_FRAME=780 END_FRAME=810 GALLERY=60 SCENE_ROUTE=14 ./script/replay.sh cloud-motion movie`. Check the result with `python3 script/check_preview.py Verification/Loom/cloud-motion.mp4`. Change the scene ID to inspect other visuals.
+
+Keep cloud renders local. Software rendering can take a minute to start. Use native hardware for frame timing and release screenshots.

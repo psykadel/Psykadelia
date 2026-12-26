@@ -6,7 +6,7 @@ source script/env.sh
 # shaders, even if the caller has been doing interactive shader experiments.
 unset TIDE_SHADER_DIR
 suite() {
-  "$CARGO_HOME/bin/cargo" test --manifest-path engine/Cargo.toml --release --locked --offline --lib \
+  cargo_local test --release --locked --offline --lib \
     -- --ignored --nocapture --test-threads=1 "$@"
 }
 case "${1:-}" in
@@ -34,6 +34,7 @@ case "${1:-}" in
     suite subpixel_walk
     exit ;;
   --layout)
+    if [[ $OSTYPE == linux* ]]; then echo "Control layout tests require macOS." >&2; exit 2; fi
     mkdir -p .tools
     xcrun swiftc -swift-version 5 -parse-as-library -framework AppKit -framework QuartzCore \
       Sources/Psykadelia/Controls.swift Sources/Psykadelia/Overture.swift Tests/ControlLayout.swift \
@@ -44,6 +45,7 @@ case "${1:-}" in
   *) echo "usage: $0 [--music|--graphics|--expression|--cost|--pairs|--transitions|--motion|--layout]" >&2; exit 2 ;;
 esac
 cargo_local test --release --locked --offline --lib
+if [[ $OSTYPE == linux* ]]; then exit 0; fi
 cargo_local build --release --locked --offline
 xcrun clang -O2 -I Sources/Bridge/include Sources/Bridge/Audio.c Tests/AudioBridge.c \
     engine/target/release/libtide.a -framework CoreAudio -framework Metal \

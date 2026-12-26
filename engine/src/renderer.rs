@@ -34,7 +34,11 @@ impl Target {
                 .or_else(|_| Self::open_backend(layer, Backends::DX12))
         }
         #[cfg(target_os = "macos")]
-        Self::open_backend(layer, Backends::METAL)
+        {
+            Self::open_backend(layer, Backends::METAL)
+        }
+        #[cfg(target_os = "linux")]
+        Self::open_backend(layer, Backends::VULKAN)
     }
 
     unsafe fn open_backend(layer: *mut c_void, backends: Backends) -> Result<Self, String> {
@@ -42,6 +46,16 @@ impl Target {
             backends,
             ..Default::default()
         });
+        // Linux cloud development only uses offscreen textures. Never interpret a
+        // native host pointer as a Linux window handle.
+        #[cfg(target_os = "linux")]
+        let surface: Option<Surface<'static>> = {
+            if !layer.is_null() {
+                return Err("Linux development builds require an offscreen target".into());
+            }
+            None
+        };
+        #[cfg(any(target_os = "macos", windows))]
         let surface = if layer.is_null() {
             None
         } else {
