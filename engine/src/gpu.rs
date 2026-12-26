@@ -553,7 +553,7 @@ struct Targets {
     dream: [BindGroup; 2],
     diffuse: BindGroup,
     down: BindGroup,
-    finish: BindGroup,
+    finish: [BindGroup; 2],
 }
 pub struct SpectralTide {
     hdr: TextureFormat,
@@ -1213,22 +1213,24 @@ impl SpectralTide {
                     (12, BindingResource::TextureView(&self.reliefs)),
                     (13, BindingResource::TextureView(&wall)),
                     (14, BindingResource::TextureView(&fields[i])),
+                ],
+            )
+        });
+        let finish = std::array::from_fn(|i| {
+            group(
+                d,
+                &self.compose,
+                &[
+                    (0, self.scene.as_entire_binding()),
+                    (2, BindingResource::TextureView(&deep)),
+                    (3, BindingResource::Sampler(&self.sampler)),
+                    (4, BindingResource::TextureView(&light)),
+                    (7, BindingResource::TextureView(&veil)),
+                    (10, BindingResource::TextureView(&visions)),
                     (15, BindingResource::TextureView(&waves.light[i])),
                 ],
             )
         });
-        let finish = group(
-            d,
-            &self.compose,
-            &[
-                (0, self.scene.as_entire_binding()),
-                (2, BindingResource::TextureView(&deep)),
-                (3, BindingResource::Sampler(&self.sampler)),
-                (4, BindingResource::TextureView(&light)),
-                (7, BindingResource::TextureView(&veil)),
-                (10, BindingResource::TextureView(&visions)),
-            ],
-        );
         self.targets = Some(Targets {
             size: (w, h),
             deep,
@@ -1518,7 +1520,7 @@ impl Visual for SpectralTide {
                 &self.counters,
             );
             pass.set_pipeline(&self.compose);
-            pass.set_bind_group(0, &targets.finish, &[]);
+            pass.set_bind_group(0, &targets.finish[slot], &[]);
             pass.draw(0..3, 0..1);
             // Far to near. The sheet fills in two cross-lines per interval.
             // The first row is drawn separately over the other light.

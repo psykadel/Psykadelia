@@ -33,7 +33,7 @@ Right-click the picture to choose a mode, or hold **⌘** on Mac or **Ctrl** on 
 | Key | Mode | What you’ll see |
 | --- | --- | --- |
 | 5 | Scene Only | The original scenes and their live spectrum |
-| 6 | Wave Duet (default) | Stereo waveforms weave through the shadows of each scene |
+| 6 | Wave Duet (default) | Stereo trails pick up the scene’s colors and fade into shadow |
 | 7 | Wave Solo | The two channels draw interlocking rings, spirals and bowed strings |
 
 Kicks push the trails outwards and snares split their reflections. Turn off **Long Trails** for shorter echoes. **Reduce Motion** turns off the waves and keeps one scene on screen.

@@ -550,10 +550,6 @@ fn column(r:u32, c:u32)->u32{
     let width=p.width*clamp(s.view.y/1140.,0.79,2.1);
     let off=select(-1.,1.,(v&1u)==1u)*(width+0.81+CAVE_FILTER*worldWeight(46.));
     let xy=p.pos+2.*vec2f(-tangent.y,tangent.x)*off/s.view.xy;
-    // Open space for the duet between notes. A strong partial keeps
-    // its own brightness and stereo direction all the way down the mesh.
-    let gap=1.-smoothstep(0.012,0.32,p.pad);
-    alpha*=1.-0.48*s.waves.w*gap;
     return Wire(camera(xy),p.rgb*alpha*(1.-0.37*s.descent.x),off,width,0.);
 }
 // Cubic position and derivative give a stable, continuous foreground strip
@@ -969,5 +965,6 @@ fn roomWave(uv:vec2f)->LightWave {
     let layer=textureSample(visions,linearClamp,uv);
     let art=pigment(color*(1.-layer.a)+layer.rgb*2.);
     let shading=mix(0.64*s.sheet.x,0.36+0.24*s.wrap.y,s.wrap.x);
-    return vec4f(1.-exp(-(art*(1.-shading)+wave.glow)),1.);
+    let scene=1.-exp(-(art*(1.-shading)+wave.glow));
+    return vec4f(waveDuet(uv,scene),1.);
 }

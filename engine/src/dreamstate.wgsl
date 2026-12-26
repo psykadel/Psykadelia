@@ -438,18 +438,5 @@ fn hallucination(pixel:Pixel)->vec4f {
 @fragment fn dreamstate(pixel:Pixel)->@location(0) vec4f {
     let silk=afterglow(pixel.uv);
     let layer=hallucination(pixel);
-    let base=vec4f(layer.rgb+0.5*silk*(1.-layer.a),layer.a);
-    if s.waves.w<=0. {return base;}
-    // Project the second instrument through the shadows of the first.
-    // The most luminous parts of the subject come back in front of the
-    // ribbons. The live spectrum is still drawn last at native resolution.
-    let uv=pixel.uv;
-    let p=(uv-waveOrigin())*waveScale();
-    let radius=length(p);
-    let aperture=smoothstep(0.105,0.67,radius);
-    let shade=dreamValue(textureSampleLevel(ink,linearClamp,uv,0.).rgb);
-    let coverage=s.waves.w*(0.21+0.79*aperture)*(1.-0.83*smoothstep(0.03,0.31,shade));
-    let dye=waveGlass(uv);
-    let weight=coverage*smoothstep(0.,0.43,dreamValue(dye));
-    return base*(1.-0.42*weight)+vec4f(0.38*coverage*dye,0.42*weight);
+    return vec4f(layer.rgb+0.5*silk*(1.-layer.a),layer.a);
 }

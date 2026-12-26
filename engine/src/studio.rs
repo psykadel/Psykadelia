@@ -2046,6 +2046,33 @@ fn wave_modes() {
     let scene = draw(&m, 1., original, size);
     let duet = draw(&m, 1., duet_mode, size);
     assert!(changed(&scene, &duet) > 500);
+
+    // Replay the same half-second in Quasar at peak Duet opacity. Check
+    // accumulated trails, including the shadows around the central ring.
+    let mut quasar = m.clone();
+    quasar.journey = crate::choreography::Journey::opening(2);
+    quasar.rhythm.phrase = 4.;
+    let [scene, duet] = [original, duet_mode].map(|style| {
+        for i in 0..15 {
+            draw(&quasar, 2. + i as f32 / 30., style, size);
+        }
+        draw(&quasar, 2.5, style, size)
+    });
+    assert!(changed(&scene, &duet) > 500, "lost the stereo trails");
+    let mut shadows = 0;
+    for (a, b) in scene.chunks_exact(4).zip(duet.chunks_exact(4)) {
+        // BGRA readback. Allow two levels for rounding before and after
+        // the native spectrum is drawn over both pictures.
+        let luma = 0.2126 * a[2] as f32 + 0.7152 * a[1] as f32 + 0.0722 * a[0] as f32;
+        shadows += usize::from(luma < 32.);
+        let limit = (0.5 * luma).min(0.15 * 255.) + 2.;
+        for i in 0..3 {
+            let gain = b[i] as f32 - a[i] as f32;
+            assert!((0.0..=limit).contains(&gain), "Duet changed {a:?} to {b:?}");
+        }
+    }
+    assert!(shadows > 1000, "missing shadow coverage");
+
     let seed = draw(&m, 1., solo, size);
     for i in 1..=24 {
         draw(&m, 1. + i as f32 / 60., solo, size);

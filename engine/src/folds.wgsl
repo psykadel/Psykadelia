@@ -655,10 +655,7 @@ fn tide(u:f32,z:f32) -> Point {
     let gate=satur(2.13*tonal+0.79*attack+0.871*info.w);
     // Saturated threads have less white light to carry a pan. Increase
     // their left/right contrast while leaving centred sounds unchanged.
-    // Duet softens the receding strands. Keep a panned note bright
-    // on its own side while the opposite strand recedes into the waves.
-    let accentSide=0.72*s.waves.w*smoothstep(0.1,0.85,pan);
-    let liftSide=1.+(0.71+0.25*s.silks[0].w+accentSide)*gate*pan;
+    let liftSide=1.+(0.71+0.25*s.silks[0].w)*gate*pan;
     // The two fish carry independent spectra. Fade both the thread and
     // reflected accents across the hidden bridge between their mouths.
     let fish=mix(1.,smoothstep(0.015,0.033,q),worldWeight(19.));

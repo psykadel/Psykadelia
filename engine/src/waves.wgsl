@@ -138,6 +138,22 @@ fn wavePoint(i:u32,family:u32,channel:u32,nib:f32)->vec2f {
     return vec4f(light*alpha,alpha);
 }
 
+// Mix after the scene's exposure, before the native strands. A trail may
+// build up in the feedback buffer without ever setting the scene's black
+// level. The music controls opacity, the picture limits the available light.
+fn waveDuet(uv:vec2f,scene:vec3f)->vec3f {
+    if s.waves.w<=0. {return scene;}
+    let luma=dot(scene,vec3f(0.2126,0.7152,0.0722));
+    let peak=max(scene.r,max(scene.g,scene.b));
+    let limit=min(0.5*luma,0.15)*(1.-smoothstep(0.52,0.97,peak));
+
+    let dye=pigment(waveSample(uv));
+    let strength=max(dye.r,max(dye.g,dye.b));
+    let tint=mix(dye/max(strength,0.001),scene/max(peak,0.001),0.28);
+    let opacity=s.waves.w*strength/(strength+0.52);
+    return scene+(1.-scene)*tint*(limit*opacity);
+}
+
 fn waveGlass(uv:vec2f)->vec3f {
     let ink=waveSample(uv);
     let l=dreamValue(ink);
