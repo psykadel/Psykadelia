@@ -103,7 +103,7 @@ fn equal_energy() {
     // conceal a lost response in the painting under it.
     let instrument = super::held_instrument().unwrap_or_default();
     let worlds: Vec<_> = (0..WORLDS).map(|world| (world, instrument)).collect();
-    compare(&worlds, "");
+    compare(&worlds, "", None);
 }
 
 #[test]
@@ -116,10 +116,108 @@ fn equal_energy_instruments() {
         .filter(|(_, cue)| cue.design != Design::Tide && cue.variation == 0)
         .collect();
     assert_eq!(settings.len(), Design::ALTERNATES.len());
-    compare(&settings, "instrument-");
+    compare(&settings, "instrument-", None);
 }
 
-fn compare(settings: &[(usize, Cue)], prefix: &str) {
+#[test]
+#[ignore = "Full-screen Specials at matched loudness and a fixed camera clock"]
+fn equal_energy_specials() {
+    for kind in Special::ALL {
+        compare(
+            &[(0, Cue::default())],
+            &format!("special-{kind:?}-"),
+            Some(full_special(kind)),
+        );
+    }
+}
+
+// Freeze every global envelope, the pose and the clock. Moving just one
+// narrow block of the live spectrum should play a different part of the
+// caudal fan, from the lower rays to the upper ones.
+#[test]
+#[ignore = "Ligature live and retained band locations on the GPU"]
+fn equal_energy_ligature_bands() {
+    let (width, height) = (960, 600);
+    let mut renderer = unsafe { Renderer::new(std::ptr::null_mut()).unwrap() };
+    let texture = renderer.offscreen(width, height);
+    let target = texture.create_view(&Default::default());
+    let mut music = Music::default();
+    music.rhythm.life = 1.;
+    music.detail.fill(128);
+    music.journey.special = Some(special::Cue {
+        age: 10.,
+        ..full_special(Special::Ligature)
+    });
+    let mut draw = |m: &Music| {
+        renderer.draw(
+            Frame {
+                time: 10.,
+                style: Style::default(),
+                target: &target,
+                width,
+                height,
+            },
+            |snapshot| snapshot.update_from(m),
+        );
+        renderer.readback(&texture)
+    };
+    let background = draw(&music);
+    let location = |image: &[u8]| {
+        let mut total = 0;
+        let mut x = 0;
+        let mut y = 0;
+        for (i, (a, b)) in image
+            .chunks_exact(4)
+            .zip(background.chunks_exact(4))
+            .enumerate()
+        {
+            let column = i as u32 % width;
+            if column > width * 3 / 5 && (0..3).any(|k| a[k].abs_diff(b[k]) > 8) {
+                total += 1;
+                x += column;
+                y += i as u32 / width;
+            }
+        }
+        assert!(total > 500, "only {total} changed pixels in the tail");
+        (
+            x as f32 / (total * width) as f32,
+            y as f32 / (total * height) as f32,
+        )
+    };
+    let centers = [15, 64, 109].map(|band| {
+        let mut note = music.clone();
+        note.edge[band - 4..=band + 4].fill(0.81);
+        location(&draw(&note)).1
+    });
+    println!("Live bass, middle, treble heights from top {centers:?}");
+    assert!(centers.windows(2).all(|w| w[0] > w[1] + 0.08));
+    // Move the same short note back through the ring. It travels away
+    // from the body, staying in the middle register as it goes.
+    let trail = [33, 71].map(|age| {
+        let mut echo = music.clone();
+        let end = echo.history.len() - age;
+        for row in &mut echo.history[end - 16..end] {
+            row[60..=68].fill(0.81);
+        }
+        let (x, y) = location(&draw(&echo));
+        assert!(y > centers[2] && y < centers[0]);
+        x
+    });
+    println!("Retained note positions from left {trail:?}");
+    assert!(trail[1] > trail[0] + 0.06);
+    assert!(draw(&music) == background, "an old note survived a seek");
+    // Neither component of the swimming motion may jump across the
+    // 384-beat wrap. Allow for small trigonometric rounding errors.
+    music.journey.movement.wheel[0] = 384.;
+    let seam = draw(&music)
+        .iter()
+        .zip(&background)
+        .filter(|(a, b)| a.abs_diff(**b) > 8)
+        .count();
+    assert!(seam < background.len() / 500, "beat seam {seam}");
+}
+
+fn compare(settings: &[(usize, Cue)], prefix: &str, special: Option<special::Cue>) {
     let names = [
         "vowel",
         "direction",
@@ -151,6 +249,7 @@ fn compare(settings: &[(usize, Cue)], prefix: &str) {
                 m.journey.next = world as u32;
                 m.journey.mix = 0.;
                 m.journey.instrument = instrument;
+                m.journey.special = special;
                 m.journey.appearance = [0; 2];
                 m.journey.first_shape = [0; 2];
             },
@@ -207,7 +306,7 @@ fn compare(settings: &[(usize, Cue)], prefix: &str) {
             percent(0),
             (percent((n - 1) / 2) + percent(n / 2)) * 0.5,
             percent(n - 1),
-            &distribution[..3]
+            &distribution[..n.min(3)]
         );
     }
     assert!(problems.is_empty(), "weak acoustic contrasts: {problems:?}");

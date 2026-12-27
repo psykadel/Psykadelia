@@ -1,5 +1,6 @@
 //! Device-independent visual pass. Only the host creates the presentation surface.
 use crate::analysis::{HistoryStamp, Music, BANDS, ROWS, SCOPE};
+use crate::choreography::special::Special;
 use crate::choreography::spectroscope::Design;
 #[path = "currents.rs"]
 mod currents;
@@ -7,6 +8,8 @@ mod currents;
 mod geodesics;
 #[path = "instruments.rs"]
 mod instruments;
+#[path = "ligature.rs"]
+mod ligature;
 #[path = "models.rs"]
 mod models;
 #[cfg(test)]
@@ -293,6 +296,10 @@ fn active_form(music: &Music, style: Style) -> [f32; 4] {
     let j = &music.journey;
     if style.motion < 0.5 {
         [0.; 4]
+    } else if j.special.is_some() && j.mix == 0. {
+        // While the Special is appearing, only the departing scene is
+        // on stage. The fold starts once it is completely covered.
+        [j.current as f32, j.current as f32, 0., j.depth]
     } else {
         [j.current as f32, j.next as f32, j.mix, j.depth]
     }
@@ -378,6 +385,7 @@ fn shader_source() -> String {
         "structures.wgsl",
         "encore.wgsl",
         "nature.wgsl",
+        "ligature.wgsl",
         "sculpture.wgsl",
         "traces.wgsl",
         "worlds/skyward.wgsl",
@@ -700,6 +708,7 @@ struct Scene {
     room: RoomLight,
     solo: [f32; 4],
     framing: [f32; 4],
+    special: [f32; 4],
     clouds: [u32; 4],
     strikes: [u32; 4],
     // Also consumed as DrawIndirectArgs. Keep it in the same queue write
@@ -818,6 +827,7 @@ pub struct SpectralTide {
     currents: RenderPipeline,
     waves: waves::Pipelines,
     instruments: instruments::Pipelines,
+    ligature: ligature::Press,
     quill: RenderPipeline,
     pen: BindGroup,
     dreamstate: RenderPipeline,
@@ -1143,6 +1153,7 @@ impl SpectralTide {
             ..Default::default()
         });
         let waves = waves::Pipelines::new(d, &stages, &scene, &music);
+        let ligature = ligature::Press::new(d, queue, &stages, &scene, &music);
         // Baked by script/sculpture/dreamstate.py. Keep the same array across resizes.
         let reliefs = d
             .create_texture_with_data(
@@ -1362,6 +1373,7 @@ impl SpectralTide {
             currents,
             waves,
             instruments,
+            ligature,
             quill,
             pen,
             dreamstate,
@@ -1646,13 +1658,17 @@ fn render_pass<'a>(
 pub struct Plan {
     worlds: [u32; 2],
     instrument: Design,
+    special: Option<Special>,
+    covered: bool,
     wires: bool,
     extra_lights: u32,
     effects: bool,
 }
 
 fn history_enabled(music: &Music, motion: f32) -> bool {
-    motion >= 0.5 && music.rhythm.life >= 0.035
+    motion >= 0.5
+        && music.rhythm.life >= 0.035
+        && !music.journey.special.is_some_and(|cue| cue.amount >= 1.)
 }
 
 impl Plan {
@@ -1681,10 +1697,13 @@ impl Visual for SpectralTide {
         let b = backdrop(next) as u32;
         let j = music.journey;
         let solo = j.instrument.visible(style.motion, j.mix);
+        let special = j.special.filter(|cue| cue.visible(style.motion));
         let wires = solo.amount < 1.;
         Plan {
             worlds: [a.min(b), a.max(b)],
             instrument: solo.design,
+            special: special.map(|cue| cue.kind),
+            covered: special.is_some_and(|cue| cue.amount >= 1.),
             // A tunnel can still be closing at very low energy.
             effects: history_enabled(music, style.motion)
                 || j.descent.view(style.motion, music.rhythm.life)[0] > 0.,
@@ -1731,6 +1750,9 @@ impl Visual for SpectralTide {
             strikes,
             plumes,
             particles,
+            special: j.special.map_or([0.; 4], |cue| {
+                [cue.amount, cue.age, cue.variation as f32, 0.]
+            }),
             view: [w as f32, h as f32, f.time, activity.drive],
             spectrum: [a.bass, a.mid, a.treble, a.onset],
             transport: [m.next as f32, m.fraction, a.energy, s.motion],
@@ -1843,6 +1865,27 @@ impl Visual for SpectralTide {
         }
         let targets = self.targets.as_mut().unwrap();
         let slot = targets.clock.write;
+        let special = match plan.special {
+            Some(Special::Ligature) => {
+                self.ligature
+                    .imprint(d, encoder, &self.scene, &self.music, &self.sampler);
+                Some(&self.ligature)
+            }
+            None => None,
+        };
+        // Only the two dissolves need a painting underneath. Stop
+        // feedback while covered so no old light survives the cut.
+        if let Some(press) = special.filter(|_| plan.covered) {
+            let mut pass = render_pass(
+                encoder,
+                f.target,
+                "Spectral Tide",
+                #[cfg(test)]
+                &self.counters,
+            );
+            press.present(&mut pass);
+            return;
+        }
         #[cfg(test)]
         if self.isolate_instrument {
             // A reflection of a reacting painting could otherwise pass a
@@ -2036,6 +2079,9 @@ impl Visual for SpectralTide {
             }
             self.instruments
                 .present(&mut pass, plan.instrument, targets);
+            if let Some(press) = special {
+                press.present(&mut pass);
+            }
         }
     }
 }
@@ -2757,6 +2803,38 @@ mod tests {
             ..style
         };
         assert!(!SpectralTide::plan(&music, still).effects);
+    }
+
+    #[test]
+    fn a_special_only_hides_the_painting_while_opaque() {
+        let mut m = Music::default();
+        m.rhythm.life = 1.;
+        let style = Style::default();
+        let regular = SpectralTide::plan(&m, style);
+        let reduced = Style {
+            motion: 0.,
+            ..style
+        };
+        let still = SpectralTide::plan(&m, reduced);
+        for kind in Special::ALL {
+            m.journey.special = Some(crate::choreography::special::Cue {
+                kind,
+                amount: 0.,
+                age: 0.,
+                variation: 0,
+            });
+            m.journey.next = 12;
+            assert_eq!(SpectralTide::plan(&m, style), regular);
+            m.journey.special.as_mut().unwrap().amount = 0.5;
+            let fading = SpectralTide::plan(&m, style);
+            assert_eq!(fading.special, Some(kind));
+            assert_eq!(fading.worlds, regular.worlds);
+            assert!(fading.effects && !fading.covered);
+            m.journey.special.as_mut().unwrap().amount = 1.;
+            let full = SpectralTide::plan(&m, style);
+            assert!(full.covered && !full.effects);
+            assert_eq!(SpectralTide::plan(&m, reduced), still);
+        }
     }
 
     #[test]

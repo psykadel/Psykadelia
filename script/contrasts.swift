@@ -12,7 +12,8 @@ let comparisons = [
     ("instrument-pan-139", "CENOTE", 0x96efca, "A note leans left", "The same note leans right"),
     ("instrument-polarity-177", "AZIMUTH", 0xffbc7b, "A note in phase on both channels", "The note inverted on the right"),
     ("instrument-cymbal-pitch-162", "KARST", 0x9fceff, "A pulse at 6,581 Hz", "A pulse at 8,934 Hz"),
-    ("kick-99", "CALDERA", 0xff9385, "A bass note holds", "A kick drum joins the same note")
+    ("kick-99", "CALDERA", 0xff9385, "A bass note holds", "A kick drum joins the same note"),
+    ("special-Ligature-kick-00", "LIGATURE", 0x89e3ef, "A low note rings", "A kick sends light through the fins")
 ]
 let width = 1712
 let height = 240 + 580 * comparisons.count
@@ -52,7 +53,7 @@ let white = 0xf4f0ff
 let dim = 0xbab6d9
 line("PSYKADELIA    /    2.0", 44, 36, 20, .bold, 0x72eddc, spacing: 3)
 line("How the spectrum moves", 44, 67, 52, .bold, white, spacing: -1)
-line("Each pair uses the same scene, clock, backing track and overall sound level.", 44, 137, 25, .medium, dim)
+line("Each pair uses the same visual, clock, backing track and overall sound level.", 44, 137, 25, .medium, dim)
 for (i, (file, name, color, left, right)) in comparisons.enumerated() {
     let top = 209 + i * 580
     for (x, side, label) in [(44, "a", left), (868, "b", right)] {

@@ -1,6 +1,7 @@
 //! Reproducible offline visual checks. This module only compiles in test builds.
 //! It never starts a tap, opens an audio file or uses the system audio output.
 use super::*;
+use crate::choreography::special::{self, Special};
 use crate::choreography::spectroscope::{Cue, Design};
 use crate::choreography::{CROSSINGS, WORLDS};
 use std::{f32::consts::TAU, fs::File, io::Write, path::PathBuf};
@@ -185,6 +186,28 @@ fn held_instrument() -> Option<Cue> {
     Some(full_instrument(route[0]))
 }
 
+fn full_special(kind: Special) -> special::Cue {
+    special::Cue {
+        kind,
+        amount: 1.,
+        age: 8.,
+        variation: 0,
+    }
+}
+
+fn held_special() -> Option<special::Cue> {
+    let name = std::env::var("SPECIAL").ok()?;
+    let kind = Special::ALL
+        .into_iter()
+        .find(|kind| format!("{kind:?}").eq_ignore_ascii_case(name.trim()))
+        .unwrap_or_else(|| panic!("Unknown Special {name}"));
+    Some(special::Cue {
+        age: 0.,
+        variation: (option("EDITION", 0) % 96) as u8,
+        ..full_special(kind)
+    })
+}
+
 fn full_instrument(design: Design) -> Cue {
     Cue {
         design,
@@ -338,6 +361,11 @@ fn replay() {
     let passage = option("PASSAGE", CROSSINGS);
     let edition = option("EDITION", 0) as u32;
     let instruments = instrument_route();
+    let special = held_special();
+    assert!(
+        special.is_none() || (instruments.is_none() && gallery == 0),
+        "Choose one study at a time"
+    );
     let span = option("SCOPE_SPAN", gallery.max(end - start)).max(1);
     let fade = option("SCOPE_FADE", 0).min(span / 2);
     let mut last_world = u32::MAX;
@@ -426,6 +454,14 @@ fn replay() {
             },
             |latest| {
                 latest.update_from(m);
+                if instruments.is_some() || gallery != 0 {
+                    latest.journey.special = None;
+                }
+                if let Some(mut cue) = special {
+                    cue.age = frame.saturating_sub(start) as f32 / FPS as f32;
+                    latest.journey.special = Some(cue);
+                    latest.journey.instrument = Cue::default();
+                }
                 if let Some(route) = &instruments {
                     let offset = frame.saturating_sub(start);
                     let step = offset % span;
@@ -482,7 +518,8 @@ fn replay() {
                     } else {
                         j.next
                     };
-                    chapters.observe(frame - start, id as usize);
+                    let active = j.special.filter(|c| !reduced && c.amount >= 0.5);
+                    chapters.observe(frame - start, id as usize, active.map(|c| c.kind));
                 }
                 cue
             },
@@ -531,7 +568,7 @@ fn subpixel_walk() {
     let first = option("FIRST", 0);
     let variants = option("VARIANTS", WORLDS - first);
     let cue = held_instrument().unwrap_or_default();
-    camera_walk((first..first + variants).map(|id| (id, cue)));
+    camera_walk((first..first + variants).map(|id| (id, cue, None)));
 }
 
 #[test]
@@ -542,11 +579,21 @@ fn instrument_motion() {
     let route = instrument_route().unwrap_or_else(|| Design::ALTERNATES.to_vec());
     camera_walk(route.into_iter().flat_map(|d| {
         let cue = full_instrument(d);
-        (first..first + variants).map(move |id| (id, cue))
+        (first..first + variants).map(move |id| (id, cue, None))
     }));
 }
 
-fn camera_walk(shots: impl Iterator<Item = (usize, Cue)>) {
+#[test]
+#[ignore = "Subpixel motion through every Special"]
+fn special_motion() {
+    camera_walk(
+        Special::ALL
+            .into_iter()
+            .map(|kind| (0, Cue::default(), Some(full_special(kind)))),
+    );
+}
+
+fn camera_walk(shots: impl Iterator<Item = (usize, Cue, Option<special::Cue>)>) {
     let (w, h) = (option("WIDTH", 1280) as u32, option("HEIGHT", 800) as u32);
     let mut renderer = unsafe { Renderer::new(std::ptr::null_mut()).unwrap() };
     let texture = renderer.offscreen(w, h);
@@ -560,8 +607,13 @@ fn camera_walk(shots: impl Iterator<Item = (usize, Cue)>) {
     let mut m = analyzer.music;
     m.journey.mix = 0.;
     let mut unstable = Vec::new();
-    for (id, cue) in shots {
+    for (id, cue, special) in shots {
         assert!(id < WORLDS);
+        m.journey.special = special;
+        let label = match special {
+            Some(cue) => format!("special={:?}", cue.kind),
+            None => format!("instrument={:?}", cue.design),
+        };
         m.journey.instrument = cue;
         m.journey.current = id as u32;
         m.journey.next = id as u32;
@@ -614,12 +666,14 @@ fn camera_walk(shots: impl Iterator<Item = (usize, Cue)>) {
         // Unfiltered crystal steps also exceeded 1,700 ppm at this scale.
         // Include the fine refractions, facets and filaments in the
         // scenes from Prominence onwards at the same resolution.
-        if (matches!(id, 35 | 56 | 138..) || cue.design != Design::Tide) && (w, h) == (1280, 800) {
+        if (matches!(id, 35 | 56 | 138..) || cue.design != Design::Tide || special.is_some())
+            && (w, h) == (1280, 800)
+        {
             if bright >= 1000. {
-                unstable.push((id, cue.design, bright));
+                unstable.push((id, label.clone(), bright));
             }
         }
-        println!("scene={id:2} {w}x{h} midpoint_residual_rms={rms:.3} over_24_ppm={bright:.2} delta_green={:.3} peak={peak:?} instrument={:?}",edges as f64/total as f64,cue.design);
+        println!("scene={id:2} {w}x{h} midpoint_residual_rms={rms:.3} over_24_ppm={bright:.2} delta_green={:.3} peak={peak:?} {label}",edges as f64/total as f64);
     }
     assert!(unstable.is_empty(), "Unstable scenes (ppm): {unstable:?}");
 }
@@ -1072,6 +1126,14 @@ fn scene_cost() {
     let worlds = option("VARIANTS", WORLDS).max(1) as u32;
     let crossing = option("PASSAGE", CROSSINGS);
     let instrument = held_instrument();
+    let special = held_special();
+    if let Some(cue) = special {
+        assert!(instrument.is_none(), "Choose one study at a time");
+        // The regular per-stage counters span passes a Special skips.
+        // Measure fenced time for the entire submitted frame.
+        renderer.visual.counters = None;
+        println!("Special {:?}", cue.kind);
+    }
     // Exercise each shader against the same heavy passage. Analyze the
     // preroll once. Neither synthesis nor readback belongs in these timings.
     let exhaustive = option("COST_PAIRS", 0) == 1;
@@ -1099,7 +1161,9 @@ fn scene_cost() {
     } else {
         vec![]
     };
-    let cases: Vec<_> = if exhaustive {
+    let cases: Vec<_> = if special.is_some() {
+        vec![(first, first)]
+    } else if exhaustive {
         let attack = &common[2];
         screen_pairs(
             &mut renderer,
@@ -1169,6 +1233,10 @@ fn scene_cost() {
                     m.journey.current = current;
                     m.journey.next = next;
                     m.journey.mix = mix;
+                    m.journey.special = special.map(|mut cue| {
+                        cue.age = 6. + tick as f32 / FPS as f32;
+                        cue
+                    });
                     if let Some(cue) = instrument {
                         m.journey.instrument = cue;
                     }
@@ -2662,6 +2730,20 @@ fn currents_follow_only_submitted_frames() {
             "retained light after {gap} quiet frames"
         );
     }
+    let mut full = m.clone();
+    full.journey.special = Some(full_special(Special::Ligature));
+    draw(3.92, 1., &m);
+    draw(3.94, 1., &m);
+    let held = draw(3.96, 1., &full);
+    assert!(still == draw(4., 1., &m), "old light survived a Special");
+    assert!(
+        held == draw(4., 1., &full),
+        "the display clock changed a Special"
+    );
+    assert!(
+        draw(4., 0., &m) == draw(4., 0., &full),
+        "a Special ignored Reduce Motion"
+    );
     // A late scene change discards a speculative encoder. Both renders
     // must use the same history even if their predicted plans differ.
     let mut cross = m.clone();

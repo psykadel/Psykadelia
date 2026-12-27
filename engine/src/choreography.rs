@@ -11,6 +11,8 @@ mod flight;
 pub(crate) use flight::{Descent, Flight};
 #[path = "refrain.rs"]
 mod refrain;
+#[path = "special.rs"]
+pub(crate) mod special;
 #[path = "spectroscope.rs"]
 pub(crate) mod spectroscope;
 use crate::harmony::Harmony;
@@ -57,6 +59,7 @@ pub struct Journey {
     pub weights: [f32; 4],
     pub movement: dance::Movement,
     pub(crate) instrument: spectroscope::Cue,
+    pub(crate) special: Option<special::Cue>,
     /// Harmonic light, physical energy, change of instrumentation and
     /// recognition of a returning theme. Independent of the fast accents.
     pub climate: [f32; 4],
@@ -106,6 +109,7 @@ pub struct Conductor {
     change: f32,
     dancer: dance::Dancer,
     instruments: spectroscope::Player,
+    specials: special::Player,
     memory: refrain::Memory,
     beat: u32,
     reserve: Option<u32>,
@@ -820,6 +824,12 @@ impl Conductor {
     // through. An idle canvas needs only one live world.
     fn fold(&mut self, j: &mut Journey, dt: f32) -> bool {
         if j.next != j.current {
+            // Let a Special print directly onto the departing scene. Start
+            // the handoff under cover, or after an interrupted entrance has
+            // faded out. Silence can still finish either kind of crossing.
+            if self.change == 0. && j.special.is_some_and(|c| c.amount < 1.) {
+                return true;
+            }
             // Once moving, always travel forwards. New sounds shape the
             // opening but cannot interrupt or restart an unfinished fold.
             // Let the smoothed energy set the pace. Individual drops can
@@ -914,6 +924,7 @@ impl Conductor {
             self.reserve = None;
         }
         j.descent.advance(r, dt);
+        self.specials.step(r, dt, &mut j.special);
         // Even a sudden downbeat at maximum drive cannot open the next
         // crossing before this time. Offer the foreground that much music.
         let time = spectroscope::Timing {
@@ -984,11 +995,15 @@ impl Conductor {
             0.73,
         );
 
-        self.length += flow / SCENE_TIME_SCALE;
+        // The underlying handoff can finish behind a Special. Give the
+        // arriving scene its own full turn once it is back in view.
+        if j.special.is_none() {
+            self.length += flow / SCENE_TIME_SCALE;
+        }
         if j.current != j.next {
             j.flight.steer(r, voice, harmony, j.climate[2], dt);
         }
-        if self.fold(j, dt) {
+        if self.fold(j, dt) || j.special.is_some() {
             return;
         }
 
@@ -1048,10 +1063,16 @@ impl Conductor {
             j.first_shape[1] = self.tour.shapes[index];
             j.bridge = self.crossing(r, j, reprise);
             j.flight = Flight::launch(j, r, voice, harmony, self.major_pending || reprise);
+            let appearances = self.count + 1 + self.instruments.appearances();
+            j.special = self.specials.draw(self.shuffle_seed, appearances);
             // Occasionally extend a crossing into the next phrase. Leave
             // the signature shots and the conductor's scene clock alone.
             let due = self.next_descent.max(2);
-            if self.count >= due && j.flight.can_descend(self.count - due) && !j.descent.active() {
+            if j.special.is_none()
+                && self.count >= due
+                && j.flight.can_descend(self.count - due)
+                && !j.descent.active()
+            {
                 j.descent = Descent::begin(j.bridge[1]);
                 self.next_descent = self.count + 5 + j.bridge[0] as usize % 3;
             }
@@ -1066,6 +1087,54 @@ impl Conductor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn special_hands_off_between_full_visits_without_skipping_either_deck() {
+        let mut c = Conductor {
+            shuffle_seed: (0..100_000)
+                .find(|&seed| special::Player::default().draw(seed, 2).is_some())
+                .unwrap(),
+            ..Default::default()
+        };
+        let mut j = Journey::default();
+        let r = Rhythm {
+            life: 1.,
+            ..Default::default()
+        };
+        let mut full = 0;
+        let mut second = None;
+        for tick in 0..7200 {
+            c.step(
+                &r,
+                &[0.; 128],
+                &Voice::default(),
+                &Harmony::default(),
+                1. / 60.,
+                &mut j,
+            );
+            if let Some(cue) = j.special {
+                assert!(tick >= 13 * 60);
+                assert!(!j.descent.active());
+                assert_eq!(c.instruments.appearances(), 1);
+                if cue.amount == 1. {
+                    assert_eq!(j.instrument.design, spectroscope::Design::Tide);
+                    full += 1;
+                }
+            } else if full > 0 {
+                let (start, id) = *second.get_or_insert((tick, j.current));
+                assert_ne!(id, 0);
+                if tick - start < 24 * 60 {
+                    assert_eq!(j.current, id);
+                    assert_eq!(j.next, id);
+                } else {
+                    assert_eq!(c.instruments.appearances(), 2);
+                    break;
+                }
+            }
+        }
+        assert!(second.is_some());
+        assert!((19 * 60..23 * 60).contains(&full));
+    }
 
     #[test]
     fn no_short_spectroscope_visits_before_a_change_of_scene() {

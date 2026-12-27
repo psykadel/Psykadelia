@@ -355,6 +355,10 @@ pub(crate) struct Player {
 // Take one draw on the audio clock. Give every design a turn even on
 // an unchanging input, and never repeat across the end of a round.
 impl Player {
+    pub(super) fn appearances(&self) -> usize {
+        self.count
+    }
+
     fn enter(&mut self, seed: u64, r: &Rhythm, v: &Voice, h: &Harmony, j: &mut Journey) {
         let mut draw = DefaultHasher::new();
         // Sample the sound once, at the entrance. Two arrangements with
@@ -414,7 +418,7 @@ impl Player {
         let dt = time.dt;
         let dark = r.life < 0.035;
         self.darkness = if dark { self.darkness + dt } else { 0. };
-        let crossing = j.current != j.next || j.descent.active();
+        let crossing = j.current != j.next || j.descent.active() || j.special.is_some();
         let live = (r.life * 2.76).clamp(0., 1.);
         let cue = &mut j.instrument;
         if cue.design != Design::Tide {

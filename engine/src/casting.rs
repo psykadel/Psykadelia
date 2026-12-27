@@ -247,31 +247,39 @@ mod tests {
                 life: 1.,
                 ..Default::default()
             };
-            c.step(
-                &rhythm,
-                &[0.; 128],
-                &Default::default(),
-                &Default::default(),
-                0.01,
-                &mut j,
-            );
+            let advance = |c: &mut Conductor, j: &mut Journey, dt| {
+                c.step(
+                    &rhythm,
+                    &[0.; 128],
+                    &Default::default(),
+                    &Default::default(),
+                    dt,
+                    j,
+                );
+            };
+            advance(&mut c, &mut j, 0.01);
             let mut order = vec![first as u32];
             for _ in 1..WORLDS * 4 {
                 c.reserve = Some(first as u32);
                 c.expiry = 5.;
                 c.length = 99.;
                 c.eligible = 3.;
-                c.step(
-                    &rhythm,
-                    &[0.; 128],
-                    &Default::default(),
-                    &Default::default(),
-                    0.01,
-                    &mut j,
-                );
+                advance(&mut c, &mut j, 0.01);
                 assert!(!order.iter().rev().take(WORLDS / 2).any(|id| *id == j.next));
                 assert_eq!(j.appearance[1] as usize, order.len() / WORLDS);
                 order.push(j.next);
+                // A Special holds the fold. Allow it to finish even in
+                // this accelerated tour that jumps between draws.
+                if j.special.is_some() {
+                    for _ in 0..32 {
+                        advance(&mut c, &mut j, 1.);
+                        if j.special.is_none() {
+                            break;
+                        }
+                    }
+                    assert!(j.special.is_none());
+                    assert_eq!(j.current, *order.last().unwrap());
+                }
                 c.fold(&mut j, 10.);
             }
             for round in order.chunks_exact_mut(WORLDS) {

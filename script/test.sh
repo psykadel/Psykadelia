@@ -32,7 +32,7 @@ case "${1:-}" in
     suite transition_endpoints stereo_lighting room_lighting
     exit ;;
   --motion)
-    suite subpixel_walk instrument_motion
+    suite subpixel_walk instrument_motion special_motion
     exit ;;
   --layout)
     if [[ $OSTYPE == linux* ]]; then echo "Control layout tests require macOS." >&2; exit 2; fi

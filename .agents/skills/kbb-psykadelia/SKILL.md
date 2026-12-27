@@ -1,6 +1,6 @@
 ---
 name: kbb-psykadelia
-description: Improve Psykadelia’s scenes and spectroscope designs together, with equal attention to graphics, psychedelic intensity, visual variety and musical synchronization. Use for autonomous improvement sessions limited by time or remaining Codex quota.
+description: Continuously improve Psykadelia’s scenes and spectroscope designs with equal creative attention, and develop full-screen Specials. Evaluate graphics, psychedelic intensity, visual variety and musical synchronization during autonomous sessions limited by time or remaining Codex quota.
 ---
 
 # Improve Psykadelia
@@ -33,6 +33,15 @@ Judge each area against all four priorities after each round. Compare the same m
 - **Psychedelic intensity.** Use perception research and psychedelic art to experiment with optical illusions, color relationships, geometry, apparent motion and shifting depth. Also draw inspiration from ancient cultures and mythologies. Study a tradition’s art, architecture or stories in context and let the music transform its motifs. Try a labyrinth whose walls unravel into a single thread as a chord resolves, or a figure that becomes its own background as harmonies change. Seek immersion while avoiding harsh flashes, disorientation and fatigue.
 - **Visual variety.** Change how forms move, transform, interact and hand off to each other. Look for repeated silhouettes, rhythms or predictable sequences over long plays. Let familiar motifs return transformed, with room for emergent surprises and quiet passages.
 - **Musical synchronization.** Trace audible events through analysis to pixels. Test precise attacks, melody, instrument separation, phrasing, dynamics, energy, mood and section changes. Compare passages at equal loudness and check whether a different instrument or rhythm produces a distinctly different gesture. Keep the response causal and low latency.
+
+## Develop Specials
+
+Include **Special** alongside scenes and spectroscopes when planning variety. A Special takes the whole screen for a self-contained musical idea. Try a medium or rule the other two categories cannot express. In Ligature, a fish made of ASCII carries recent notes along its fins. Another piece might assemble and dissolve a voxel sculpture from individual chords. Give each its own identity, movement and ending. A recolor or a new skin on an existing instrument adds no new Special.
+
+- Start from the live spectrum. Make different frequencies act on distinct parts of the image. Give attacks an immediate gesture and let sustained notes develop through space or time. Compare equal-loudness inputs, left and right placement, quiet passages and dense music.
+- Count each original once in `Special::ALL`. Keep the independent scene and spectroscope rotations intact. The target share of **appearances** is `20% × min(1, Specials / (scenes + alternate spectroscopes))`. Count the starting scene and fully arrived designs. The underlying mesh, fade frames and variations do not add turns. Check small catalogs, parity and the cap.
+- For close study use `SPECIAL=Ligature SCORE=2 START_FRAME=900 END_FRAME=2100 WIDTH=1280 HEIGHT=800 ./script/replay.sh ligature movie` or substitute the new name. Run `--expression` and `--motion` for every Special. Add a check that isolates how the piece uses the spectrum. Measure its cost with `SPECIAL=Ligature ./script/test.sh --cost`.
+- Inspect an unforced entrance, full hold and return with a reproducible shuffle seed. Keep the README preview current as the catalogs grow. Check silence, Reduce Motion and frame cost through both fades. Keep study controls out of live playback.
 
 ## Repeat until the limit
 

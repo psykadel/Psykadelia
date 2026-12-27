@@ -30,6 +30,10 @@ Play music. Double-click for full screen and press **Esc** to return. On Windows
 
 The spectroscope alternates between a flowing mesh and 30 other designs. Bass expands silver discs, stereo sound twists glowing lines and a music box carries recent notes around its cylinder. After the opening, each design usually holds for about 20 seconds and fades over two seconds. **Reduce Motion** keeps the mesh and one scene on screen and hides the stereo trails.
 
+An occasional **Special** takes over the screen between scenes. The first, [*Ligature*](docs/ligature.png), is a 3D fighting fish made of ASCII. Its tail carries 128 bands of sound, with bass along the bottom and treble at the top. Recent notes drift away as loose letters.
+
+With one Special, expect about one in 1,320 appearances. The share grows to 20% when there are as many Specials as scenes and alternate spectroscopes combined.
+
 To start in full screen, run `.\Psykadelia.exe -fullscreen` on Windows or `open -a Psykadelia --args -fullscreen` on Mac.
 
 Audio stays in memory. Psykadelia never saves recordings. Protected audio and exclusive playback may be unavailable.
@@ -52,13 +56,13 @@ Use `-BuildOnly` to create `dist\Psykadelia-Windows-x64` without launching. Run 
 
 Both builds download Rust into the project. After dependency changes, run `./script/bootstrap.sh` on Mac or `.\script\bootstrap.ps1` on Windows to refresh the offline cache. The Mac build opens `dist/Psykadelia.app`. Run `./script/test.sh` for silent tests.
 
-On Mac or Linux with FFmpeg installed, render 40 seconds of the built-in stereo score *Heliotrope*. Glowing loops over two planets give way to silver discs against a galaxy. Change `SHUFFLE_SEED` to see a different sequence set to the same music.
+On Mac or Linux with FFmpeg installed, preview *Ligature* during 35 seconds of the built-in stereo score *Heliotrope*. This seed brings the Special in at the first scene change.
 
 ```sh
-SCORE=2 OPENING=207 SHUFFLE_SEED=464 WIDTH=640 HEIGHT=400 START_FRAME=0 END_FRAME=2400 ./script/replay.sh preview movie
+SCORE=2 OPENING=207 SHUFFLE_SEED=1475 WIDTH=1280 HEIGHT=800 START_FRAME=600 END_FRAME=2700 ./script/replay.sh preview movie
 ```
 
-The movie appears in `Verification/Loom/preview.mp4`. Omit `SCORE` for a silent render.
+The movie appears in `Verification/Loom/preview.mp4`. Add `SPECIAL=Ligature` to hold the fish on screen for the entire clip.
 
 ## License
 

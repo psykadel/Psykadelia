@@ -1,5 +1,5 @@
 //! Offline-only scene index for the stereo preview films.
-use super::{FPS, WORLDS};
+use super::{Special, FPS, WORLDS};
 use std::io::{self, Write};
 
 const TITLES: [&str; WORLDS] = [
@@ -240,23 +240,27 @@ const TITLES: [&str; WORLDS] = [
 ];
 
 #[derive(Default)]
-pub(super) struct Chapters(Vec<(usize, usize)>);
+pub(super) struct Chapters(Vec<(usize, &'static str)>);
 
 impl Chapters {
-    pub(super) fn observe(&mut self, frame: usize, id: usize) {
-        if self.0.last().map(|x| x.1) != Some(id) {
-            self.0.push((frame, id));
+    pub(super) fn observe(&mut self, frame: usize, id: usize, special: Option<Special>) {
+        let title = match special {
+            Some(Special::Ligature) => "Special — Ligature",
+            None => TITLES[id],
+        };
+        if self.0.last().map(|x| x.1) != Some(title) {
+            self.0.push((frame, title));
         }
     }
 
     pub(super) fn write(&self, frames: usize, mut output: impl Write) -> io::Result<()> {
         writeln!(output, ";FFMETADATA1")?;
-        for (i, &(start, id)) in self.0.iter().enumerate() {
+        for (i, &(start, title)) in self.0.iter().enumerate() {
             let end = self.0.get(i + 1).map_or(frames, |x| x.0);
             writeln!(
                 output,
                 "[CHAPTER]\nTIMEBASE=1/{FPS}\nSTART={start}\nEND={end}\ntitle={}",
-                TITLES[id]
+                title
             )?;
         }
         Ok(())
@@ -275,7 +279,7 @@ fn every_world_has_a_distinct_chapter_title() {
 fn index_keeps_reprises_and_ends_at_the_last_sample() {
     let mut c = Chapters::default();
     for (i, id) in [47, 47, 47, 9, 9, 47].into_iter().enumerate() {
-        c.observe(i, id);
+        c.observe(i, id, None);
     }
     let mut text = vec![];
     c.write(6, &mut text).unwrap();
@@ -288,4 +292,18 @@ fn index_keeps_reprises_and_ends_at_the_last_sample() {
     ] {
         assert!(file.contains(marker));
     }
+}
+
+#[test]
+fn hidden_crossing_does_not_split_a_special() {
+    let mut c = Chapters::default();
+    c.observe(0, 0, None);
+    c.observe(4, 0, Some(Special::Ligature));
+    c.observe(7, 1, Some(Special::Ligature));
+    c.observe(10, 1, None);
+    let mut text = Vec::new();
+    c.write(14, &mut text).unwrap();
+    let file = String::from_utf8(text).unwrap();
+    assert_eq!(file.matches("[CHAPTER]").count(), 3);
+    assert!(file.contains("START=4\nEND=10\ntitle=Special — Ligature"));
 }
