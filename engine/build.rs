@@ -37,8 +37,20 @@ fn main() {
         ico.extend_from_slice(png);
     }
     fs::write(out.join("app.ico"), ico).unwrap();
-    fs::copy(manifest, out.join("app.manifest")).unwrap();
-    let version = env!("CARGO_PKG_VERSION");
+    println!("cargo:rerun-if-env-changed=PSYKADELIA_VERSION");
+    let version =
+        env::var("PSYKADELIA_VERSION").unwrap_or_else(|_| env!("CARGO_PKG_VERSION").into());
+    assert!(
+        version.split('.').count() == 3
+            && version.split('.').all(|part| part.parse::<u16>().is_ok()),
+        "Expected version X.Y.Z"
+    );
+    let template = fs::read_to_string(manifest).unwrap();
+    fs::write(
+        out.join("app.manifest"),
+        template.replace("@VERSION@", &version),
+    )
+    .unwrap();
     let numbers = version.replace('.', ",");
     fs::write(
         out.join("app.rc"),

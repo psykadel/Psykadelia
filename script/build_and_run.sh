@@ -22,6 +22,16 @@ if [[ $OSTYPE == linux* ]]; then
   exit
 fi
 if [[ ! -x "$CARGO_HOME/bin/cargo" ]]; then ./script/bootstrap.sh; fi
+version="${PSYKADELIA_VERSION:-}"
+if [[ -z "$version" && -e .git ]]; then
+  tag="$(git describe --tags --match 'v[0-9]*.[0-9]*.[0-9]*' --exclude '*-*' --exclude '*+*' --abbrev=0 2>/dev/null || true)"
+  version="${tag#v}"
+fi
+if [[ -z "$version" ]]; then
+  version="$(cargo_local pkgid --offline --locked -p tide)"
+  version="${version##*[@#]}"
+fi
+[[ "$version" =~ ^[0-9]+[.][0-9]+[.][0-9]+$ ]] || { echo "Expected version X.Y.Z" >&2; exit 1; }
 app="$PWD/dist/Psykadelia.app"
 if [[ "$mode" != --build ]]; then
   # Only close our own running bundle, via the app's normal termination path.
@@ -48,7 +58,10 @@ if [[ "$mode" != --debug ]]; then
   xcrun strip -S "$app/Contents/MacOS/Psykadelia"
 fi
 touch .tools/linked.a
-cp Resources/Info.plist "$app/Contents/"
+plist="$app/Contents/Info.plist"
+cp Resources/Info.plist "$plist"
+plutil -insert CFBundleShortVersionString -string "$version" "$plist"
+plutil -insert CFBundleVersion -string "$version" "$plist"
 if [[ -e Resources/AppIcon.icns ]]; then cp Resources/AppIcon.icns "$app/Contents/Resources/"; fi
 cp LICENSE "$app/Contents/Resources/LICENSE.txt"
 cp THIRD_PARTY_NOTICES.txt "$app/Contents/Resources/"

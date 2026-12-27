@@ -32,6 +32,7 @@ case "$mode" in
       -frames:v 1 -q:v 2 "$output/$name.jpg"
     if [[ "$name" == gallery && "${UPDATE_SCREENSHOTS:-0}" == 1 ]]; then
       mkdir -p docs
+      cp "$output/$name.jpg" docs/gallery.jpg
       # Canticle, Karst, Theia and Velodrome from the gallery run.
       cat "${frames[14]}" "${frames[162]}" "${frames[207]}" "${frames[232]}" |
         ffmpeg -nostdin -v error -y -f rawvideo -pixel_format bgra \

@@ -21,7 +21,7 @@ let space = CGColorSpace(name: CGColorSpace.sRGB)!
 let canvas = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
                       bytesPerRow: 4 * width, space: space,
                       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
-let output = URL(fileURLWithPath: "Verification/Loom/response.jpg")
+let output = URL(fileURLWithPath: "docs/response.jpg")
 
 func ink(_ rgb: Int) -> NSColor {
     let channel = { (n: Int) -> CGFloat in CGFloat((rgb >> n) & 255) / 255 }

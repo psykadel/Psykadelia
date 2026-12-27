@@ -4,14 +4,20 @@ Use native PowerShell, the Visual Studio C++ tools and Windows SDK. Set `$helper
 
 ## Build from the pinned commit
 
-Export the commit to a fresh directory. In **that export only**, set the `tide` package version in `engine/Cargo.toml` and its matching package entry in `engine/Cargo.lock` to `X.Y.Z`. Set `assemblyIdentity` in `Resources/windows.manifest` to `X.Y.Z.0`. The Windows resource compiler takes both product and file versions from Cargo. Preserve every dependency version and checksum. Never stamp the working checkout.
+Export the commit to a fresh directory. Set `PSYKADELIA_VERSION` from the selected tag for the build. The resource compiler uses it for the manifest, product and file versions. Leave the source files and lockfile unchanged.
 
 Run from the export root. Use `script\bootstrap.ps1` for the pinned local toolchain if needed.
 
 ```powershell
 $ErrorActionPreference = 'Stop'
 $env:TIDE_SHADER_DIR = $null
-.\script\build_and_run.ps1 -BuildOnly
+$previousVersion = $env:PSYKADELIA_VERSION
+try {
+    $env:PSYKADELIA_VERSION = $tag.Substring(1)
+    .\script\build_and_run.ps1 -BuildOnly
+} finally {
+    $env:PSYKADELIA_VERSION = $previousVersion
+}
 if ($LASTEXITCODE) { throw 'Build failed' }
 $folder = Join-Path $PWD 'dist\Psykadelia-Windows-x64'
 ```

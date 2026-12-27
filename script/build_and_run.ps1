@@ -1,7 +1,16 @@
 param([switch]$BuildOnly, [switch]$Synthetic, [switch]$Diagnostics, [switch]$Fullscreen)
 . "$PSScriptRoot\env.ps1"
 if (-not (Test-Path -LiteralPath $cargo)) { & "$PSScriptRoot\bootstrap.ps1" }
-Invoke-PsykadeliaCargo build --manifest-path $manifest --release --locked --offline --features windows-app --bin Psykadelia
+$originalVersion = $env:PSYKADELIA_VERSION
+try {
+    if (-not $originalVersion -and (Test-Path "$root\.git") -and (Get-Command git -ErrorAction SilentlyContinue)) {
+        $localTag = git -C $root describe --tags --match 'v[0-9]*.[0-9]*.[0-9]*' --exclude '*-*' --exclude '*+*' --abbrev=0 --always
+        if ($localTag -match '^v([0-9]+\.[0-9]+\.[0-9]+)$') { $env:PSYKADELIA_VERSION = $Matches[1] }
+    }
+    Invoke-PsykadeliaCargo build --manifest-path $manifest --release --locked --offline --features windows-app --bin Psykadelia
+} finally {
+    $env:PSYKADELIA_VERSION = $originalVersion
+}
 
 $folder = Join-Path $root 'dist\Psykadelia-Windows-x64'
 New-Item -ItemType Directory -Path $folder -Force | Out-Null

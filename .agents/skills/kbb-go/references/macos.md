@@ -4,9 +4,9 @@ Build on Apple silicon. Use `Psykadelia-vX.Y.Z-macOS-Universal.dmg`.
 
 ## Build the Universal app
 
-- Use clean exports of the pinned SHA for each architecture. Run `./script/bootstrap.sh` in each export before offline builds. In the native export run `./script/build_and_run.sh --build`.
-- The current `script/package.sh` only makes an arm64 ZIP. Use the pinned project-local Rust toolchain from `script/env.sh`. Add the `x86_64-apple-darwin` target to the isolated build if needed. Build locked release libraries for each architecture. SwiftPM links `engine/target/release/libtide.a`, so place the matching library there in each export before building Swift and the C bridge. For Intel use `swift build -c release --triple x86_64-apple-macosx14.2`, adjusting the minimum OS if it changes.
-- Strip debug paths, merge the executables with `lipo -create`, and set the bundle short version to `X.Y.Z`. Include the icon, license, third-party notices and Rust library notices as in `script/build_and_run.sh`. Check every Mach-O for arm64 and x86_64 with `lipo -archs` and inspect linked libraries for both architectures.
+- Use clean exports of the pinned SHA for each architecture. Run `./script/bootstrap.sh` in each export before offline builds. In the native export run `PSYKADELIA_VERSION=X.Y.Z ./script/build_and_run.sh --build` with the selected release version.
+- Use the pinned project-local Rust toolchain from `script/env.sh`. Add the `x86_64-apple-darwin` target to the isolated build if needed. Build locked release libraries for each architecture. SwiftPM links `engine/target/release/libtide.a`, so place the matching library there in each export before building Swift and the C bridge. For Intel use `swift build -c release --triple x86_64-apple-macosx14.2`, adjusting the minimum OS if it changes.
+- Strip debug paths, merge the executables with `lipo -create`, and verify that both bundle version fields match `X.Y.Z`. Include the icon, license, third-party notices and Rust library notices as in `script/build_and_run.sh`. Check every Mach-O for arm64 and x86_64 with `lipo -archs` and inspect linked libraries for both architectures.
 
 ## Sign and package
 

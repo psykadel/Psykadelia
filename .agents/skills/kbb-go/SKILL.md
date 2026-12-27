@@ -9,7 +9,7 @@ One invocation publishes the reviewed source changes, ships **this computer's pl
 
 An explicit `$kbb-go` release invocation authorizes committing the reviewed release changes on `main` and pushing them to `origin/main` in `psykadel/Psykadelia`. A release invocation or direct publish request authorizes this platform's tag, upload, release notes, publication and verified local update, including adding a missing package to a matching live release. Creating, editing, reviewing or previewing the skill alone authorizes none of those writes. Leave repository visibility and CI settings alone.
 
-Read `AGENTS.md`. Detect the native host and follow only its guide. Build locally. Limit validation to installer integrity and scanning for credentials, personal information and accidental files. Do not run test suites or launch Psykadelia for validation, including on reuse.
+Read `AGENTS.md`. Detect the native host and follow only its guide. Build locally. Review the README before publishing. Limit build validation to installer integrity and scanning for credentials, personal information and accidental files. Do not run test suites or launch Psykadelia for validation, including on reuse.
 
 | Host | Guide | Native asset |
 | --- | --- | --- |
@@ -17,6 +17,14 @@ Read `AGENTS.md`. Detect the native host and follow only its guide. Build locall
 | macOS on Apple silicon | [macOS](references/macos.md) | `Psykadelia-vX.Y.Z-macOS-Universal.dmg` |
 
 Stop on an unsupported host. Use the current skill's helpers and clean exports of the pinned source. Require the native build inputs in that commit. Never mix local work into a release. Use an authenticated GitHub CLI. If `gh` is missing on Windows, use the official `cli/cli` Windows amd64 ZIP verified against the release checksums under `.tools` and add its binary directory to this process's PATH only. Never print credentials.
+
+## Review the README first
+
+Before staging, committing, pushing, building or reusing a release, read the proposed `README.md` and compare it with the source and live GitHub releases. Check both platforms’ requirements, install steps, control labels, accessibility settings, feature counts and build commands. Check that relative links and images resolve in the proposed commit. Flag features that only exist in source or on one platform.
+
+Use the paginated release list below to find the highest stable version with each platform’s exact uploaded asset. Link to its release page so readers can see installation notes and checksums. Use one combined link when both versions match, otherwise use separate versioned Windows and macOS links. Never assume the newest release includes both packages.
+
+If anything is inaccurate or missing, show the discrepancy and suggest specific wording or links before proceeding. Keep suggestions separate from the release changes unless the user has authorized README edits. If everything checks out, say so briefly. After publication, recheck the live assets and suggest any newly needed link change. Do not advertise unpublished packages.
 
 ## Prepare and publish the source
 
@@ -38,7 +46,7 @@ Stop on an unsupported host. Use the current skill's helpers and clean exports o
 | This host has releasable changes on a newer SHA | **Publish** a new version from the pinned SHA. |
 | No releasable changes here | **Reuse** the latest stable native package even if a newer release only serves the other OS. If none exists, report that and leave the installation alone. |
 
-For a new tag, bump from the highest stable version across both systems. Use MAJOR for breaking changes, MINOR for compatible features or PATCH for compatible fixes. Take the highest applicable bump and reset lower fields to zero. Reconcile product history, `Resources/Info.plist` and `engine/Cargo.toml` for the first release. Never move a tag. Check all tags, drafts and prereleases for collisions. Resume only this platform's matching interrupted attempt. If an unrelated draft or tag reserves the number, use the next unused patch. Never publish someone else's draft.
+For a new tag, bump from the highest stable version across both systems. Use MAJOR for breaking changes, MINOR for compatible features or PATCH for compatible fixes. Take the highest applicable bump and reset lower fields to zero. Reconcile product history and `engine/Cargo.toml` for the first release. Never move a tag. Check all tags, drafts and prereleases for collisions. Resume only this platform's matching interrupted attempt. If an unrelated draft or tag reserves the number, use the next unused patch. Never publish someone else's draft.
 
 Keep `TAG` as `vX.Y.Z` for Git, version comparisons and package filenames. Prefix the GitHub release `TITLE` with the OS, as in `Windows v2.1.0` or `macOS v2.1.0`. When both packages ship together, use `Windows & macOS v2.1.0`. Leave older version-only titles unchanged on reuse.
 

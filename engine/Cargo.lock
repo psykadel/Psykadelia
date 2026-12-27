@@ -1942,7 +1942,7 @@ dependencies = [
 
 [[package]]
 name = "tide"
-version = "2.0.0"
+version = "2.10.0"
 dependencies = [
  "bytemuck",
  "crossbeam-queue",

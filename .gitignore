@@ -1,20 +1,11 @@
 .tools/
 .build/
 .swiftpm/
+/.codex/
 dist/
 engine/target/
 .DS_Store
-# Keep local diagnostic output and exports out of Git, except the README images.
-/Verification/**/*.log
-/Verification/**/*.mp4
-/Verification/**/*.jpg
-/Verification/**/*.png
-/Verification/**/SHA256SUMS
-!/Verification/Upgrade/after.png
-!/Verification/Upgrade/comparison.png
-!/Verification/Dream/gallery.jpg
-!/Verification/Loom/gallery.jpg
-!/Verification/Loom/response.jpg
+/Verification/
 
 # Developer machines, local credentials and signing materials
 .vscode/
