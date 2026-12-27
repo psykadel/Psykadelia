@@ -16,8 +16,9 @@ case "${1:-}" in
       arrangement_lab tempo_changes studio::listening:: layered_attacks attack_support
     exit ;;
   --graphics)
-    suite first_light onset_pixels clock_seams event_to_frame \
-      background_compilation cancel_startup musical_reach sculpture_projection currents_follow_only_submitted_frames stereo_wave_overlay
+    suite first_light live_atlas onset_pixels clock_seams event_to_frame \
+      background_compilation cancel_startup musical_reach instrument_response instrument_pitch \
+      instrument_geometry sculpture_projection currents_follow_only_submitted_frames stereo_wave_overlay
     exit ;;
   --cost|--pairs)
     export COST_SOURCE=1 COST_PAIRS=0 COUNT="${COUNT:-80}"
@@ -31,7 +32,7 @@ case "${1:-}" in
     suite transition_endpoints stereo_lighting room_lighting
     exit ;;
   --motion)
-    suite subpixel_walk
+    suite subpixel_walk instrument_motion
     exit ;;
   --layout)
     if [[ $OSTYPE == linux* ]]; then echo "Control layout tests require macOS." >&2; exit 2; fi

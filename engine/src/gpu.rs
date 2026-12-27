@@ -1,7 +1,12 @@
 //! Device-independent visual pass. Only the host creates the presentation surface.
-use crate::analysis::{Music, BANDS, ROWS, SCOPE};
+use crate::analysis::{HistoryStamp, Music, BANDS, ROWS, SCOPE};
+use crate::choreography::spectroscope::Design;
 #[path = "currents.rs"]
 mod currents;
+#[path = "geodesics.rs"]
+mod geodesics;
+#[path = "instruments.rs"]
+mod instruments;
 #[path = "models.rs"]
 mod models;
 #[cfg(test)]
@@ -20,6 +25,8 @@ pub const FORMAT: TextureFormat = TextureFormat::Bgra8Unorm;
 // The compute stage writes one position per node, shared by all adjoining
 // line segments. No geometry readback.
 const LOCAL_LIGHTS: u32 = 4816;
+// The middle population in particle() drifts independently of the mesh.
+const AMBIENT_STARS: std::ops::Range<u32> = 1472..2400;
 const GROTTO_LIGHTS: u32 = 12288;
 const MEDUSA_LIGHTS: u32 = 12288;
 const NACRE_LIGHTS: u32 = 24576;
@@ -39,6 +46,7 @@ const ROW_COUNT: u32 = SEA_ROWS + IRIS_ROWS;
 const SEA_STEPS: u32 = 384;
 const IRIS_STEPS: u32 = SEA_STEPS;
 const LONGITUDES: u32 = 32;
+const PLUME_SPANS: [f32; 3] = [0.401, 0.317, 0.217];
 // Give each sculpture its own range of GPU instance IDs. A flock and a
 // single object then use the same vertex layout and one draw each.
 const MODEL_INSTANCES: u32 = 1024;
@@ -179,9 +187,107 @@ const BACKGROUNDS: [&str; crate::choreography::WORLDS - 5] = [
     "aerostat",
     "plasma",
     "ophanim",
+    "prominence",
+    "cenote",
+    "rosette",
+    "oxbow",
+    "sarus",
+    "lenticular",
+    "pappus",
+    "noctiluca",
+    "janus",
+    "monsoon",
+    "rime",
+    "parallax",
+    "blackwater",
+    "caravan",
+    "millefiori",
+    "cordillera",
+    "vernation",
+    "tachyon",
+    "moirai",
+    "skybridge",
+    "siphonophore",
+    "limelight",
+    "anubis",
+    "chromatogram",
+    "karst",
+    "counterphase",
+    "alkahest",
+    "shoal",
+    "myriapod",
+    "dichroic",
+    "windhorse",
+    "hypostyle",
+    "dewpoint",
+    "raster",
+    "salinas",
+    "thalassa",
+    "triskelion",
+    "bengal",
+    "wayfinder",
+    "azimuth",
+    "sarabande",
+    "cataract",
+    "interlock",
+    "psaltery",
+    "lamassu",
+    "kintsugi",
+    "votive",
+    "phosphene",
+    "orchid",
+    "umbra",
+    "liftoff",
+    "odeon",
+    "isochron",
+    "chameleon",
+    "ebru",
+    "interchange",
+    "basalt",
+    "kelir",
+    "cantor",
+    "palimpsest",
+    "cadenza",
+    "foundry",
+    "tenement",
+    "alpenglow",
+    "zoetrope",
+    "anamorph",
+    "belfry",
+    "jacquard",
+    "mantis",
+    "theia",
+    "flotilla",
+    "helianthus",
+    "polder",
+    "afterturn",
+    "atta",
+    "alembic",
+    "pelagos",
+    "doublet",
+    "accretion",
+    "interferometer",
+    "naja",
+    "lierne",
+    "ignition",
+    "talbot",
+    "torii",
+    "kaleidocycle",
+    "tyrant",
+    "gerris",
+    "thermal",
+    "ouchi",
+    "chankillo",
+    "turbofan",
+    "sepia",
+    "karman",
+    "velodrome",
+    "anabasis",
 ];
 const BACKDROPS: usize = BACKGROUNDS.len();
-const ATLAS_BYTES: u64 = ((ROWS + 1) * (BANDS * 8 + 16) + SCOPE * 8) as u64;
+const ROW_BYTES: usize = BANDS * 8 + 16;
+const WAVE_OFFSET: u64 = ((ROWS + 1) * ROW_BYTES) as u64;
+const ATLAS_BYTES: u64 = WAVE_OFFSET + (SCOPE * 8) as u64;
 
 fn active_form(music: &Music, style: Style) -> [f32; 4] {
     let j = &music.journey;
@@ -201,17 +307,18 @@ fn frame_fit([a, b, mix, _]: [f32; 4], width: u32, height: u32) -> f32 {
         return 1.;
     }
     let inset = |id: f32| match id as u32 {
-        0 | 28 => 0.18,
-        8 | 19 | 25 | 40 | 44 => 0.13,
+        0 | 28 | 157 | 173 | 181 => 0.18,
+        8 | 19 | 25 | 40 | 44 | 148 | 158 | 160 | 175 | 177 | 182 | 183 | 186 | 199 | 202 | 204
+        | 209 | 212 | 215 | 219 | 220 | 223 | 225 | 229 | 231 => 0.13,
         24 => 0.295,
-        29 | 31 => 0.217,
+        29 | 31 | 142 | 144 | 154 | 164 | 178 | 191 | 195 | 206 | 214 | 218 | 224 | 230 => 0.217,
         35 | 120 => 0.271,
         36 | 94 | 103 => 0.179,
         45 => 0.298,
         47 | 72 | 75 | 80 | 87 | 90 | 100 | 101 | 102 | 106 | 108 | 114 | 118 | 122 | 125 | 126
-        | 127 | 128 | 130 | 132 | 133 | 135 | 137 => 0.311,
+        | 127 | 128 | 130 | 132 | 133 | 135 | 137 | 150 | 166 | 168 | 190 => 0.311,
         48 | 50 | 54 | 64 | 67 | 68 | 71 | 76 | 117 => 0.241,
-        57 => 0.292,
+        57 | 140 => 0.292,
         53 | 85 | 93 | 97 | 111 => 0.386,
         _ => 0.,
     };
@@ -230,9 +337,13 @@ fn backdrop(id: f32) -> f32 {
 fn shader_source() -> String {
     // One list supplies both embedded production sources and the optional
     // hot-reload studio. A normal app never reads shader files from disk.
-    let mut text=format!(
-        "const STEPS = {SEA_STEPS}u;\nconst ROWS = {SEA_ROWS}u;\nconst ORBITS = {IRIS_ROWS}u;\nconst LONGITUDES = {LONGITUDES}u;\nconst MODEL_INSTANCES = {MODEL_INSTANCES}u;\n"
+    let [bass, snare, metal] = PLUME_SPANS;
+    let mut text = format!(
+        "const STEPS = {SEA_STEPS}u;\nconst ROWS = {SEA_ROWS}u;\nconst ORBITS = {IRIS_ROWS}u;\n\
+         const LONGITUDES = {LONGITUDES}u;\nconst MODEL_INSTANCES = {MODEL_INSTANCES}u;\n\
+         const PLUME_SPANS = vec3f({bass},{snare},{metal});\n"
     );
+    text.push_str(&instruments::declarations());
     #[cfg(test)]
     let dir = std::env::var_os("TIDE_SHADER_DIR");
     macro_rules! include_shader {
@@ -257,6 +368,15 @@ fn shader_source() -> String {
         "dreamstate.wgsl",
         "currents.wgsl",
         "waves.wgsl",
+        "instruments.wgsl",
+        "jewelry.wgsl",
+        "phosphor.wgsl",
+        "shells.wgsl",
+        "dust.wgsl",
+        "kinetic.wgsl",
+        "fabric.wgsl",
+        "structures.wgsl",
+        "encore.wgsl",
         "nature.wgsl",
         "sculpture.wgsl",
         "traces.wgsl",
@@ -393,10 +513,107 @@ fn shader_source() -> String {
         "worlds/aerostat.wgsl",
         "worlds/plasma.wgsl",
         "worlds/ophanim.wgsl",
+        "worlds/prominence.wgsl",
+        "worlds/cenote.wgsl",
+        "worlds/rosette.wgsl",
+        "worlds/oxbow.wgsl",
+        "worlds/sarus.wgsl",
+        "worlds/lenticular.wgsl",
+        "worlds/pappus.wgsl",
+        "worlds/noctiluca.wgsl",
+        "worlds/janus.wgsl",
+        "worlds/monsoon.wgsl",
+        "worlds/rime.wgsl",
+        "worlds/parallax.wgsl",
+        "worlds/blackwater.wgsl",
+        "worlds/caravan.wgsl",
+        "worlds/millefiori.wgsl",
+        "worlds/cordillera.wgsl",
+        "worlds/vernation.wgsl",
+        "worlds/tachyon.wgsl",
+        "worlds/moirai.wgsl",
+        "worlds/skybridge.wgsl",
+        "worlds/siphonophore.wgsl",
+        "worlds/limelight.wgsl",
+        "worlds/anubis.wgsl",
+        "worlds/chromatogram.wgsl",
+        "worlds/karst.wgsl",
+        "worlds/counterphase.wgsl",
+        "worlds/alkahest.wgsl",
+        "worlds/shoal.wgsl",
+        "worlds/myriapod.wgsl",
+        "worlds/dichroic.wgsl",
+        "worlds/windhorse.wgsl",
+        "worlds/hypostyle.wgsl",
+        "worlds/dewpoint.wgsl",
+        "worlds/raster.wgsl",
+        "worlds/salinas.wgsl",
+        "worlds/thalassa.wgsl",
+        "worlds/triskelion.wgsl",
+        "worlds/bengal.wgsl",
+        "worlds/wayfinder.wgsl",
+        "worlds/azimuth.wgsl",
+        "worlds/sarabande.wgsl",
+        "worlds/cataract.wgsl",
+        "worlds/interlock.wgsl",
+        "worlds/psaltery.wgsl",
+        "worlds/lamassu.wgsl",
+        "worlds/kintsugi.wgsl",
+        "worlds/votive.wgsl",
+        "worlds/phosphene.wgsl",
+        "worlds/orchid.wgsl",
+        "worlds/umbra.wgsl",
+        "worlds/liftoff.wgsl",
+        "worlds/odeon.wgsl",
+        "worlds/isochron.wgsl",
+        "worlds/chameleon.wgsl",
+        "worlds/ebru.wgsl",
+        "worlds/interchange.wgsl",
+        "worlds/basalt.wgsl",
+        "worlds/kelir.wgsl",
+        "worlds/cantor.wgsl",
+        "worlds/palimpsest.wgsl",
+        "worlds/cadenza.wgsl",
+        "worlds/foundry.wgsl",
+        "worlds/tenement.wgsl",
+        "worlds/alpenglow.wgsl",
+        "worlds/zoetrope.wgsl",
+        "worlds/anamorph.wgsl",
+        "worlds/belfry.wgsl",
+        "worlds/jacquard.wgsl",
+        "worlds/mantis.wgsl",
+        "worlds/theia.wgsl",
+        "worlds/flotilla.wgsl",
+        "worlds/helianthus.wgsl",
+        "worlds/polder.wgsl",
+        "worlds/afterturn.wgsl",
+        "worlds/atta.wgsl",
+        "worlds/alembic.wgsl",
+        "worlds/pelagos.wgsl",
+        "worlds/doublet.wgsl",
+        "worlds/accretion.wgsl",
+        "worlds/interferometer.wgsl",
+        "worlds/naja.wgsl",
+        "worlds/lierne.wgsl",
+        "worlds/ignition.wgsl",
+        "worlds/talbot.wgsl",
+        "worlds/torii.wgsl",
+        "worlds/kaleidocycle.wgsl",
+        "worlds/tyrant.wgsl",
+        "worlds/gerris.wgsl",
+        "worlds/thermal.wgsl",
+        "worlds/ouchi.wgsl",
+        "worlds/chankillo.wgsl",
+        "worlds/turbofan.wgsl",
+        "worlds/sepia.wgsl",
+        "worlds/karman.wgsl",
+        "worlds/velodrome.wgsl",
+        "worlds/anabasis.wgsl",
     );
     text
 }
-const NODES: u32 = (SEA_STEPS + 1) * SEA_ROWS + (IRIS_STEPS + 1) * IRIS_ROWS;
+const SHEET_NODES: u32 = (SEA_STEPS + 1) * SEA_ROWS;
+const NODES: u32 = SHEET_NODES + (IRIS_STEPS + 1) * IRIS_ROWS;
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
 pub struct Style {
@@ -481,11 +698,38 @@ struct Scene {
     currents: [[f32; 4]; 3],
     waves: [f32; 4],
     room: RoomLight,
+    solo: [f32; 4],
+    framing: [f32; 4],
     clouds: [u32; 4],
+    strikes: [u32; 4],
     // Also consumed as DrawIndirectArgs. Keep it in the same queue write
     // as the scene, after acquiring the newest complete analysis snapshot.
+    plumes: [u32; 4],
     particles: [u32; 4],
 }
+
+// Preserve the order and original IDs of the surviving strikes. Each one
+// owns 64 filaments, all with the same duration and velocity.
+fn plume_draw(marks: &[[f32; 4]; 6], motion: f32) -> ([u32; 4], [u32; 4]) {
+    let mut slots = [0; 4];
+    let mut count = 0;
+    if motion >= 0.5 {
+        for (group, span) in PLUME_SPANS.into_iter().enumerate() {
+            for i in 0..4 {
+                let age = marks[group * 2][i];
+                let velocity = marks[group * 2 + 1][i];
+                // Leave the exact floating point cutoff to the shader.
+                if velocity <= 0. || age > span + 0.00001 {
+                    continue;
+                }
+                slots[count / 4] |= (group as u32 * 4 + i as u32) << (8 * (count % 4));
+                count += 1;
+            }
+        }
+    }
+    (slots, [2 * 19, count as u32 * 64, 0, 0])
+}
+
 /// Two non-overlapping ranges in the same draw. A scene never pays for
 /// another's particles unless the two are actually dissolving together.
 fn cloud_draw(form: [f32; 4]) -> ([u32; 4], [u32; 4]) {
@@ -546,6 +790,7 @@ struct Targets {
     clock: currents::Clock,
     fields: [TextureView; 2],
     waves: waves::Targets,
+    stage: Option<instruments::Stage>,
     transport: [BindGroup; 2],
     dream: [BindGroup; 2],
     diffuse: BindGroup,
@@ -557,8 +802,8 @@ pub struct SpectralTide {
     worlds: [RenderPipeline; BACKDROPS],
     materials: BindGroup,
     models: models::Models,
-    weave: ComputePipeline,
-    build: BindGroup,
+    weave: [ComputePipeline; 2],
+    build: [BindGroup; 2],
     film: RenderPipeline,
     film_inputs: BindGroup,
     trace: RenderPipeline,
@@ -572,16 +817,21 @@ pub struct SpectralTide {
     diffuse: RenderPipeline,
     currents: RenderPipeline,
     waves: waves::Pipelines,
+    instruments: instruments::Pipelines,
     quill: RenderPipeline,
     pen: BindGroup,
     dreamstate: RenderPipeline,
     compose: RenderPipeline,
     scene: Buffer,
     music: Buffer,
+    // The cursor belongs to this GPU buffer, even if the visual moves
+    // between renderers. Keep the shared Visual::upload interface.
+    uploaded: std::sync::Mutex<HistoryStamp>,
     input: BindGroup,
     sampler: Sampler,
     reliefs: TextureView,
     targets: Option<Targets>,
+    effects_ready: bool,
     #[cfg(test)]
     points: Buffer,
     #[cfg(test)]
@@ -589,6 +839,9 @@ pub struct SpectralTide {
     // Isolate the trails' contribution in the pixel comparison test.
     #[cfg(test)]
     pub(crate) suppress_wave_overlay: bool,
+    // Expose just the instrument, including only its fixed studio lights.
+    #[cfg(test)]
+    pub(crate) isolate_instrument: bool,
 }
 fn pipeline(
     device: &Device,
@@ -734,6 +987,14 @@ fn material_layout(d: &Device) -> (BindGroupLayout, PipelineLayout) {
                     multisampled: false,
                 },
             ),
+            resource(
+                18,
+                BindingType::Texture {
+                    sample_type: TextureSampleType::Float { filterable: false },
+                    view_dimension: TextureViewDimension::D2,
+                    multisampled: false,
+                },
+            ),
         ],
     });
     let layout = d.create_pipeline_layout(&PipelineLayoutDescriptor {
@@ -751,27 +1012,42 @@ fn material_inputs(
     music: &Buffer,
     projections: &TextureView,
 ) -> BindGroup {
-    let tile = d
-        .create_texture_with_data(
+    let table = |label, width, height, format, data: &[u8]| {
+        d.create_texture_with_data(
             queue,
             &TextureDescriptor {
-                label: Some("Spatial grain"),
+                label: Some(label),
                 size: Extent3d {
-                    width: 256,
-                    height: 256,
+                    width,
+                    height,
                     depth_or_array_layers: 1,
                 },
                 mip_level_count: 1,
                 sample_count: 1,
                 dimension: TextureDimension::D2,
-                format: TextureFormat::Rg8Unorm,
+                format,
                 usage: TextureUsages::TEXTURE_BINDING,
                 view_formats: &[],
             },
             Default::default(),
-            &lattice(),
+            data,
         )
-        .create_view(&Default::default());
+        .create_view(&Default::default())
+    };
+    let tile = table(
+        "Spatial grain",
+        256,
+        256,
+        TextureFormat::Rg8Unorm,
+        &lattice(),
+    );
+    let orbits = table(
+        "Schwarzschild light paths",
+        geodesics::WIDTH,
+        geodesics::HEIGHT,
+        TextureFormat::Rgba32Float,
+        bytemuck::cast_slice(&geodesics::paths()),
+    );
     let repeat = d.create_sampler(&SamplerDescriptor {
         label: Some("Seamless grain"),
         address_mode_u: AddressMode::Repeat,
@@ -804,6 +1080,10 @@ fn material_inputs(
                 binding: 11,
                 resource: BindingResource::TextureView(projections),
             },
+            BindGroupEntry {
+                binding: 18,
+                resource: BindingResource::TextureView(&orbits),
+            },
         ],
     })
 }
@@ -819,7 +1099,6 @@ impl SpectralTide {
         let trace = pipeline(d, &stages, "trace", "filament", FORMAT, true, None);
         let wires = pipeline(d, &stages, "strand", "filament", FORMAT, true, None);
         let plume = pipeline(d, &stages, "eject", "ember", FORMAT, true, None);
-        let accents = pipeline(d, &stages, "spark", "point_light", FORMAT, true, None);
         let downsample = pipeline(d, &stages, "screen", "down", hdr, false, None);
         let diffuse = pipeline(d, &stages, "screen", "diffuse", hdr, false, None);
         let currents = pipeline(
@@ -850,7 +1129,11 @@ impl SpectralTide {
         let music = d.create_buffer(&BufferDescriptor {
             label: Some("Spectra"),
             size: ATLAS_BYTES,
-            usage: BufferUsages::STORAGE | BufferUsages::COPY_DST,
+            usage: if cfg!(test) {
+                BufferUsages::STORAGE | BufferUsages::COPY_DST | BufferUsages::COPY_SRC
+            } else {
+                BufferUsages::STORAGE | BufferUsages::COPY_DST
+            },
             mapped_at_creation: false,
         });
         let sampler = d.create_sampler(&SamplerDescriptor {
@@ -892,37 +1175,24 @@ impl SpectralTide {
             },
             mapped_at_creation: false,
         });
-        let weave = d.create_compute_pipeline(&ComputePipelineDescriptor {
-            label: Some("Spectrum to geometry"),
-            layout: None,
-            module: &stages["weave"],
-            entry_point: Some("weave"),
-            compilation_options: Default::default(),
-            cache: None,
-        });
-        let build = d.create_bind_group(&BindGroupDescriptor {
-            label: Some("Weave"),
-            layout: &weave.get_bind_group_layout(0),
-            entries: &[
-                BindGroupEntry {
-                    binding: 0,
-                    resource: scene.as_entire_binding(),
-                },
-                BindGroupEntry {
-                    binding: 1,
-                    resource: music.as_entire_binding(),
-                },
-                BindGroupEntry {
-                    binding: 5,
-                    resource: points.as_entire_binding(),
-                },
-            ],
-        });
         // Individual entry points let Metal remove unrelated material code
         // before execution. Only the active pair will be encoded for a frame.
         let (bindings, layout) = material_layout(d);
-        let models = models::Models::new(d, &stages, &scene, &music);
-        let materials = material_inputs(d, queue, &bindings, &scene, &music, &models.projections);
+        // Independent regions of the same point buffer. Keep the two
+        // collections of scene functions out of each other's shaders.
+        let compile_weave = || {
+            ["weave", "orbits"].map(|entry| {
+                d.create_compute_pipeline(&ComputePipelineDescriptor {
+                    label: Some(entry),
+                    layout: None,
+                    module: &stages[entry],
+                    entry_point: Some(entry),
+                    compilation_options: Default::default(),
+                    cache: None,
+                })
+            })
+        };
+        let compile_accents = || pipeline(d, &stages, "spark", "point_light", FORMAT, true, None);
         let compile_world = |entry: &str| {
             pipeline(
                 d,
@@ -934,15 +1204,20 @@ impl SpectralTide {
                 Some(&layout),
             )
         };
-        // Prepare the growing collection in parallel on both Metal and
-        // Direct3D. Keep CPU time for audio and finish every pipeline here
-        // so the first encounter with a scene never waits for compilation.
-        let worlds = {
+        // Start the longest jobs first so the remaining workers can
+        // compile smaller paintings while the mesh and spectroscope load.
+        // Keep the same thread budget for audio. All work finishes here,
+        // before the first frame and before any dependent bindings.
+        let (weave, models, instruments, accents, worlds) = {
             use std::sync::{
                 atomic::{AtomicUsize, Ordering},
                 OnceLock,
             };
             let next = AtomicUsize::new(0);
+            let weave = OnceLock::new();
+            let models = OnceLock::new();
+            let instruments = OnceLock::new();
+            let accents = OnceLock::new();
             let slots = BACKGROUNDS.map(|_| OnceLock::new());
             let threads = std::thread::available_parallelism()
                 .map_or(2, |n| n.get())
@@ -951,16 +1226,63 @@ impl SpectralTide {
             std::thread::scope(|scope| {
                 for _ in 0..threads {
                     scope.spawn(|| loop {
-                        let i = next.fetch_add(1, Ordering::Relaxed);
-                        let Some(entry) = BACKGROUNDS.get(i) else {
-                            break;
-                        };
-                        slots[i].get_or_init(|| compile_world(entry));
+                        match next.fetch_add(1, Ordering::Relaxed) {
+                            0 => {
+                                weave.get_or_init(compile_weave);
+                            }
+                            1 => {
+                                models.get_or_init(|| {
+                                    models::Models::new(d, &stages, &scene, &music)
+                                });
+                            }
+                            2 => {
+                                instruments.get_or_init(|| {
+                                    instruments::Pipelines::new(d, &stages, &scene, &music)
+                                });
+                            }
+                            3 => {
+                                accents.get_or_init(compile_accents);
+                            }
+                            job => {
+                                let i = job - 4;
+                                let Some(entry) = BACKGROUNDS.get(i) else {
+                                    break;
+                                };
+                                slots[i].get_or_init(|| compile_world(entry));
+                            }
+                        }
                     });
                 }
             });
-            slots.map(|slot| slot.into_inner().unwrap())
+            (
+                weave.into_inner().unwrap(),
+                models.into_inner().unwrap(),
+                instruments.into_inner().unwrap(),
+                accents.into_inner().unwrap(),
+                slots.map(|slot| slot.into_inner().unwrap()),
+            )
         };
+        let materials = material_inputs(d, queue, &bindings, &scene, &music, &models.projections);
+        let build = weave.each_ref().map(|pipe| {
+            d.create_bind_group(&BindGroupDescriptor {
+                label: Some("Weave"),
+                layout: &pipe.get_bind_group_layout(0),
+                entries: &[
+                    BindGroupEntry {
+                        binding: 0,
+                        resource: scene.as_entire_binding(),
+                    },
+                    BindGroupEntry {
+                        binding: 1,
+                        resource: music.as_entire_binding(),
+                    },
+                    BindGroupEntry {
+                        binding: 5,
+                        resource: points.as_entire_binding(),
+                    },
+                ],
+            })
+        });
         let input = group(
             d,
             &wires,
@@ -1039,29 +1361,64 @@ impl SpectralTide {
             diffuse,
             currents,
             waves,
+            instruments,
             quill,
             pen,
             dreamstate,
             compose,
             scene,
             music,
+            uploaded: Default::default(),
             input,
             sampler,
             reliefs,
             targets: None,
+            effects_ready: false,
             #[cfg(test)]
             points,
             #[cfg(test)]
             counters: pass_times::Counters::new(d),
             #[cfg(test)]
             suppress_wave_overlay: false,
+            #[cfg(test)]
+            isolate_instrument: false,
         }
     }
+    // Pack the live edge and each historical row in the same format as
+    // AtlasRow. A single mapped transfer covers any contiguous range.
+    fn upload_rows(&self, q: &Queue, m: &Music, rows: std::ops::Range<usize>) {
+        let offset = (rows.start * ROW_BYTES) as u64;
+        let size = BufferSize::new((rows.len() * ROW_BYTES) as u64).unwrap();
+        let mut transfer = q
+            .write_buffer_with(&self.music, offset, size)
+            .expect("music atlas upload");
+        for (i, dst) in rows.zip(transfer.chunks_exact_mut(ROW_BYTES)) {
+            let (level, detail) = if i == 0 {
+                (&m.edge, &m.detail)
+            } else {
+                (&m.history[i - 1], &m.retained[i - 1])
+            };
+            let (values, rest) = dst.split_at_mut(BANDS * 4);
+            let (packed, pitch) = rest.split_at_mut(BANDS * 4);
+            values.copy_from_slice(bytemuck::cast_slice(level));
+            packed.copy_from_slice(bytemuck::cast_slice(detail));
+            pitch.copy_from_slice(bytemuck::cast_slice(&m.pitch_track[i]));
+        }
+    }
+
     /// Test-only probe of the exact vertices consumed by the final native
     /// triangle strip. Production never copies geometry back to the CPU.
     #[cfg(test)]
     pub fn live_contour(&self, d: &Device, queue: &Queue) -> Vec<[f32; 3]> {
-        let size = (SEA_STEPS + 1) as u64 * 48;
+        Self::read_points(d, queue, &self.points, SEA_STEPS as usize + 1)
+            .into_iter()
+            .map(|n| [n[0], n[1], n[7]])
+            .collect()
+    }
+
+    #[cfg(test)]
+    fn read_points(d: &Device, queue: &Queue, src: &Buffer, count: usize) -> Vec<[f32; 12]> {
+        let size = count as u64 * 48;
         let dest = d.create_buffer(&BufferDescriptor {
             label: Some("Spectral response probe"),
             size,
@@ -1069,15 +1426,12 @@ impl SpectralTide {
             mapped_at_creation: false,
         });
         let mut cmd = d.create_command_encoder(&Default::default());
-        cmd.copy_buffer_to_buffer(&self.points, 0, &dest, 0, size);
+        cmd.copy_buffer_to_buffer(src, 0, &dest, 0, size);
         queue.submit([cmd.finish()]);
         dest.slice(..).map_async(MapMode::Read, |r| r.unwrap());
         d.poll(Maintain::Wait);
         let nodes = dest.slice(..).get_mapped_range();
-        let profile = bytemuck::cast_slice::<u8, f32>(&nodes)
-            .chunks_exact(12)
-            .map(|n| [n[0], n[1], n[7]])
-            .collect();
+        let profile = bytemuck::cast_slice(&nodes).to_vec();
         drop(nodes);
         dest.unmap();
         profile
@@ -1100,9 +1454,12 @@ impl SpectralTide {
     ) -> Option<CommandBuffer> {
         let targets = self.targets.as_mut()?;
         let style = frame.style;
+        // Only the submitted encoder counts. A late change of scene can
+        // discard an earlier encoder before it reaches the driver.
+        self.effects_ready |= style.motion >= 0.5;
         targets.clock.advance(music, style, frame.time);
         let j = &music.journey;
-        if style.motion < 0.5 || music.rhythm.life < 0.035 {
+        if !history_enabled(music, style.motion) {
             targets.settled = None;
             return None;
         }
@@ -1243,6 +1600,7 @@ impl SpectralTide {
             clock: currents::Clock::default(),
             fields,
             waves,
+            stage: None,
             transport,
             visions,
             dream,
@@ -1266,7 +1624,12 @@ fn render_pass<'a>(
             view: target,
             resolve_target: None,
             ops: Operations {
-                load: LoadOp::Clear(Color::BLACK),
+                // These full-screen overlays may only need a clear. Both
+                // their light and their opacity must be zero in that case.
+                load: LoadOp::Clear(match label {
+                    "Currents" | "Dreamstate" | "Wave echoes" => Color::TRANSPARENT,
+                    _ => Color::BLACK,
+                }),
                 store: StoreOp::Store,
             },
         })],
@@ -1279,16 +1642,60 @@ fn render_pass<'a>(
     })
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Plan {
+    worlds: [u32; 2],
+    instrument: Design,
+    wires: bool,
+    extra_lights: u32,
+    effects: bool,
+}
+
+fn history_enabled(music: &Music, motion: f32) -> bool {
+    motion >= 0.5 && music.rhythm.life >= 0.035
+}
+
+impl Plan {
+    fn nodes(self) -> u32 {
+        if self.wires {
+            NODES
+        } else if self.worlds.iter().any(|&id| matches!(id, 7 | 9 | 35 | 42)) {
+            // These backgrounds still use the sheet for their own image
+            // and nacreDust. Only the hidden wires use the orbit rows.
+            SHEET_NODES
+        } else {
+            0
+        }
+    }
+}
+
 impl Visual for SpectralTide {
-    type Plan = [u32; 2];
+    type Plan = Plan;
 
     fn plan(music: &Music, style: Style) -> Self::Plan {
         // The two active illustrations are additive. Keep a stable order
         // when they trade places. Sculptures can share a single sky.
-        let [current, next, ..] = active_form(music, style);
+        let form = active_form(music, style);
+        let [current, next, ..] = form;
         let a = backdrop(current) as u32;
         let b = backdrop(next) as u32;
-        [a.min(b), a.max(b)]
+        let j = music.journey;
+        let solo = j.instrument.visible(style.motion, j.mix);
+        let wires = solo.amount < 1.;
+        Plan {
+            worlds: [a.min(b), a.max(b)],
+            instrument: solo.design,
+            // A tunnel can still be closing at very low energy.
+            effects: history_enabled(music, style.motion)
+                || j.descent.view(style.motion, music.rhythm.life)[0] > 0.,
+            wires,
+            extra_lights: if wires {
+                0
+            } else {
+                let ([_, left, _, right], _) = cloud_draw(form);
+                left + right
+            },
+        }
     }
 
     fn upload(&self, q: &Queue, m: &Music, f: &Frame, room: RoomLight) {
@@ -1302,12 +1709,13 @@ impl Visual for SpectralTide {
         let h0 = m.harmony;
         let motion = s.motion;
         let form = active_form(m, s);
-        let (flight, camera) = if form[0] == form[1] {
+        let (flight, mut camera) = if form[0] == form[1] {
             ([0.; 4], [0.; 4])
         } else {
             j.flight.view(form[2], j.bridge[1])
         };
         let (clouds, particles) = cloud_draw(form);
+        let (strikes, plumes) = plume_draw(&j.movement.marks, motion);
         let waves = waves::cues(m, s);
         #[cfg(test)]
         let waves = if self.suppress_wave_overlay {
@@ -1315,8 +1723,13 @@ impl Visual for SpectralTide {
         } else {
             waves
         };
+        let solo = j.instrument.visible(motion, j.mix);
         let scene = Scene {
+            framing: solo.frame(&j, w.max(1) as f32 / h.max(1) as f32, &mut camera),
+            solo: solo.uniform(self.targets.as_ref().map_or(0., |t| t.clock.trace_step)),
             clouds,
+            strikes,
+            plumes,
             particles,
             view: [w as f32, h as f32, f.time, activity.drive],
             spectrum: [a.bass, a.mid, a.treble, a.onset],
@@ -1406,26 +1819,21 @@ impl Visual for SpectralTide {
                 v.inflection.release,
             ],
         };
+        let mut uploaded = self.uploaded.lock().unwrap();
         q.write_buffer(&self.scene, 0, bytemuck::bytes_of(&scene));
-        // A single mapped transfer for the whole FFT atlas. No staging
-        // allocation per slice and no persistent copy of an earlier frame.
-        let mut transfer = q
-            .write_buffer_with(&self.music, 0, BufferSize::new(ATLAS_BYTES).unwrap())
-            .expect("music atlas upload");
-        let mut dest = transfer.as_mut();
-        for bytes in [
-            bytemuck::cast_slice(&m.edge),
-            bytemuck::cast_slice(&m.history),
-            bytemuck::cast_slice(&m.detail),
-            bytemuck::cast_slice(&m.retained),
-            bytemuck::cast_slice(&m.pitch_track),
-            bytemuck::cast_slice(&m.waveform),
-        ] {
-            let (head, rest) = dest.split_at_mut(bytes.len());
-            head.copy_from_slice(bytes);
-            dest = rest;
+        q.write_buffer(&self.music, WAVE_OFFSET, bytemuck::cast_slice(&m.waveform));
+        let [tail, head] = m.stamp.changes_since(*uploaded);
+        // Row zero always changes. Coalesce the beginning of the ring
+        // with it, including full uploads for arbitrary offline snapshots.
+        if tail.start == 0 {
+            self.upload_rows(q, m, 0..tail.end + 1);
+        } else {
+            self.upload_rows(q, m, 0..head.end + 1);
+            if !tail.is_empty() {
+                self.upload_rows(q, m, tail.start + 1..tail.end + 1);
+            }
         }
-        debug_assert!(dest.is_empty());
+        *uploaded = m.stamp;
     }
 
     fn encode(&mut self, d: &Device, encoder: &mut CommandEncoder, f: &Frame, plan: Self::Plan) {
@@ -1433,9 +1841,33 @@ impl Visual for SpectralTide {
         if self.targets.as_ref().map(|t| t.size) != Some(size) {
             self.resize(d, f.width, f.height);
         }
-        let targets = self.targets.as_ref().unwrap();
+        let targets = self.targets.as_mut().unwrap();
         let slot = targets.clock.write;
-        if f.style.motion >= 0.5 {
+        #[cfg(test)]
+        if self.isolate_instrument {
+            // A reflection of a reacting painting could otherwise pass a
+            // foreground test with no change to the instrument itself.
+            for view in [&targets.deep, &targets.light] {
+                drop(render_pass(encoder, view, "Unlit", &None));
+            }
+            self.instruments.prepare(encoder, plan.instrument);
+            self.instruments.shade(
+                d,
+                encoder,
+                plan.instrument,
+                targets,
+                &self.scene,
+                &self.sampler,
+            );
+            let mut pass = render_pass(encoder, f.target, "Isolated instrument", &None);
+            self.instruments
+                .present(&mut pass, plan.instrument, targets);
+            return;
+        }
+        // Some drivers finish compiling on first use. Run the brushes on
+        // the first full-motion frame so the first note won't have to wait.
+        let effects = plan.effects || (!self.effects_ready && f.style.motion >= 0.5);
+        if effects {
             self.waves.encode(
                 encoder,
                 &targets.waves,
@@ -1443,8 +1875,21 @@ impl Visual for SpectralTide {
                 #[cfg(test)]
                 &self.counters,
             );
+        } else {
+            // No visible trails. Reset the clock on submission and let the
+            // next lit frame seed its own history, even across a resize.
+            #[cfg(test)]
+            if self.counters.is_some() {
+                drop(render_pass(
+                    encoder,
+                    &targets.waves.light[slot],
+                    "Wave echoes",
+                    &self.counters,
+                ));
+            }
         }
-        {
+        let nodes = plan.nodes();
+        if nodes != 0 {
             let mut pass = encoder.begin_compute_pass(&ComputePassDescriptor {
                 label: Some("Weave"),
                 #[cfg(not(test))]
@@ -1452,11 +1897,26 @@ impl Visual for SpectralTide {
                 #[cfg(test)]
                 timestamp_writes: self.counters.as_ref().map(pass_times::Counters::weave),
             });
-            pass.set_pipeline(&self.weave);
-            pass.set_bind_group(0, &self.build, &[]);
-            pass.dispatch_workgroups(NODES.div_ceil(64), 1, 1);
+            pass.set_pipeline(&self.weave[0]);
+            pass.set_bind_group(0, &self.build[0], &[]);
+            pass.dispatch_workgroups(SHEET_NODES.div_ceil(64), 1, 1);
+            if nodes > SHEET_NODES {
+                pass.set_pipeline(&self.weave[1]);
+                pass.set_bind_group(0, &self.build[1], &[]);
+                pass.dispatch_workgroups((nodes - SHEET_NODES).div_ceil(64), 1, 1);
+            }
+        } else {
+            // Preserve the optional stage clock even on a skipped pass.
+            #[cfg(test)]
+            if let Some(counters) = &self.counters {
+                drop(encoder.begin_compute_pass(&ComputePassDescriptor {
+                    label: Some("Weave"),
+                    timestamp_writes: Some(counters.weave()),
+                }));
+            }
         }
-        self.models.paint(encoder, plan);
+        self.models.paint(encoder, plan.worlds);
+        self.instruments.prepare(encoder, plan.instrument);
         {
             let mut pass = render_pass(
                 encoder,
@@ -1466,7 +1926,7 @@ impl Visual for SpectralTide {
                 &self.counters,
             );
             pass.set_bind_group(0, &self.materials, &[]);
-            let [a, b] = plan;
+            let [a, b] = plan.worlds;
             pass.set_pipeline(&self.worlds[a as usize]);
             pass.draw(0..3, a..a + 1);
             if b != a {
@@ -1475,9 +1935,12 @@ impl Visual for SpectralTide {
             }
             // Let the moving folds illuminate the surrounding material
             // before bloom. Only the fine threads need native resolution.
-            pass.set_pipeline(&self.film);
-            pass.set_bind_group(0, &self.film_inputs, &[]);
-            pass.draw(0..2 * (SEA_STEPS + 1), 0..SEA_ROWS - 1);
+            // Some worlds use the membrane as their main illustration.
+            if nodes != 0 {
+                pass.set_pipeline(&self.film);
+                pass.set_bind_group(0, &self.film_inputs, &[]);
+                pass.draw(0..2 * (SEA_STEPS + 1), 0..SEA_ROWS - 1);
+            }
         }
         for (label, target, pipe, bind) in [
             ("Gather", &targets.light, &self.downsample, &targets.down),
@@ -1502,15 +1965,26 @@ impl Visual for SpectralTide {
                 #[cfg(test)]
                 &self.counters,
             );
+            if !effects && matches!(label, "Currents" | "Dreamstate") {
+                continue;
+            }
             pass.set_pipeline(pipe);
             pass.set_bind_group(0, bind, &[]);
             pass.draw(0..3, 0..1);
-            if label == "Currents" {
+            if label == "Currents" && plan.wires {
                 pass.set_pipeline(&self.quill);
                 pass.set_bind_group(0, &self.pen, &[]);
                 pass.draw(0..2 * (SEA_STEPS + 1), 0..1);
             }
         }
+        self.instruments.shade(
+            d,
+            encoder,
+            plan.instrument,
+            targets,
+            &self.scene,
+            &self.sampler,
+        );
         // Tone-map the reduced HDR field and blend native geometry directly
         // into the drawable. No second full-resolution texture or blit.
         {
@@ -1526,23 +2000,42 @@ impl Visual for SpectralTide {
             pass.draw(0..3, 0..1);
             // Far to near. The sheet fills in two cross-lines per interval.
             // The first row is drawn separately over the other light.
-            pass.set_pipeline(&self.wires);
-            pass.set_bind_group(0, &self.input, &[]);
-            let overlaps = ROW_COUNT - 1;
-            pass.draw(0..2 * (IRIS_STEPS + 1), 0..IRIS_ROWS);
-            pass.draw(0..2 * (SEA_STEPS + 1), IRIS_ROWS..overlaps);
-            pass.draw(0..2 * SEA_ROWS, overlaps..overlaps + 3 * LONGITUDES);
-
-            pass.set_pipeline(&self.plume);
-            pass.set_bind_group(0, &self.plume_inputs, &[]);
-            // 3 strike registers, 4 simultaneous events, 64 filaments each.
-            pass.draw(0..2 * 19, 0..3 * 4 * 64);
-            pass.set_pipeline(&self.accents);
-            pass.set_bind_group(0, &self.stars, &[]);
-            pass.draw_indirect(&self.scene, std::mem::offset_of!(Scene, particles) as u64);
-            pass.set_pipeline(&self.trace);
-            pass.set_bind_group(0, &self.trace_inputs, &[]);
-            pass.draw(0..2 * (SEA_STEPS * 4 + 1), 0..2);
+            if plan.wires {
+                pass.set_pipeline(&self.wires);
+                pass.set_bind_group(0, &self.input, &[]);
+                let overlaps = ROW_COUNT - 1;
+                pass.draw(0..2 * (IRIS_STEPS + 1), 0..IRIS_ROWS);
+                pass.draw(0..2 * (SEA_STEPS + 1), IRIS_ROWS..overlaps);
+                pass.draw(0..2 * SEA_ROWS, overlaps..overlaps + 3 * LONGITUDES);
+            }
+            // In Reduce Motion the scene has no clouds, plume_draw has
+            // no strikes, and every local spark has exactly zero emission.
+            if f.style.motion != 0. {
+                if plan.wires {
+                    pass.set_pipeline(&self.plume);
+                    pass.set_bind_group(0, &self.plume_inputs, &[]);
+                    pass.draw_indirect(&self.scene, std::mem::offset_of!(Scene, plumes) as u64);
+                }
+                pass.set_pipeline(&self.accents);
+                pass.set_bind_group(0, &self.stars, &[]);
+                if plan.wires {
+                    pass.draw_indirect(&self.scene, std::mem::offset_of!(Scene, particles) as u64);
+                } else {
+                    // spark() scales every other local population to zero.
+                    // Preserve the instance IDs and additive order of the rest.
+                    pass.draw(0..4, AMBIENT_STARS);
+                    if plan.extra_lights != 0 {
+                        pass.draw(0..4, LOCAL_LIGHTS..LOCAL_LIGHTS + plan.extra_lights);
+                    }
+                }
+            }
+            if plan.wires {
+                pass.set_pipeline(&self.trace);
+                pass.set_bind_group(0, &self.trace_inputs, &[]);
+                pass.draw(0..2 * (SEA_STEPS * 4 + 1), 0..2);
+            }
+            self.instruments
+                .present(&mut pass, plan.instrument, targets);
         }
     }
 }
@@ -1619,7 +2112,7 @@ fn dream_size(w: u32, h: u32) -> (u32, u32) {
 // the pattern without a drum track. The instantaneous hits stay separate.
 fn dream_cues(m: &Music, motion: f32) -> [f32; 4] {
     let r = &m.rhythm;
-    if motion < 0.5 || r.life < 0.035 {
+    if !history_enabled(m, motion) {
         return [0.; 4];
     }
     let j = &m.journey;
@@ -1711,18 +2204,20 @@ fn activity(m: &Music, time: f32, motion: f32) -> Activity {
         let w = x * x * (1. - x).powi(4);
         weight += w;
         let mut row_mass = 0.;
-        for (i, &b) in row.iter().enumerate().step_by(2) {
-            let v = b * w;
-            sums[if i < 38 {
-                0
-            } else if i < 96 {
-                1
-            } else {
-                2
-            }] += v;
-            weighted += i as f32 * v;
-            row_mass += b;
-        }
+        // Keep the original summation order while giving each frequency
+        // range a fixed accumulator, without a conditional per band.
+        let mut accumulate = |range: std::ops::Range<usize>, sum: &mut f32| {
+            for i in range.step_by(2) {
+                let b = row[i];
+                let v = b * w;
+                *sum += v;
+                weighted += i as f32 * v;
+                row_mass += b;
+            }
+        };
+        accumulate(0..38, &mut sums[0]);
+        accumulate(38..96, &mut sums[1]);
+        accumulate(96..BANDS, &mut sums[2]);
         mass += row_mass * w;
         variance += row_mass * row_mass * w;
     }
@@ -1770,6 +2265,89 @@ fn activity(m: &Music, time: f32, motion: f32) -> Activity {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "Live snapshot handoff and GPU buffer readback"]
+    fn live_atlas_matches_the_analyzer_across_stalls_and_custom_frames() {
+        use crate::{renderer::Renderer, Analyzer, Input, Shared, HOP};
+        // Drive the real input handoff synchronously, without a device or a
+        // background worker injecting silence during the readbacks.
+        let input = Input {
+            shared: std::sync::Arc::new(Shared {
+                wake: None,
+                queue: crossbeam_queue::ArrayQueue::new(1),
+                quit: Default::default(),
+                dropped: Default::default(),
+                music: Default::default(),
+                accents: Default::default(),
+            }),
+            worker: None,
+        };
+        let mut r = unsafe { Renderer::new(std::ptr::null_mut()).unwrap() };
+        let dest = r.device.create_buffer(&BufferDescriptor {
+            label: Some("Atlas probe"),
+            size: ATLAS_BYTES,
+            usage: BufferUsages::MAP_READ | BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let (width, height) = (192, 108);
+        let target = r.offscreen(width, height).create_view(&Default::default());
+        let style = Style::default();
+        let mut a = Analyzer::new(48000.);
+        let mut n = 0;
+        // At 48 kHz, hop 749 leaves the head in the last slot. Skip several
+        // rows across the wrap, and later skip more than a complete lap.
+        for hops in [1, 3, 745, 12, 0, 800, 1, 4] {
+            if hops == 0 {
+                let frame = Frame {
+                    time: 0.,
+                    style,
+                    target: &target,
+                    width,
+                    height,
+                };
+                r.draw(frame, |m| {
+                    m.history[37].fill(0.83);
+                    m.retained[61].fill(42);
+                    m.pitch_track[41].fill(0.25);
+                });
+            } else if hops == 4 {
+                a.change_rate(96000.);
+            }
+            for _ in 0..hops {
+                let block: [_; HOP] = std::array::from_fn(|i| {
+                    let t = (n * HOP + i) as f32;
+                    [(0.013 * t).sin(), (0.031 * t).cos()]
+                });
+                n += 1;
+                a.push(&block, (n * HOP) as f64 / 48000.);
+            }
+            let m = &a.music;
+            input.shared.music.lock().unwrap().update_live_from(m);
+            r.draw_latest(&input, 0., style, &target, width, height);
+            let mut cmd = r.device.create_command_encoder(&Default::default());
+            cmd.copy_buffer_to_buffer(&r.visual.music, 0, &dest, 0, ATLAS_BYTES);
+            r.queue.submit([cmd.finish()]);
+            dest.slice(..)
+                .map_async(MapMode::Read, |result| result.unwrap());
+            r.device.poll(Maintain::Wait);
+            let bytes = dest.slice(..).get_mapped_range();
+            assert_eq!(
+                &bytes[WAVE_OFFSET as usize..],
+                bytemuck::bytes_of(&m.waveform)
+            );
+            let levels = std::iter::once(&m.edge).chain(m.history.iter());
+            let details = std::iter::once(&m.detail).chain(m.retained.iter());
+            for (i, (level, detail)) in levels.zip(details).enumerate() {
+                let row = &bytes[i * ROW_BYTES..(i + 1) * ROW_BYTES];
+                assert_eq!(&row[..BANDS * 4], bytemuck::bytes_of(level));
+                assert_eq!(&row[BANDS * 4..BANDS * 8], bytemuck::bytes_of(detail));
+                assert_eq!(&row[BANDS * 8..], bytemuck::bytes_of(&m.pitch_track[i]));
+            }
+            drop(bytes);
+            dest.unmap();
+        }
+    }
 
     #[test]
     fn spectrum_wraps_for_most_phrases_with_slow_returns_to_the_scene() {
@@ -2066,9 +2644,26 @@ mod tests {
         let source = shader_source();
         let module = naga::front::wgsl::parse_str(&source)
             .unwrap_or_else(|e| panic!("{}", e.emit_to_string(&source)));
-        Validator::new(ValidationFlags::all(), Capabilities::empty())
+        let info = Validator::new(ValidationFlags::all(), Capabilities::empty())
             .validate(&module)
             .unwrap_or_else(|e| panic!("{}", e.emit_to_string(&source)));
+        // A helper that samples the background grain is valid WGSL, but
+        // cannot run in the sculpture pass, which only binds music and
+        // pose. Follow transitive calls before creating a GPU device.
+        let mut sculpture_inputs = std::collections::BTreeSet::new();
+        for (index, entry) in module.entry_points.iter().enumerate() {
+            if matches!(entry.name.as_str(), "sculpt" | "gilding") {
+                let stage = info.get_entry_point(index);
+                for (handle, global) in module.global_variables.iter() {
+                    if let Some(binding) = &global.binding {
+                        if !stage[handle].is_empty() {
+                            sculpture_inputs.insert((binding.group, binding.binding));
+                        }
+                    }
+                }
+            }
+        }
+        assert_eq!(sculpture_inputs, [(0, 0), (0, 1)].into());
         let mut seen = [false; BACKDROPS];
         for i in 0..crate::choreography::WORLDS {
             let index = backdrop(i as f32) as usize;
@@ -2102,8 +2697,17 @@ mod tests {
             if label == "screen" {
                 assert_eq!(part.functions.len(), 0);
             }
-            if label == "weave" {
+            if matches!(label.as_str(), "weave" | "orbits") {
                 assert!(part.functions.len() > 40);
+                // Sharing inputs must not pull both sets of scene shapes
+                // back into a single shader.
+                let calls = |name| {
+                    part.functions
+                        .iter()
+                        .any(|(_, helper)| helper.name.as_deref() == Some(name))
+                };
+                assert_eq!(calls("tide"), label == "weave");
+                assert_eq!(calls("orbit"), label == "orbits");
             }
             checked += 1;
         }
@@ -2134,6 +2738,52 @@ mod tests {
     }
 
     #[test]
+    fn feedback_starts_with_the_first_lit_frame_and_follows_a_fading_tunnel() {
+        let mut music = Music::default();
+        let style = Style::default();
+        let quiet = SpectralTide::plan(&music, style);
+        assert!(!quiet.effects);
+        music.rhythm.life = 0.035;
+        let playing = SpectralTide::plan(&music, style);
+        assert!(playing.effects);
+        assert_ne!(quiet, playing);
+        music.rhythm.life = 0.034;
+        assert_eq!(quiet, SpectralTide::plan(&music, style));
+        music.journey.descent = crate::choreography::Descent::midpoint(1.);
+        assert!(SpectralTide::plan(&music, style).effects);
+        music.rhythm.life = 1.;
+        let still = Style {
+            motion: 0.,
+            ..style
+        };
+        assert!(!SpectralTide::plan(&music, still).effects);
+    }
+
+    #[test]
+    fn a_solo_only_needs_the_sheet_for_inlaid_backgrounds() {
+        let mut music = Music::default();
+        let style = Style::default();
+        for scene in 0..crate::choreography::WORLDS as u32 {
+            music.journey.current = scene;
+            music.journey.next = scene;
+            music.journey.instrument.design = Design::Oscillon;
+            music.journey.instrument.amount = 1.;
+            let held = SpectralTide::plan(&music, style);
+            let inlay = matches!(scene, 7..=12 | 14 | 40 | 47);
+            assert_eq!(
+                held.nodes(),
+                if inlay { SEA_ROWS * (SEA_STEPS + 1) } else { 0 }
+            );
+            let (_, particles) = cloud_draw(active_form(&music, style));
+            assert_eq!(held.extra_lights + LOCAL_LIGHTS, particles[1]);
+            music.journey.instrument.amount = 1. - f32::EPSILON;
+            let fading = SpectralTide::plan(&music, style);
+            assert_eq!(fading.nodes(), NODES);
+            assert_ne!(held, fading);
+        }
+    }
+
+    #[test]
     fn any_two_worlds_share_a_stable_drawing_order() {
         let mut m = Music::default();
         let mut style = Style::default();
@@ -2142,7 +2792,7 @@ mod tests {
                 m.journey.current = a;
                 m.journey.next = b;
                 style.motion = 1.;
-                let plan = SpectralTide::plan(&m, style);
+                let plan = SpectralTide::plan(&m, style).worlds;
                 assert!(plan[0] <= plan[1]);
                 assert!(plan.contains(&(backdrop(a as f32) as u32)));
                 assert!(plan.contains(&(backdrop(b as f32) as u32)));
@@ -2151,9 +2801,33 @@ mod tests {
                 }
                 m.journey.current = b;
                 m.journey.next = a;
-                assert_eq!(SpectralTide::plan(&m, style), plan);
+                assert_eq!(SpectralTide::plan(&m, style).worlds, plan);
                 style.motion = 0.;
-                assert_eq!(SpectralTide::plan(&m, style), [0, 0]);
+                assert_eq!(SpectralTide::plan(&m, style).worlds, [0, 0]);
+            }
+        }
+    }
+
+    #[test]
+    fn active_plumes_keep_their_strike_ids_and_draw_order() {
+        for mask in 0..4096 {
+            let mut marks = [[0.; 4]; 6];
+            let mut expected = Vec::new();
+            for i in 0..12 {
+                let lane = 2 * (i / 4);
+                if mask & (1 << i) != 0 {
+                    marks[lane + 1][i % 4] = 1.;
+                    expected.push(i as u32);
+                } else if i % 2 == 0 {
+                    marks[lane][i % 4] = PLUME_SPANS[i / 4] + 0.01;
+                    marks[lane + 1][i % 4] = 1.;
+                }
+            }
+            let (slots, args) = plume_draw(&marks, 1.);
+            assert_eq!(args, [38, expected.len() as u32 * 64, 0, 0]);
+            assert_eq!(plume_draw(&marks, 0.).1[1], 0);
+            for (i, id) in expected.into_iter().enumerate() {
+                assert_eq!((slots[i / 4] >> (8 * (i % 4))) & 255, id);
             }
         }
     }

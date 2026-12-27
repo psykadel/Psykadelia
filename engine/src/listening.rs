@@ -1,6 +1,7 @@
 //! Serial listening tests. The director only sees the effects of the samples
 //! on the analyzer. The fixture order, offsets and musical form stay here.
-use super::{composition, Analyzer, CROSSINGS, HOP, WORLDS};
+use super::{composition, Analyzer, CROSSINGS, FPS, HOP, PER_FRAME, WORLDS};
+use crate::choreography::spectroscope::Design;
 
 const RATE: usize = 48_000;
 const STEP: f64 = HOP as f64 / RATE as f64;
@@ -17,6 +18,10 @@ struct Show {
     down: usize,
     onsets: usize,
     echoes: usize,
+    instruments: Vec<Design>,
+    full_since: Option<f64>,
+    holds: Vec<f64>,
+    silences: usize,
 }
 impl Show {
     fn listen(&mut self, a: &Analyzer, song: usize, t: f64) {
@@ -27,6 +32,34 @@ impl Show {
         let id = j.next as usize;
         self.timings.push(m.meter.analysis_us as f64);
         self.echoes += usize::from(j.recalled.is_some());
+        // Count only fully visible instruments. Slow entrances and exits
+        // should never inflate the measured time a design stays on screen.
+        let cue = j.instrument.visible(1., j.mix);
+        if cue.amount == 1. {
+            if self.full_since.is_none() {
+                self.full_since = Some(t);
+                assert_ne!(self.instruments.last(), Some(&cue.design));
+                self.instruments.push(cue.design);
+            }
+            assert_eq!(self.instruments.last(), Some(&cue.design));
+        } else if let Some(start) = self.full_since.take() {
+            let duration = t - start;
+            if r.life < 0.035 {
+                self.silences += 1;
+            } else {
+                self.holds.push(duration);
+                let limit = if self.instruments.len() == 1 {
+                    10.
+                } else {
+                    12.
+                };
+                assert!(
+                    duration + 2. * STEP >= limit,
+                    "brief visit {:?} from {start:.3} to {t:.3} on scene {id}",
+                    self.instruments.last()
+                );
+            }
+        }
         if self.order.last() == Some(&id) {
             assert_eq!(self.poses.last(), Some(&j.first_shape[1]));
             if j.current == j.next {
@@ -61,6 +94,20 @@ impl Show {
         println!("play={} t={t:.3} id={id} pass={} gate={gate} ago={} recall={:.2} drive={:.2} sing={:.2} hue={:.2} space={:.2} low={:.2} bpm={:.1} beat={}/{} lock={:.2}",song+1,j.appearance[1],near.map_or(0, |n|n+1),j.climate[3],j.climate[1],m.voice.presence,j.climate[0],r.width,r.sub,r.bpm,g.index,g.beats,r.lock);
     }
     fn summary(mut self) {
+        let count = Design::ALTERNATES.len();
+        assert!(self.instruments.len() > count);
+        for round in self.instruments.chunks(count) {
+            for (n, design) in round.iter().enumerate() {
+                assert!(!round[..n].contains(design), "early repeat of {design:?}");
+            }
+        }
+        self.holds.sort_by(f64::total_cmp);
+        let n = self.holds.len();
+        println!(
+            "instruments={} full_rounds={} silence_exits={} hold_s_min={:.2} median={:.2} max={:.2}",
+            self.instruments.len(), self.instruments.len() / count, self.silences,
+            self.holds[0], self.holds[n / 2], self.holds[n - 1]
+        );
         let mut seen = [0; WORLDS];
         let mut shapes = [0; 5];
         let mut distinct = 0;
@@ -162,6 +209,42 @@ fn long_set() {
     }
     println!("duration={:.3}s", ticks as f64 * STEP);
     show.summary();
+}
+
+#[test]
+#[ignore = "First full phrase for every starting scene on each synthetic score"]
+fn opening_instruments() {
+    let mut all = [0usize; Design::ALTERNATES.len()];
+    for (score, pcm) in pieces().into_iter().enumerate() {
+        let mut counts = [0usize; Design::ALTERNATES.len()];
+        for opening in 0..WORLDS {
+            let mut a = Analyzer::new(RATE as f32);
+            a.music.journey = crate::choreography::Journey::opening(opening as u32);
+            let debut = pcm
+                .chunks_exact(PER_FRAME)
+                .take(5 * FPS)
+                .enumerate()
+                .find_map(|(i, block)| {
+                    a.push(block, (i + 1) as f64 / FPS as f64);
+                    let j = a.music.journey;
+                    let cue = j.instrument.visible(1., j.mix);
+                    (cue.amount == 1.).then_some(cue.design)
+                });
+            let design = debut
+                .unwrap_or_else(|| panic!("no opening for score {} scene {opening}", score + 1));
+            counts[design as usize - 1] += 1;
+            all[design as usize - 1] += 1;
+        }
+        let unique = counts.iter().filter(|&&n| n > 0).count();
+        let most = *counts.iter().max().unwrap();
+        println!(
+            "score={} different={unique} most={most} in {WORLDS}",
+            score + 1
+        );
+        assert!(unique * 4 >= counts.len() * 3);
+        assert!(most * 6 < WORLDS);
+    }
+    assert!(all.iter().all(|&n| n > 0), "unused opening: {all:?}");
 }
 
 #[test]

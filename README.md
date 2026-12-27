@@ -1,12 +1,12 @@
 # Psykadelia
 
-A psychedelic music visualizer for Mac and Windows. Your music shapes 138 scenes and draws trails of light from the left and right audio channels.
+A psychedelic music visualizer for Mac and Windows. The left and right channels draw trails of light. During continuous playback, your music takes you through all 234 scenes before one returns.
 
 [All releases](https://github.com/psykadel/Psykadelia/releases) (Windows and macOS release separately)
 
-[![A singer, a winged scarab, flowing dunes and a breaking wave](docs/screenshots.jpg)](Verification/Loom/gallery.jpg)
+[![A singer shaping a ribbon of light, silver discs on a mountain lake, glowing loops between planets and a track cyclist](docs/screenshots.jpg)](Verification/Loom/gallery.jpg)
 
-[See all 138 scenes](Verification/Loom/gallery.jpg) · [Compare musical responses](Verification/Loom/response.jpg)
+[See all 234 scenes](Verification/Loom/gallery.jpg) · [Compare musical responses](Verification/Loom/response.jpg)
 
 ## Install
 
@@ -28,7 +28,7 @@ Hue defaults to **Spatial Accents Low** and **Medium** intensity. During each se
 
 Play music. Double-click for full screen and press **Esc** to return. On Windows, **F11** also toggles full screen.
 
-Stereo trails follow your music automatically. **Reduce Motion** hides the trails and keeps one scene on screen.
+The spectroscope alternates between a flowing mesh and 30 other designs. Bass expands silver discs, stereo sound twists glowing lines and a music box carries recent notes around its cylinder. After the opening, each design usually holds for about 20 seconds and fades over two seconds. **Reduce Motion** keeps the mesh and one scene on screen and hides the stereo trails.
 
 To start in full screen, run `.\Psykadelia.exe -fullscreen` on Windows or `open -a Psykadelia --args -fullscreen` on Mac.
 
@@ -52,7 +52,13 @@ Use `-BuildOnly` to create `dist\Psykadelia-Windows-x64` without launching. Run 
 
 Both builds download Rust into the project. After dependency changes, run `./script/bootstrap.sh` on Mac or `.\script\bootstrap.ps1` on Windows to refresh the offline cache. The Mac build opens `dist/Psykadelia.app`. Run `./script/test.sh` for silent tests.
 
-For a silent preview on Mac or Linux with FFmpeg installed, run `WIDTH=640 HEIGHT=400 START_FRAME=540 END_FRAME=780 ./script/replay.sh preview movie`.
+On Mac or Linux with FFmpeg installed, render 40 seconds of the built-in stereo score *Heliotrope*. Glowing loops over two planets give way to silver discs against a galaxy. Change `SHUFFLE_SEED` to see a different sequence set to the same music.
+
+```sh
+SCORE=2 OPENING=207 SHUFFLE_SEED=464 WIDTH=640 HEIGHT=400 START_FRAME=0 END_FRAME=2400 ./script/replay.sh preview movie
+```
+
+The movie appears in `Verification/Loom/preview.mp4`. Omit `SCORE` for a silent render.
 
 ## License
 

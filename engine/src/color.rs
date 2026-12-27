@@ -191,6 +191,102 @@ const LIGHTS: [[usize; 2]; crate::choreography::WORLDS] = [
     [0, 4],  // Aerostat
     [0, 3],  // Filament
     [0, 5],  // Ophanim
+    [0, 2], // Prominence
+    [0, 7], // Cenote
+    [0, 8], // Rosette
+    [6, 10], // Oxbow
+    [0, 3], // Sarus
+    [11, 6], // Lenticular
+    [0, 10], // Pappus
+    [0, 5], // Noctiluca
+    [0, 2], // Janus
+    [0, 11], // Monsoon
+    [0, 7], // Rime
+    [0, 9], // Parallax
+    [0, 5], // Blackwater
+    [0, 9], // Caravan
+    [0, 10], // Millefiori
+    [0, 3], // Cordillera
+    [6, 5], // Vernation
+    [0, 11], // Tachyon
+    [0, 2], // Moirai
+    [0, 11], // Skybridge
+    [0, 5], // Siphonophore
+    [0, 10], // Limelight
+    [0, 9], // Anubis
+    [0, 8], // Chromatogram
+    [0, 10], // Karst
+    [0, 6], // Counterphase
+    [0, 3], // Alkahest
+    [0, 7], // Shoal
+    [0, 5], // Myriapod
+    [0, 11], // Dichroic
+    [0, 10], // Windhorse
+    [0, 9], // Hypostyle
+    [0, 6], // Dewpoint
+    [0, 11], // Raster
+    [0, 8], // Salinas
+    [0, 3], // Thalassa
+    [0, 6], // Triskelion
+    [0, 3], // Bengal
+    [0, 7], // Wayfinder
+    [0, 10], // Azimuth
+    [0, 9], // Sarabande
+    [0, 5], // Cataract
+    [0, 7], // Interlock
+    [0, 10], // Psaltery
+    [0, 11], // Lamassu
+    [0, 5], // Kintsugi
+    [0, 8], // Votive
+    [0, 6], // Phosphene
+    [0, 8], // Orchid
+    [0, 5], // Umbra
+    [0, 7], // Liftoff
+    [0, 10], // Odeon
+    [0, 6], // Isochron
+    [0, 11], // Chameleon
+    [0, 8], // Ebru
+    [0, 7], // Interchange
+    [0, 3], // Basalt
+    [0, 1], // Kelir
+    [0, 11], // Cantor
+    [0, 9], // Palimpsest
+    [0, 3], // Cadenza
+    [0, 1], // Foundry
+    [0, 6], // Tenement
+    [0, 2], // Alpenglow
+    [0, 9], // Zoetrope
+    [0, 11], // Anamorph
+    [0, 1], // Belfry
+    [0, 3], // Jacquard
+    [0, 5], // Mantis
+    [0, 7], // Theia
+    [0, 8], // Flotilla
+    [0, 11], // Helianthus
+    [0, 9], // Polder
+    [0, 2], // Afterturn
+    [0, 4], // Atta
+    [0, 7], // Alembic
+    [0, 3], // Pelagos
+    [0, 10], // Doublet
+    [0, 9], // Accretion
+    [0, 6], // Interferometer
+    [0, 2], // Naja
+    [0, 4], // Lierne
+    [0, 3], // Ignition
+    [0, 11], // Talbot
+    [0, 3],  // Torii
+    [0, 3],  // Kaleidocycle
+    [0, 8],  // Tyrant
+    [0, 6],  // Gerris
+    [0, 10], // Thermal
+    [0, 11], // Ouchi
+    [0, 2], // Chankillo
+    [0, 9], // Turbofan
+    [0, 11], // Sepia
+    [0, 10], // Karman
+    [0, 3], // Velodrome
+    [0, 6], // Anabasis
 ];
 fn calibrated(samples: [u32; 7]) -> Pigments {
     let power = |rgb: [f32; 4]| {
@@ -351,7 +447,15 @@ const THREADS: [usize; crate::choreography::WORLDS] = [
     14,  3,  7, 12, 21, 13, 18,  6, 10, 15, 22,  7,
     18, 14, 23, 17,  1,  5, 18, 21,  9,  7, 20, 17,
     15, 18, 22, 15, 14,  7,  7, 21, 14, 18,  9, 12,
-     3, 18, 13, 23, 20, 21,
+     3, 18, 13, 23, 20, 21, 14,  3,  5, 18,  9,  2,
+    11,  7, 21, 10, 19, 13,  3, 14,  9, 11,  0,  7,
+    16,  3,  5, 19, 14, 13, 17, 22, 14,  3, 13,  4,
+     5, 14,  9, 10, 18, 23,  3, 15, 12, 23, 11,  6,
+    21,  5,  2,  8, 15,  4, 17, 14,  5,  2, 21, 10,
+     6, 18, 15, 21, 14,  9, 13, 19,  4,  9,  7,  2,
+    21, 18, 16, 19,  7,  2,  5,  8, 14,  9,  3, 22,
+     2, 22, 11, 21, 13, 19, 13, 22, 19, 12,  7,  9,
+     7,  8, 12, 19, 20, 13,
 ];
 
 // Alternate banks on a return, stepping through all twelve in each bank.

@@ -121,5 +121,5 @@ struct Brush {
 }
 @fragment fn deposit(p:Brush)->@location(0) vec4f {
     let amount=select(0.,1.-smoothstep(0.05,1.,abs(p.side)),s.currents[0].x!=0.);
-    return vec4f(p.dye*amount,amount);
+    return vec4f(p.dye*amount,amount)*(1.-s.solo.x);
 }

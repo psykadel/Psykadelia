@@ -12,13 +12,17 @@ struct Scene {
     flight:vec4f, camera:vec4f, descent:vec4f, memories:vec4u,
     currents:array<vec4f,3>, waves:vec4f,
     hueLight:vec4f, hueFocus:vec4f, hueTrail:array<vec4f,2>, hueEcho:vec4f,
-    clouds:vec4u, particles:vec4u
+    solo:vec4f, framing:vec4f,
+    clouds:vec4u, strikes:vec4u, plumes:vec4u, particles:vec4u
 }
 @group(0) @binding(0) var<uniform> s: Scene;
+struct AtlasRow {
+    level: array<f32,128>,
+    detail: array<u32,128>,
+    pitch: vec4f,
+}
 struct Atlas {
-    level: array<f32,30848>,
-    detail: array<u32,30848>,
-    pitch: array<vec4f,241>,
+    rows: array<AtlasRow,241>,
     waveform: array<vec2f,256>,
 }
 @group(0) @binding(1) var<storage, read> bands: Atlas;
@@ -47,13 +51,12 @@ fn row(age: i32) -> i32 {
     return select(1 + (i32(s.transport.x) + 240 - age) % 240,0,age==0);
 }
 fn amplitude(i:i32, r:i32) -> f32 {
-    return bands.level[u32(r*128+clamp(i,0,127))];
+    return bands.rows[u32(r)].level[u32(clamp(i,0,127))];
 }
 // R = pan, G = difference power, B = instant attack, A = broad spectral mass.
 fn sampleDetail(x:f32,r:i32)->vec4f {
     let j=u32(clamp(x,0.,126.));
-    let i=u32(r*128)+j;
-    return mix(unpack4x8unorm(bands.detail[i]),unpack4x8unorm(bands.detail[i+1u]),satur(x-f32(j)));
+    return mix(unpack4x8unorm(bands.rows[u32(r)].detail[j]),unpack4x8unorm(bands.rows[u32(r)].detail[j+1u]),satur(x-f32(j)));
 }
 fn detailHistory(u:f32,age:f32)->vec4f {
     let x = u*127.;
@@ -87,9 +90,9 @@ fn phraseAt(lag:f32)->vec4f{
     let age=clamp(lag+smoothstep(0.,1.,lag)*(1.-s.transport.y),0.,237.);
     let i=i32(age);
     let u=fract(age);
-    let a=bands.pitch[u32(row(i))];
-    let b=bands.pitch[u32(row(i+1))];
-    let c=bands.pitch[u32(row(i+2))];
+    let a=bands.rows[u32(row(i))].pitch;
+    let b=bands.rows[u32(row(i+1))].pitch;
+    let c=bands.rows[u32(row(i+2))].pitch;
     let bend=0.5*(sq(1.-u)*a+sq(u)*c)+(0.5+u-u*u)*b;
     return mix(mix(a,b,u),bend,smoothstep(0.,5.,lag));
 }
@@ -103,6 +106,7 @@ struct Point { pos:vec2f, width:f32, shimmer:f32, rgb:vec3f, pad:f32, pigment:ve
 @group(0) @binding(6) var<storage, read> knots: array<Point>;
 
 fn center()->vec2f{return focus();}
+fn soloCenter()->vec2f{return 0.61*center()+s.framing.xy;}
 fn gem(p:f32, refraction:f32) -> vec3f {
     let l=0.5+0.5*sin(p+s.style.y);
     let amber=s.passage.y;
@@ -148,6 +152,11 @@ fn orbitPoint(id:u32, u:f32, k:f32, note:f32, scatter:f32)->vec2f {
     let travel=0.09*k+scatter;
     let f=0.87+0.31*note;
     let v=sin(7.*a+t*0.24);
+    // A single long switch can lose the incoming contour on software
+    // Vulkan. Bound each table so both sides follow the same curve.
+    if id>=192u {return orbitPoint192(id,u,k,note,scatter);}
+    if id>=128u {return orbitPoint128(id,u,k,note,scatter);}
+    if id>=64u {return orbitPoint64(id,u,k,note,scatter);}
     switch id {
         case 0u:{
             let h=plumage();
@@ -242,6 +251,19 @@ fn orbitPoint(id:u32, u:f32, k:f32, note:f32, scatter:f32)->vec2f {
         case 61u: {return borealisOrbit(u,k,note,scatter);}
         case 62u: {return rillOrbit(u,k,note,scatter);}
         case 63u: {return palmetteOrbit(u,k,note,scatter);}
+        default:{
+            let tt=t*0.57;
+            let lid=0.57+0.061*sin(0.78*tt)-0.052*s.feeling.w-0.025*s.chapter.w;
+            let x=cos(a)*sqrt(max(0.,0.84*0.84-lid*lid));
+            let h=sqrt(max(0.,0.84*0.84-x*x))-lid;
+            let y=sign(d.y)*h-0.031*sin(abs(x)*4.-0.41*tt);
+            let contour=vec2f(x,y)*(1.04+0.83*k+0.143*note+scatter);
+            return turn(contour+vec2f(0.,0.042),-0.15*sin(0.39*tt));
+        }
+    }
+}
+fn orbitPoint64(id:u32,u:f32,k:f32,note:f32,scatter:f32)->vec2f {
+    switch id {
         case 64u: {return haloclineOrbit(u,k,note,scatter);}
         case 65u: {return reversibleOrbit(u,k,note,scatter);}
         case 66u: {return antiphonOrbit(u,k,note,scatter);}
@@ -306,20 +328,118 @@ fn orbitPoint(id:u32, u:f32, k:f32, note:f32, scatter:f32)->vec2f {
         case 125u: {return ascentOrbit(u,k,note,scatter);}
         case 126u: {return harlequinOrbit(u,k,note,scatter);}
         case 127u: {return mementoOrbit(u,k,note,scatter);}
+        default: {return vec2f(0.);}
+    }
+}
+fn orbitPoint128(id:u32,u:f32,k:f32,note:f32,scatter:f32)->vec2f {
+    switch id {
         case 128u: {return actiniaOrbit(u,k,note,scatter);}
         case 129u: {return ariadneOrbit(u,k,note,scatter);}
         case 130u: {return aerostatOrbit(u,k,note,scatter);}
         case 131u: {return plasmaOrbit(u,k,note,scatter);}
         case 132u: {return ophanimOrbit(u,k,note,scatter);}
-        default:{
-            let tt=t*0.57;
-            let lid=0.57+0.061*sin(0.78*tt)-0.052*s.feeling.w-0.025*s.chapter.w;
-            let x=cos(a)*sqrt(max(0.,0.84*0.84-lid*lid));
-            let h=sqrt(max(0.,0.84*0.84-x*x))-lid;
-            let y=sign(d.y)*h-0.031*sin(abs(x)*4.-0.41*tt);
-            let contour=vec2f(x,y)*(1.04+0.83*k+0.143*note+scatter);
-            return turn(contour+vec2f(0.,0.042),-0.15*sin(0.39*tt));
-        }
+        case 133u: {return prominenceOrbit(u,k,note,scatter);}
+        case 134u: {return cenoteOrbit(u,k,note,scatter);}
+        case 135u: {return rosetteOrbit(u,k,note,scatter);}
+        case 136u: {return oxbowOrbit(u,k,note,scatter);}
+        case 137u: {return sarusOrbit(u,k,note,scatter);}
+        case 138u: {return lenticularOrbit(u,k,note,scatter);}
+        case 139u: {return pappusOrbit(u,k,note,scatter);}
+        case 140u: {return noctilucaOrbit(u,k,note,scatter);}
+        case 141u: {return janusOrbit(u,k,note,scatter);}
+        case 142u: {return monsoonOrbit(u,k,note,scatter);}
+        case 143u: {return rimeOrbit(u,k,note,scatter);}
+        case 144u: {return parallaxOrbit(u,k,note,scatter);}
+        case 145u: {return blackwaterOrbit(u,k,note,scatter);}
+        case 146u: {return caravanOrbit(u,k,note,scatter);}
+        case 147u: {return millefioriOrbit(u,k,note,scatter);}
+        case 148u: {return cordilleraOrbit(u,k,note,scatter);}
+        case 149u: {return vernationOrbit(u,k,note,scatter);}
+        case 150u: {return tachyonOrbit(u,k,note,scatter);}
+        case 151u: {return moiraiOrbit(u,k,note,scatter);}
+        case 152u: {return skybridgeOrbit(u,k,note,scatter);}
+        case 153u: {return siphonophoreOrbit(u,k,note,scatter);}
+        case 154u: {return limelightOrbit(u,k,note,scatter);}
+        case 155u: {return anubisOrbit(u,k,note,scatter);}
+        case 156u: {return chromatogramOrbit(u,k,note,scatter);}
+        case 157u: {return karstOrbit(u,k,note,scatter);}
+        case 158u: {return counterphaseOrbit(u,k,note,scatter);}
+        case 159u: {return alkahestOrbit(u,k,note,scatter);}
+        case 160u: {return shoalOrbit(u,k,note,scatter);}
+        case 161u: {return myriapodOrbit(u,k,note,scatter);}
+        case 162u: {return dichroicOrbit(u,k,note,scatter);}
+        case 163u: {return windhorseOrbit(u,k,note,scatter);}
+        case 164u: {return hypostyleOrbit(u,k,note,scatter);}
+        case 165u: {return dewpointOrbit(u,k,note,scatter);}
+        case 166u: {return rasterOrbit(u,k,note,scatter);}
+        case 167u: {return salinasOrbit(u,k,note,scatter);}
+        case 168u: {return thalassaOrbit(u,k,note,scatter);}
+        case 169u: {return triskelionOrbit(u,k,note,scatter);}
+        case 170u: {return bengalOrbit(u,k,note,scatter);}
+        case 171u: {return wayfinderOrbit(u,k,note,scatter);}
+        case 172u: {return azimuthOrbit(u,k,note,scatter);}
+        case 173u: {return sarabandeOrbit(u,k,note,scatter);}
+        case 174u: {return cataractOrbit(u,k,note,scatter);}
+        case 175u: {return interlockOrbit(u,k,note,scatter);}
+        case 176u: {return psalteryOrbit(u,k,note,scatter);}
+        case 177u: {return lamassuOrbit(u,k,note,scatter);}
+        case 178u: {return kintsugiOrbit(u,k,note,scatter);}
+        case 179u: {return votiveOrbit(u,k,note,scatter);}
+        case 180u: {return phospheneOrbit(u,k,note,scatter);}
+        case 181u: {return orchidOrbit(u,k,note,scatter);}
+        case 182u: {return umbraOrbit(u,k,note,scatter);}
+        case 183u: {return liftoffOrbit(u,k,note,scatter);}
+        case 184u: {return odeonOrbit(u,k,note,scatter);}
+        case 185u: {return isochronOrbit(u,k,note,scatter);}
+        case 186u: {return chameleonOrbit(u,k,note,scatter);}
+        case 187u: {return ebruOrbit(u,k,note,scatter);}
+        case 188u: {return interchangeOrbit(u,k,note,scatter);}
+        case 189u: {return basaltOrbit(u,k,note,scatter);}
+        case 190u: {return kelirOrbit(u,k,note,scatter);}
+        case 191u: {return cantorOrbit(u,k,note,scatter);}
+        default: {return vec2f(0.);}
+    }
+}
+fn orbitPoint192(id:u32,u:f32,k:f32,note:f32,scatter:f32)->vec2f {
+    switch id {
+        case 192u: {return palimpsestOrbit(u,k,note,scatter);}
+        case 193u: {return cadenzaOrbit(u,k,note,scatter);}
+        case 194u: {return foundryOrbit(u,k,note,scatter);}
+        case 195u: {return tenementOrbit(u,k,note,scatter);}
+        case 196u: {return alpenglowOrbit(u,k,note,scatter);}
+        case 197u: {return zoetropeOrbit(u,k,note,scatter);}
+        case 198u: {return anamorphOrbit(u,k,note,scatter);}
+        case 199u: {return belfryOrbit(u,k,note,scatter);}
+        case 200u: {return jacquardOrbit(u,k,note,scatter);}
+        case 201u: {return mantisOrbit(u,k,note,scatter);}
+        case 202u: {return theiaOrbit(u,k,note,scatter);}
+        case 203u: {return flotillaOrbit(u,k,note,scatter);}
+        case 204u: {return helianthusOrbit(u,k,note,scatter);}
+        case 205u: {return polderOrbit(u,k,note,scatter);}
+        case 206u: {return afterturnOrbit(u,k,note,scatter);}
+        case 207u: {return attaOrbit(u,k,note,scatter);}
+        case 208u: {return alembicOrbit(u,k,note,scatter);}
+        case 209u: {return pelagosOrbit(u,k,note,scatter);}
+        case 210u: {return doubletOrbit(u,k,note,scatter);}
+        case 211u: {return accretionOrbit(u,k,note,scatter);}
+        case 212u: {return interferometerOrbit(u,k,note,scatter);}
+        case 213u: {return najaOrbit(u,k,note,scatter);}
+        case 214u: {return lierneOrbit(u,k,note,scatter);}
+        case 215u: {return ignitionOrbit(u,k,note,scatter);}
+        case 216u: {return talbotOrbit(u,k,note,scatter);}
+        case 217u: {return toriiOrbit(u,k,note,scatter);}
+        case 218u: {return kaleidocycleOrbit(u,k,note,scatter);}
+        case 219u: {return tyrantOrbit(u,k,note,scatter);}
+        case 220u: {return gerrisOrbit(u,k,note,scatter);}
+        case 221u: {return thermalOrbit(u,k,note,scatter);}
+        case 222u: {return ouchiOrbit(u,k,note,scatter);}
+        case 223u: {return chankilloOrbit(u,k,note,scatter);}
+        case 224u: {return turbofanOrbit(u,k,note,scatter);}
+        case 225u: {return sepiaOrbit(u,k,note,scatter);}
+        case 226u: {return karmanOrbit(u,k,note,scatter);}
+        case 227u: {return velodromeOrbit(u,k,note,scatter);}
+        case 228u: {return anabasisOrbit(u,k,note,scatter);}
+        default: {return vec2f(0.);}
     }
 }
 fn orbit(u:f32,row:u32)->Point {
@@ -336,11 +456,13 @@ fn orbit(u:f32,row:u32)->Point {
     let motion=s.transport.w;
     let draw=note*(0.19+0.68*motion);
     let ripple=0.016*sin(phase*2.+1.38*sin(angle*7.));
-    let a=orbitPoint(u32(s.chapter.x),u,k,draw,ripple);
-    var point=a;
-    if s.chapter.x!=s.chapter.y {
-        let b=orbitPoint(u32(s.chapter.y),u,k,draw,ripple);
-        point=mix(a,b,smoothstep(0.07,0.86,s.chapter.z));
+    // As in tide(), share one contour lookup across the handoff.
+    let count=select(1u,2u,s.chapter.x!=s.chapter.y);
+    var point=vec2f(0.);
+    for(var i=0u;i<count;i++) {
+        let layer=orbitPoint(u32(s.chapter[i]),u,k,draw,ripple);
+        if i==0u {point=layer;}
+        else {point=mix(point,layer,smoothstep(0.07,0.86,s.chapter.z));}
     }
     let lift=0.18*s.gesture.z*s.transport.w*s.poise.y;
     let pt=center()+(turn(point,lean())+vec2f(0.,lift))*lensScale()*vec2f(s.view.y/s.view.x,1.);
@@ -364,9 +486,13 @@ fn weave(@builtin(global_invocation_id) tid:vec3u) {
     let id=tid.x;
     if id<SEA {
         nodes[id]=tide(f32(id%ROW_WIDTH)/f32(STEPS),f32(id/ROW_WIDTH)/f32(ROWS-1u));
-    } else if id<SEA+CIRCLES {
-        let i=id-SEA;
-        nodes[id]=orbit(f32(i%ROW_WIDTH)/f32(STEPS),i/ROW_WIDTH);
+    }
+}
+@compute @workgroup_size(64)
+fn orbits(@builtin(global_invocation_id) tid:vec3u) {
+    let i=tid.x;
+    if i<CIRCLES {
+        nodes[SEA+i]=orbit(f32(i%ROW_WIDTH)/f32(STEPS),i/ROW_WIDTH);
     }
 }
 // Caustics on the true three-dimensional spectrum. Adjacent nodes supply a
@@ -425,7 +551,7 @@ fn fabricAt(rowId:u32,col:u32)->vec3f {
     let bounce=(1.-0.164*shell-0.227*nave+0.104*sail);
     let color = material*(0.21+0.236*depth)*toEdge*flux*bounce;
     let under=k.pigment*toEdge*(0.424+0.645*depth)*(1.-0.213*shell-0.252*nave+0.11*sail);
-    return Film(vec4f(k.pos,0.,1.),mix(atmospheric,color,hero),opacity,vec2f(x,z),vec4f(under,k.pad));
+    return Film(vec4f(k.pos,0.,1.),mix(atmospheric*(1.-s.solo.x),color,hero),opacity,vec2f(x,z),vec4f(under,k.pad));
 }
 @fragment fn thinfilm(w:Film)->@location(0) vec4f{
     let hero = sculptureWeight();
@@ -498,9 +624,10 @@ fn camera(point:vec2f)->vec4f {
     let q=point+(point-center())*(push/(1.-push))+drift.xy*vec2f(-2.,2.);
     return vec4f((q+q.yx*drift.zw)/(1.-drift.z*drift.w),0.,1.);
 }
-// The cave coils many subpixel lines around the same turn. Cover both
-// edges of the narrow strands with the same footprint as the live wire.
-const CAVE_FILTER=0.31;
+// The cave and the moving shell coil many subpixel lines around the
+// same turn. Cover both edges with the same footprint as the live wire.
+const STRAND_FILTER=0.31;
+fn coilWeight()->f32 {return max(worldWeight(46.),s.wrap.x);}
 // One triangle strip per strand gives adjacent segments the same end points.
 // Retain the original columns as the centre of each group of three.
 fn column(r:u32, c:u32)->u32{
@@ -537,6 +664,16 @@ fn column(r:u32, c:u32)->u32{
         alpha=mix(base,0.94,grid)*(1.-smoothstep(10.,f32(ROWS),f32(k)));
     }
     let p=knots[i];
+    // Old trails become a veil around a face or figure. The live edge
+    // has its own pass below and keeps its full attack and thickness.
+    let screen=s.framing.w*max(s.sheet.x,s.wrap.x)*(1.-s.descent.x);
+    if screen>0. {
+        let lens=(p.pos-center())*vec2f(s.view.x/s.view.y,1.)/lensScale();
+        let mask=vec2f(0.89,1.29)*lens;
+        let window=1.-smoothstep(0.13,1.131,dot(mask,mask));
+        let fine=1.-smoothstep(451.,1061.,min(s.view.x,s.view.y));
+        alpha*=1.-screen*(0.51+0.33*fine)*window;
+    }
     let before=(p.pos-knots[a].pos)*s.view.xy;
     let after=(knots[b].pos-p.pos)*s.view.xy;
     let u=before*inverseSqrt(max(dot(before,before),1e-6));
@@ -548,7 +685,7 @@ fn column(r:u32, c:u32)->u32{
     let tangent=(u+w)/max(0.5,miter);
     alpha*=satur(2.*miter);
     let width=p.width*clamp(s.view.y/1140.,0.79,2.1);
-    let off=select(-1.,1.,(v&1u)==1u)*(width+0.81+CAVE_FILTER*worldWeight(46.));
+    let off=select(-1.,1.,(v&1u)==1u)*(width+0.81+STRAND_FILTER*coilWeight());
     let xy=p.pos+2.*vec2f(-tangent.y,tangent.x)*off/s.view.xy;
     return Wire(camera(xy),p.rgb*alpha*(1.-0.37*s.descent.x),off,width,0.);
 }
@@ -574,7 +711,7 @@ fn column(r:u32, c:u32)->u32{
     // Draw all soft shadows before any of the core. At a sharp peak
     // the broad silhouettes can cross without cutting into the trace.
     let core=layer==1u;
-    let off=select(-1.,1.,(vertex&1u)==1u)*select(6.3*width,width+0.81+CAVE_FILTER*worldWeight(46.),core);
+    let off=select(-1.,1.,(vertex&1u)==1u)*select(6.3*width,width+0.81+STRAND_FILTER*coilWeight(),core);
     let xy=pos+2.*off*normal/s.view.xy;
     let color=mix(p.rgb,q.rgb,x);
     return Wire(camera(xy),color,off,width,select(1.,0.,core));
@@ -582,9 +719,9 @@ fn column(r:u32, c:u32)->u32{
 
 @fragment fn filament(w:Wire) -> @location(0) vec4f {
     let d=abs(w.offset);
-    let cave=worldWeight(46.);
-    let r=0.8+CAVE_FILTER*cave;
-    let coverage=1.-smoothstep(w.width-r,w.width+r,d)-cave*smoothstep(-r,r,-w.width-d);
+    let coil=coilWeight();
+    let r=0.8+STRAND_FILTER*coil;
+    let coverage=1.-smoothstep(w.width-r,w.width+r,d)-coil*smoothstep(-r,r,-w.width-d);
     // Premultiplied core and soft ink outline for the direct spectrum.
     // The far lines are emitted first. Near strands absorb a little light.
     let shadow=w.halo*(1.-smoothstep(0.,w.width*6.23,d));
@@ -593,7 +730,7 @@ fn column(r:u32, c:u32)->u32{
     let color=w.rgb*glow;
     let power=max(w.rgb.x,max(w.rgb.y,w.rgb.z));
     let opacity=smoothstep(0.007,0.115,power);
-    return vec4f((1.-exp(-2.19*color)),max(shadow*0.115,0.025*coverage)*opacity);
+    return vec4f((1.-exp(-2.19*color)),max(shadow*0.115,0.025*coverage)*opacity)*(1.-s.solo.x);
 }
 struct Gem {
     @builtin(position) pos:vec4f,
@@ -638,6 +775,9 @@ fn random(index:u32)->f32{
 // expanding rings. The depth projection runs from far to near in musical time.
 @vertex fn spark(@builtin(vertex_index) v:u32,@builtin(instance_index) id:u32)->Gem{
     var g=particle(v,id);
+    // Glints and the vocal trace belong to the old fold. Stars and
+    // the illustration's own particles stay in the room.
+    if id<1472u || (id>=2400u && id<4816u) {g.rgb*=1.-s.solo.x;}
     if id>=2400u && (id<4048u || id>=4816u) { g.rgb*=1.-s.descent.x; }
     g.pos=camera(g.pos.xy);
     return g;
@@ -725,8 +865,8 @@ fn particle(v:u32,id:u32)->Gem{
         let v=f32(j)/f32(ROWS-1u);
         let offset=218.*v*(0.147+0.853*v)*s.style.w;
         let ago=clamp(offset+1.-s.transport.y,0.,238.);
-        let note=bands.pitch[u32(row(i32(ago)))];
-        let last=bands.pitch[u32(row(i32(ago)+1))];
+        let note=bands.rows[u32(row(i32(ago)))].pitch;
+        let last=bands.rows[u32(row(i32(ago)+1))].pitch;
         let follow=1.-smoothstep(0.024,0.071,abs(note.x-last.x));
         let pitch=mix(note.x,last.x,follow*fract(ago));
         let height=mix(note.y,last.y,fract(ago));
@@ -964,7 +1104,37 @@ fn roomWave(uv:vec2f)->LightWave {
     let color=max(vec3f(0.),wire*(1.96+0.9*crest)+light*s.style.z*(0.235+1.2*edge)+veil+flare*(0.06+veil));
     let layer=textureSample(visions,linearClamp,uv);
     let art=pigment(color*(1.-layer.a)+layer.rgb*2.);
-    let shading=mix(0.64*s.sheet.x,0.36+0.24*s.wrap.y,s.wrap.x);
-    let scene=1.-exp(-(art*(1.-shading)+wave.glow));
+    let shade=mix(0.64*s.sheet.x,0.36+0.24*s.wrap.y,s.wrap.x);
+    let shading=mix(shade,0.513,s.solo.x);
+    var room=art*(1.-shading);
+    if s.solo.x>0. {
+        // Reserve headroom behind the soloist. Roll off only bright
+        // areas of the illustration, leaving the dark detail in place.
+        let delta=uv*2.-1.-soloCenter()*vec2f(1.,-1.);
+        let focus=1.-smoothstep(0.23,1.31,dot(delta,delta));
+        let value=dot(room,vec3f(0.27,0.59,0.14));
+        room/=1.+0.91*s.solo.x*focus*max(0.,value-0.079);
+        // Hold one lighting treatment for the entire phrase. Some
+        // performances pull the scenery back under the notes. On an
+        // open stage the last group leaves just a few points of light.
+        // Protect a figure that is already framed beside the soloist.
+        if s.solo.z>=60. {
+            let point=delta/s.framing.z;
+            let radius=dot(point,point);
+            let cone=0.91+0.131*s.feeling.x-0.37*s.feeling.w;
+            let outside=smoothstep(0.13,cone*1.731,radius);
+            let band=sq(max(0.,1.-abs(0.911*cone-radius)));
+            let spill=outside*(0.49+0.51*s.feeling.z);
+            let face=0.37*s.framing.w*outside;
+            let hue=mix(s.silks[1].rgb,s.silks[5].rgb,satur(0.5+0.47*point.x));
+            let twilight=0.031+face+(0.33+0.37*band)*spill;
+            let gloss=(0.073+0.19*s.feeling.w)*band;
+            let halo=(vec3f(0.061,0.113,0.31)+0.39*hue)*gloss*(0.13+value);
+            let night=select(0.,1.-s.framing.w,s.solo.z>=84.);
+            let light=mix(room*twilight+halo,room*(0.011+0.006*outside),night);
+            room=mix(room,light,sq(s.solo.x));
+        }
+    }
+    let scene=1.-exp(-(room+wave.glow));
     return vec4f(waveDuet(uv,scene),1.);
 }

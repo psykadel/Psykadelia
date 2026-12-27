@@ -343,8 +343,8 @@ fn melodyLight(note:vec4f,key:f32)->f32{
 }
 fn echoLight(key:f32,age:f32)->f32{
     let when=clamp(age+1.-s.transport.y,0.,238.);
-    let a=melodyLight(bands.pitch[u32(row(i32(when)))],key);
-    let b=melodyLight(bands.pitch[u32(row(i32(when)+1))],key);
+    let a=melodyLight(bands.rows[u32(row(i32(when)))].pitch,key);
+    let b=melodyLight(bands.rows[u32(row(i32(when)+1))].pitch,key);
     return mix(a,b,fract(when));
 }
 

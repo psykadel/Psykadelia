@@ -2,11 +2,13 @@
 // A vertex is evaluated directly from its acoustic timestamp. No trail
 // buffer, history of displayed pixels or per-frame particle integration.
 @vertex fn eject(@builtin(vertex_index) vertex:u32,@builtin(instance_index) id:u32)->Wire {
-    let group=id/256u;
-    let index=(id/64u)%4u;
+    let slot=id/64u;
+    let strike=(s.strikes[slot/4u]>>(8u*(slot%4u)))&255u;
+    let group=strike/4u;
+    let index=strike%4u;
     let age=s.marks[2u*group][index];
     let velocity=s.marks[2u*group+1u][index];
-    let span=select(0.401,select(0.317,0.217,group==2u),group>0u);
+    let span=PLUME_SPANS[group];
     let phase=age/span;
     if phase>=1. || velocity<=0. || s.transport.w<0.5 {
         return Wire(vec4f(-2.,-2.,0.,1.),vec3f(0.),0.,0.,0.);
@@ -163,5 +165,5 @@
 @fragment fn ember(w:Wire) -> @location(0) vec4f {
     let x=w.offset/(w.width+0.189);
     let glow=exp(-1.71*x*x)+0.137*exp(-0.217*x*x);
-    return vec4f(1.-exp(-1.49*w.rgb*glow),0.);
+    return vec4f(1.-exp(-1.49*w.rgb*glow),0.)*(1.-s.solo.x);
 }

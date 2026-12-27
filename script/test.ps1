@@ -10,8 +10,8 @@ if ($Suite -eq 'standard') {
 $target = @('--lib')
 $filters = switch ($Suite) {
     music { 'rhythm::lab:: harmony::tests:: vocalise::tests:: long_memory afterimage_track afterimage_dynamics song_phrases composition:: arrangement_lab tempo_changes studio::listening:: layered_attacks attack_support' }
-    graphics { 'first_light onset_pixels clock_seams event_to_frame background_compilation cancel_startup musical_reach currents_follow_only_submitted_frames stereo_wave_overlay' }
-    motion { 'subpixel_walk' }
+    graphics { 'first_light live_atlas onset_pixels clock_seams event_to_frame background_compilation cancel_startup musical_reach instrument_response instrument_pitch instrument_geometry sculpture_projection currents_follow_only_submitted_frames stereo_wave_overlay' }
+    motion { 'subpixel_walk instrument_motion' }
     expression { 'response::equal_energy' }
     transitions { 'transition_endpoints stereo_lighting room_lighting' }
     loopback { $target = @('--bin','Psykadelia'); 'prepare_loopback' }

@@ -154,7 +154,8 @@ impl Renderer {
         width: u32,
         height: u32,
     ) -> Meter {
-        self.draw_lit(
+        self.draw_live(
+            input,
             Frame {
                 time,
                 style,
@@ -162,11 +163,21 @@ impl Renderer {
                 width,
                 height,
             },
-            |latest| {
-                latest.update_from(&input.shared.music.lock().unwrap());
-                input.shared.accents.latest()
-            },
+            |_| {},
         )
+    }
+
+    pub(crate) fn draw_live(
+        &mut self,
+        input: &Input,
+        frame: Frame,
+        compose: impl FnOnce(&mut Music),
+    ) -> Meter {
+        self.render(frame, |latest| {
+            latest.update_live_from(&input.shared.music.lock().unwrap());
+            compose(latest);
+            input.shared.accents.latest()
+        })
     }
 
     fn commands(&mut self, frame: &Frame, plan: <SpectralTide as Visual>::Plan) -> CommandBuffer {
@@ -183,6 +194,20 @@ impl Renderer {
     }
 
     pub(crate) fn draw_lit(
+        &mut self,
+        frame: Frame,
+        snapshot: impl FnOnce(&mut Music) -> gpu::RoomLight,
+    ) -> Meter {
+        self.render(frame, |latest| {
+            // A custom snapshot may replace any part of the previous history.
+            latest.stamp = Default::default();
+            let light = snapshot(latest);
+            latest.stamp = Default::default();
+            light
+        })
+    }
+
+    fn render(
         &mut self,
         frame: Frame,
         snapshot: impl FnOnce(&mut Music) -> gpu::RoomLight,

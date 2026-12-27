@@ -122,7 +122,7 @@ fn analyze(shared: Arc<Shared>, opening: u32, shuffle_seed: u64) {
         if dirty && shared.queue.is_empty() {
             dirty = false;
             analyzer.music.meter.dropped = shared.dropped.load(Ordering::Relaxed);
-            shared.music.lock().unwrap().update_from(&analyzer.music);
+            shared.music.lock().unwrap().update_live_from(&analyzer.music);
         }
     }
 }

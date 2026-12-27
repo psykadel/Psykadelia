@@ -6,6 +6,8 @@ use crate::rhythm::{Listener, Rhythm};
 use crate::voice::{VocalTracker, Voice};
 use rustfft::{num_complex::Complex32 as C, Fft, FftPlanner};
 use std::f32::consts::TAU;
+use std::ops::Range;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 #[path = "attack.rs"]
@@ -58,6 +60,35 @@ pub struct Meter {
     pub energy: f32,
     pub analysis_us: f32,
 }
+
+/// A ring index alone cannot distinguish an idle stream from one or more
+/// complete laps. A new analyzer (including a rate change) starts a new ring.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct HistoryStamp {
+    stream: u64,
+    rows: u64,
+}
+
+impl HistoryStamp {
+    fn new() -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        Self {
+            stream: NEXT.fetch_add(1, Ordering::Relaxed),
+            rows: 0,
+        }
+    }
+
+    pub(crate) fn changes_since(self, previous: Self) -> [Range<usize>; 2] {
+        let count = self.rows.wrapping_sub(previous.rows);
+        if self.stream == 0 || self.stream != previous.stream || count >= ROWS as u64 {
+            return [0..ROWS, 0..0];
+        }
+        let start = (previous.rows % ROWS as u64) as usize;
+        let end = start + count as usize;
+        [start..end.min(ROWS), 0..end.saturating_sub(ROWS)]
+    }
+}
+
 #[derive(Clone)]
 pub struct Music {
     pub meter: Meter,
@@ -78,11 +109,10 @@ pub struct Music {
     pub pitch_track: Box<[[f32; 4]]>,
     pub next: usize,
     pub fraction: f32,
+    pub(crate) stamp: HistoryStamp,
 }
 impl Music {
-    /// Both sides of the handoff own fixed-sized history storage. Reuse it
-    /// so publishing or reading a snapshot never allocates under the lock.
-    pub fn update_from(&mut self, source: &Self) {
+    fn copy_current(&mut self, source: &Self) {
         self.meter = source.meter;
         self.rhythm = source.rhythm;
         self.journey = source.journey;
@@ -96,9 +126,32 @@ impl Music {
         self.waveform = source.waveform;
         self.next = source.next;
         self.fraction = source.fraction;
+    }
+
+    /// Arbitrary snapshots can edit any row, even without advancing the head.
+    pub fn update_from(&mut self, source: &Self) {
+        self.copy_current(source);
         self.history.copy_from_slice(&source.history);
         self.retained.copy_from_slice(&source.retained);
         self.pitch_track.copy_from_slice(&source.pitch_track);
+        self.stamp = HistoryStamp::default();
+    }
+
+    /// Only the analyzer and its published snapshots have append-only history.
+    /// Neither handoff needs to allocate or recopy untouched rows under the lock.
+    pub(crate) fn update_live_from(&mut self, source: &Self) {
+        self.copy_current(source);
+        self.pitch_track[0] = source.pitch_track[0];
+        for rows in source.stamp.changes_since(self.stamp) {
+            if rows.is_empty() {
+                continue;
+            }
+            self.history[rows.clone()].copy_from_slice(&source.history[rows.clone()]);
+            self.retained[rows.clone()].copy_from_slice(&source.retained[rows.clone()]);
+            let pitch = rows.start + 1..rows.end + 1;
+            self.pitch_track[pitch.clone()].copy_from_slice(&source.pitch_track[pitch]);
+        }
+        self.stamp = source.stamp;
     }
 }
 impl Default for Music {
@@ -120,6 +173,7 @@ impl Default for Music {
             retained: vec![[Band::default().pack(); BANDS]; ROWS].into_boxed_slice(),
             next: 0,
             fraction: 0.,
+            stamp: HistoryStamp::default(),
         }
     }
 }
@@ -199,7 +253,10 @@ impl Analyzer {
     pub fn new(rate: f32) -> Self {
         let fft = FftPlanner::new().plan_fft_forward(N);
         Self {
-            music: Music::default(),
+            music: Music {
+                stamp: HistoryStamp::new(),
+                ..Music::default()
+            },
             listener: Listener::new(rate),
             // At quad rates the main transform already spans at most 16 ms.
             attack: (rate <= 128000.).then(|| attack::Attack::new(rate)),
@@ -412,6 +469,7 @@ impl Analyzer {
             m.retained[m.next] = m.detail;
             m.pitch_track[m.next + 1] = m.pitch_track[0];
             m.next = (m.next + 1) % ROWS;
+            m.stamp.rows += 1;
             m.fraction -= 1.;
         }
         self.conductor.step(
@@ -430,6 +488,82 @@ impl Analyzer {
             attack.advance(&self.samples, self.pos, scale, &mut m.edge);
         }
         a.analysis_us = start.elapsed().as_secs_f32() * 1e6;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn history_changes_track_laps_wraps_and_input_switches() {
+        let first = HistoryStamp::new();
+        let at = |n: usize| HistoryStamp {
+            rows: n as u64,
+            ..first
+        };
+        let full = [0..ROWS, 0..0];
+        assert_eq!(at(1).changes_since(first), [0..1, 0..0]);
+        assert_eq!(at(9).changes_since(at(9)), [9..9, 0..0]);
+        assert_eq!(
+            at(ROWS + 3).changes_since(at(ROWS - 1)),
+            [ROWS - 1..ROWS, 0..3]
+        );
+        assert_eq!(at(ROWS + 7).changes_since(at(7)), full);
+        assert_eq!(at(ROWS * 3 + 9).changes_since(at(7)), full);
+        assert_eq!(at(3).changes_since(at(4)), full);
+        assert_eq!(first.changes_since(HistoryStamp::new()), full);
+        assert_eq!(
+            HistoryStamp::default().changes_since(Default::default()),
+            full
+        );
+    }
+
+    #[test]
+    fn published_history_matches_full_snapshots_after_stalls_and_restarts() {
+        let mut a = Analyzer::new(48000.);
+        let mut shared = Music::default();
+        let mut latest = Music::default();
+        let check = |dst: &Music, src: &Music| {
+            assert_eq!(dst.next, src.next);
+            assert_eq!(dst.fraction, src.fraction);
+            assert_eq!(dst.meter.stamp, src.meter.stamp);
+            assert_eq!(dst.spectrum, src.spectrum);
+            assert_eq!(dst.edge, src.edge);
+            assert_eq!(dst.waveform, src.waveform);
+            assert_eq!(dst.detail, src.detail);
+            assert_eq!(dst.history, src.history);
+            assert_eq!(dst.retained, src.retained);
+            assert_eq!(dst.pitch_track, src.pitch_track);
+        };
+        for hop in 0..1700 {
+            let samples: [_; HOP] = std::array::from_fn(|i| {
+                let phase = (hop * HOP + i) as f32 * 0.037;
+                [phase.sin(), 0.5 * phase.cos()]
+            });
+            a.push(&samples, (hop + 1) as f64 * HOP as f64 / 48000.);
+            if hop % 2 == 0 {
+                shared.update_live_from(&a.music);
+                check(&shared, &a.music);
+            }
+            // Let the renderer miss a whole lap, then read some rows twice.
+            if !(400..1220).contains(&hop) {
+                latest.update_live_from(&shared);
+                check(&latest, &shared);
+            }
+        }
+        a.change_rate(96000.);
+        shared.update_live_from(&a.music);
+        latest.update_live_from(&shared);
+        check(&latest, &a.music);
+        let mut custom = a.music.clone();
+        custom.history[42][32] = 0.37;
+        latest.update_from(&custom);
+        check(&latest, &custom);
+        a.music.pitch_track[0][0] = 1.;
+        shared.update_live_from(&a.music);
+        latest.update_live_from(&shared);
+        check(&latest, &a.music);
     }
 }
 

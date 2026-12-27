@@ -60,6 +60,15 @@ NAMES = [
     "actinia",
     "aerostat",
     "ophanim",
+    "naja",
+    "ignition",
+    "kaleidocycle",
+    "tyrant",
+    "thermal",
+    "turbofan",
+    "sepia",
+    "velodrome",
+    "anabasis",
 ]
 
 

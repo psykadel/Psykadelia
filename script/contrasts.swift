@@ -9,7 +9,9 @@ let folder = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
 let comparisons = [
     ("direction-14", "CANTICLE", 0xe9a6ff, "The voice bends down", "The voice bends up"),
     ("bass-slide-36", "LEVIATHAN", 0x80e6ff, "The bass slides from 44 to 35 Hz", "The bass slides from 44 to 65 Hz"),
-    ("pan-41", "SYNAPSE", 0xffbc7b, "A note leans left", "The same note leans right"),
+    ("instrument-pan-139", "CENOTE", 0x96efca, "A note leans left", "The same note leans right"),
+    ("instrument-polarity-177", "AZIMUTH", 0xffbc7b, "A note in phase on both channels", "The note inverted on the right"),
+    ("instrument-cymbal-pitch-162", "KARST", 0x9fceff, "A pulse at 6,581 Hz", "A pulse at 8,934 Hz"),
     ("kick-99", "CALDERA", 0xff9385, "A bass note holds", "A kick drum joins the same note")
 ]
 let width = 1712

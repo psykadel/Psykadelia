@@ -59,6 +59,15 @@ const ART: &[(u32, &[u8])] = &[
     (133, include_bytes!("sculptures/actinia.mesh")),
     (135, include_bytes!("sculptures/aerostat.mesh")),
     (137, include_bytes!("sculptures/ophanim.mesh")),
+    (218, include_bytes!("sculptures/naja.mesh")),
+    (220, include_bytes!("sculptures/ignition.mesh")),
+    (223, include_bytes!("sculptures/kaleidocycle.mesh")),
+    (224, include_bytes!("sculptures/tyrant.mesh")),
+    (226, include_bytes!("sculptures/thermal.mesh")),
+    (229, include_bytes!("sculptures/turbofan.mesh")),
+    (230, include_bytes!("sculptures/sepia.mesh")),
+    (232, include_bytes!("sculptures/velodrome.mesh")),
+    (233, include_bytes!("sculptures/anabasis.mesh")),
 ];
 
 struct Mesh {
@@ -119,6 +128,9 @@ impl Models {
                         121 => 23,
                         128 => 2,
                         135 => 3,
+                        220 => 4,
+                        223 => 8,
+                        226 => 3,
                         _ => 1,
                     },
                     vertices: buffer(points, BufferUsages::VERTEX),
@@ -392,9 +404,10 @@ fn project(r: &crate::renderer::Renderer, music: &crate::analysis::Music) {
     };
     r.visual.upload(&r.queue, music, &f, RoomLight::default());
     let mut encoder = r.device.create_command_encoder(&Default::default());
-    r.visual
-        .models
-        .paint(&mut encoder, super::SpectralTide::plan(music, f.style));
+    r.visual.models.paint(
+        &mut encoder,
+        super::SpectralTide::plan(music, f.style).worlds,
+    );
     r.queue.submit([encoder.finish()]);
 }
 

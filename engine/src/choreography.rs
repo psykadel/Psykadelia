@@ -11,14 +11,24 @@ mod flight;
 pub(crate) use flight::{Descent, Flight};
 #[path = "refrain.rs"]
 mod refrain;
+#[path = "spectroscope.rs"]
+pub(crate) mod spectroscope;
 use crate::harmony::Harmony;
-pub const WORLDS: usize = 138;
+pub const WORLDS: usize = 234;
 pub const CROSSINGS: usize = 14;
 // Measure from the start of one crossing to the next. Even at maximum
 // drive, allow at least 24.77 s between cues after the opening, including
 // the 6–7.5 s fold. The wait for a musical accent doesn't scale with it.
 // Beat tracking, accent windows and in-scene movement use real audio time.
 const SCENE_TIME_SCALE: f32 = 4.4;
+
+fn minimum_length(intro: bool, drive: f32) -> f32 {
+    if intro {
+        3.39 - 0.411 * drive
+    } else {
+        6.78 - 1.15 * drive
+    }
+}
 
 #[derive(Default, Clone, Copy, Debug)]
 pub struct Journey {
@@ -46,6 +56,7 @@ pub struct Journey {
     pub ripples: [f32; 4],
     pub weights: [f32; 4],
     pub movement: dance::Movement,
+    pub(crate) instrument: spectroscope::Cue,
     /// Harmonic light, physical energy, change of instrumentation and
     /// recognition of a returning theme. Independent of the fast accents.
     pub climate: [f32; 4],
@@ -94,6 +105,7 @@ pub struct Conductor {
     next_descent: usize,
     change: f32,
     dancer: dance::Dancer,
+    instruments: spectroscope::Player,
     memory: refrain::Memory,
     beat: u32,
     reserve: Option<u32>,
@@ -649,6 +661,102 @@ impl Conductor {
             0.04 + 0.71 * space + 0.41 * width + 0.51 * lift + 0.27 * sing + 0.37 * j.warmth, // Aerostat
             0.04 + 0.69 * throb + 0.37 * flux + 0.49 * metal + 0.37 * drive + 0.61 * j.pitch, // Filament
             0.06 + 0.63 * tension + 0.719 * echo + 0.49 * sing + 0.41 * space + 0.37 * j.pitch, // Ophanim
+            0.04 + 0.71 * throb + 0.37 * metal + 0.55 * lift + 0.34 * tension, // Prominence
+            0.04 + 0.71 * space + 0.51 * sustain + 0.36 * echo + 0.34 * dusk, // Cenote
+            0.04 + 0.49 * metal + 0.47 * pulse + 0.54 * j.warmth + 0.38 * sing, // Rosette
+            0.04 + 0.57 * swing + 0.51 * flux + 0.38 * width + 0.47 * lift, // Oxbow
+            0.03 + 0.63 * sing + 0.49 * sustain + 0.39 * sky + 0.41 * space, // Sarus
+            0.04 + 0.59 * drive + 0.51 * throb + 0.49 * swing + 0.37 * flux, // Lenticular
+            0.04 + 0.61 * high + 0.53 * space + 0.43 * sky + 0.41 * echo, // Pappus
+            0.03 + 0.51 * flux + 0.47 * metal + 0.46 * echo + 0.49 * pulse, // Noctiluca
+            0.04 + 0.69 * sing + 0.37 * tension + 0.43 * dusk + 0.51 * j.pitch, // Janus
+            0.03 + 0.61 * self.attacks + 0.43 * high + 0.43 * width + 0.47 * dusk, // Monsoon
+            0.04 + 0.57 * metal + 0.39 * sustain + 0.53 * lift + 0.41 * body, // Rime
+            0.04 + 0.61 * pulse + 0.43 * surprise + 0.51 * drive + 0.39 * width, // Parallax
+            0.04 + 0.59 * dusk + 0.43 * low + 0.57 * tension + 0.39 * echo, // Blackwater
+            0.03 + 0.59 * space + 0.43 * swing + 0.53 * sustain + 0.39 * j.warmth, // Caravan
+            0.04 + 0.49 * metal + 0.49 * flux + 0.37 * surprise + 0.49 * light, // Millefiori
+            0.04 + 0.53 * lift + 0.59 * throb + 0.37 * metal + 0.39 * space, // Cordillera
+            0.04 + 0.53 * sustain + 0.39 * swing + 0.61 * sky + 0.43 * echo, // Vernation
+            0.04 + 0.63 * drive + 0.47 * pulse + 0.51 * metal + 0.37 * lift, // Tachyon
+            0.04 + 0.49 * swing + 0.47 * pulse + 0.49 * width + 0.43 * body, // Moirai
+            0.04 + 0.57 * dusk + 0.49 * drive + 0.37 * throb + 0.47 * echo, // Skybridge
+            0.04 + 0.51 * echo + 0.49 * sing + 0.57 * sustain + 0.43 * space, // Siphonophore
+            0.03 + 0.71 * self.attacks + 0.43 * width + 0.57 * pulse + 0.39 * lift, // Limelight
+            0.04 + 0.63 * tension + 0.47 * j.warmth + 0.51 * low + 0.39 * sing, // Anubis
+            0.04 + 0.49 * flux + 0.57 * light + 0.39 * surprise + 0.53 * sustain, // Chromatogram
+            0.04 + 0.73 * space + 0.59 * sustain + 0.36 * dusk + 0.35 * sing, // Karst
+            0.04 + 0.67 * pulse + 0.54 * drive + 0.48 * width + 0.43 * flux, // Counterphase
+            0.04 + 0.63 * sing + 0.61 * tension + 0.49 * echo + 0.35 * j.warmth, // Alkahest
+            0.04 + 0.61 * swing + 0.49 * high + 0.55 * width + 0.31 * sustain, // Shoal
+            0.04 + 0.57 * throb + 0.55 * self.attacks + 0.39 * surprise + 0.39 * drive, // Myriapod
+            0.04 + 0.71 * metal + 0.49 * light + 0.51 * surprise + 0.33 * pulse, // Dichroic
+            0.04 + 0.71 * pulse + 0.41 * drive + 0.39 * swing + 0.49 * body, // Windhorse
+            0.04 + 0.67 * sustain + 0.47 * dusk + 0.43 * echo + 0.39 * tension, // Hypostyle
+            0.04 + 0.61 * high + 0.59 * space + 0.47 * light + 0.37 * lift, // Dewpoint
+            0.04 + 0.69 * self.attacks + 0.53 * flux + 0.49 * width + 0.39 * pulse, // Raster
+            0.04 + 0.63 * j.warmth + 0.43 * metal + 0.47 * sky + 0.49 * swing, // Salinas
+            0.04 + 0.59 * low + 0.61 * sing + 0.49 * sustain + 0.41 * throb, // Thalassa
+            0.04 + 0.61 * drive + 0.41 * swing + 0.51 * tension + 0.49 * metal, // Triskelion
+            0.04 + 0.71 * low + 0.57 * body + 0.49 * surprise + 0.29 * dusk, // Bengal
+            0.04 + 0.69 * space + 0.57 * echo + 0.39 * width + 0.43 * sky, // Wayfinder
+            0.04 + 0.67 * throb + 0.47 * sing + 0.43 * swing + 0.39 * pulse, // Azimuth
+            0.04 + 0.61 * sustain + 0.51 * lift + 0.43 * sing + 0.39 * j.warmth, // Sarabande
+            0.04 + 0.59 * high + 0.49 * light + 0.51 * drive + 0.39 * flux, // Cataract
+            0.04 + 0.61 * swing + 0.49 * pulse + 0.43 * width + 0.57 * surprise, // Interlock
+            0.04 + 0.63 * sing + 0.57 * high + 0.53 * lift + 0.37 * sky, // Psaltery
+            0.04 + 0.71 * low + 0.59 * tension + 0.43 * sustain + 0.31 * body, // Lamassu
+            0.04 + 0.63 * metal + 0.51 * echo + 0.53 * dusk + 0.43 * surprise, // Kintsugi
+            0.04 + 0.53 * sustain + 0.53 * j.warmth + 0.37 * sing + 0.57 * space, // Votive
+            0.04 + 0.63 * flux + 0.47 * metal + 0.55 * throb + 0.39 * drive, // Phosphene
+            0.04 + 0.61 * sing + 0.53 * sky + 0.43 * lift + 0.51 * j.warmth, // Orchid
+            0.04 + 0.67 * space + 0.57 * echo + 0.53 * sustain + 0.41 * tension, // Umbra
+            0.04 + 0.71 * drive + 0.59 * lift + 0.39 * surprise + 0.43 * low, // Liftoff
+            0.04 + 0.59 * echo + 0.59 * sustain + 0.39 * body + 0.43 * width, // Odeon
+            0.04 + 0.73 * pulse + 0.51 * swing + 0.53 * high + 0.41 * metal, // Isochron
+            0.04 + 0.59 * flux + 0.43 * metal + 0.53 * sing + 0.49 * light, // Chameleon
+            0.04 + 0.63 * swing + 0.49 * flux + 0.53 * body + 0.43 * lift, // Ebru
+            0.04 + 0.71 * drive + 0.57 * pulse + 0.47 * metal + 0.49 * high, // Interchange
+            0.04 + 0.61 * low + 0.51 * throb + 0.57 * dusk + 0.41 * space, // Basalt
+            0.04 + 0.61 * sing + 0.57 * echo + 0.49 * metal + 0.43 * swing, // Kelir
+            0.04 + 0.57 * flux + 0.61 * high + 0.53 * surprise + 0.51 * pulse, // Cantor
+            0.04 + 0.63 * sustain + 0.47 * space + 0.57 * echo + 0.43 * j.warmth, // Palimpsest
+            0.04 + 0.69 * sing + 0.53 * sustain + 0.49 * j.warmth + 0.43 * body, // Cadenza
+            0.04 + 0.67 * drive + 0.51 * metal + 0.61 * throb + 0.39 * surprise, // Foundry
+            0.04 + 0.57 * dusk + 0.51 * swing + 0.57 * echo + 0.39 * width, // Tenement
+            0.04 + 0.63 * sky + 0.49 * space + 0.53 * sustain + 0.47 * lift, // Alpenglow
+            0.04 + 0.73 * pulse + 0.41 * flux + 0.57 * swing + 0.43 * drive, // Zoetrope
+            0.04 + 0.59 * echo + 0.51 * light + 0.57 * space + 0.47 * surprise, // Anamorph
+            0.04 + 0.63 * echo + 0.73 * metal + 0.49 * low + 0.41 * pulse, // Belfry
+            0.04 + 0.59 * high + 0.53 * swing + 0.57 * flux + 0.51 * body, // Jacquard
+            0.04 + 0.69 * surprise + 0.61 * throb + 0.57 * dusk + 0.49 * high, // Mantis
+            0.04 + 0.69 * drive + 0.63 * lift + 0.61 * throb + 0.47 * metal, // Theia
+            0.04 + 0.57 * space + 0.59 * swing + 0.53 * j.warmth + 0.51 * echo, // Flotilla
+            0.04 + 0.61 * light + 0.63 * sustain + 0.57 * lift + 0.47 * sing, // Helianthus
+            0.04 + 0.57 * sustain + 0.49 * space + 0.51 * echo + 0.39 * dusk, // Polder
+            0.04 + 0.63 * low + 0.59 * pulse + 0.51 * lift + 0.61 * drive, // Afterturn
+            0.04 + 0.67 * swing + 0.57 * pulse + 0.53 * metal + 0.51 * flux, // Atta
+            0.04 + 0.59 * echo + 0.59 * metal + 0.47 * j.pitch + 0.61 * dusk, // Alembic
+            0.04 + 0.57 * j.warmth + 0.63 * body + 0.71 * sing + 0.39 * light, // Pelagos
+            0.04 + 0.59 * space + 0.63 * surprise + 0.53 * high + 0.41 * throb, // Doublet
+            0.04 + 0.61 * drive + 0.59 * low + 0.57 * sustain + 0.47 * flux, // Accretion
+            0.04 + 0.63 * echo + 0.51 * space + 0.49 * dusk + 0.61 * j.pitch, // Interferometer
+            0.04 + 0.71 * sing + 0.47 * throb + 0.51 * lift + 0.49 * high, // Naja
+            0.04 + 0.63 * surprise + 0.61 * echo + 0.53 * sing + 0.51 * j.warmth, // Lierne
+            0.04 + 0.67 * pulse + 0.67 * metal + 0.49 * flux + 0.57 * drive, // Ignition
+            0.04 + 0.51 * space + 0.59 * surprise + 0.61 * high + 0.57 * swing, // Talbot
+            0.04 + 0.61 * sustain + 0.53 * dusk + 0.57 * echo + 0.53 * sing, // Torii
+            0.04 + 0.61 * swing + 0.71 * pulse + 0.49 * flux + 0.51 * lift, // Kaleidocycle
+            0.04 + 0.71 * low + 0.67 * drive + 0.41 * metal + 0.47 * throb, // Tyrant
+            0.04 + 0.59 * high + 0.67 * space + 0.51 * swing + 0.47 * surprise, // Gerris
+            0.04 + 0.63 * lift + 0.57 * j.warmth + 0.53 * echo + 0.53 * j.pitch, // Thermal
+            0.04 + 0.67 * surprise + 0.59 * throb + 0.51 * flux + 0.53 * metal, // Ouchi
+            0.04 + 0.61 * sustain + 0.67 * j.warmth + 0.53 * echo + 0.47 * lift, // Chankillo
+            0.04 + 0.67 * low + 0.47 * metal + 0.61 * drive + 0.53 * throb, // Turbofan
+            0.04 + 0.61 * sing + 0.47 * surprise + 0.63 * swing + 0.49 * space, // Sepia
+            0.04 + 0.59 * high + 0.61 * space + 0.47 * swing + 0.57 * flux, // Karman
+            0.04 + 0.69 * throb + 0.59 * pulse + 0.57 * drive + 0.47 * lift, // Velodrome
+            0.04 + 0.67 * surprise + 0.59 * metal + 0.61 * flux + 0.47 * dusk, // Anabasis
         ];
         self.cast(r, j, affinities)
     }
@@ -806,6 +914,14 @@ impl Conductor {
             self.reserve = None;
         }
         j.descent.advance(r, dt);
+        // Even a sudden downbeat at maximum drive cannot open the next
+        // crossing before this time. Offer the foreground that much music.
+        let time = spectroscope::Timing {
+            dt,
+            remaining: (minimum_length(self.count == 0, 1.) - self.length) * SCENE_TIME_SCALE,
+        };
+        self.instruments
+            .step(self.shuffle_seed, r, voice, harmony, time, j);
         if r.life < 0.035 {
             self.darkness += dt;
             self.major_pending = false;
@@ -880,12 +996,12 @@ impl Conductor {
         let drive = j.climate[1];
         let pace = (r.bpm / 120. - 1.).clamp(-0.33, 0.42) * r.lock;
         let character = (self.count as f32 * 2.37 + j.warmth + 0.98 * j.climate[0]).sin();
+        let minimum = minimum_length(intro, drive);
         let nominal = if intro {
-            3.39 - 0.411 * drive
+            minimum
         } else {
             12.08 + 1.86 * character - 2.95 * drive - 1.6 * pace + 0.51 * self.singing
         };
-        let minimum = if intro { nominal } else { 6.78 - 1.15 * drive };
         if self.length < minimum {
             return;
         }
@@ -950,6 +1066,51 @@ impl Conductor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn no_short_spectroscope_visits_before_a_change_of_scene() {
+        for drive in [0., 1.] {
+            let mut c = Conductor::default();
+            let mut j = Journey::default();
+            let mut r = Rhythm {
+                life: 1.,
+                sub: drive,
+                air: drive,
+                body: drive,
+                turn: drive,
+                pattern: drive,
+                percussion: [drive; 3],
+                ..Default::default()
+            };
+            r.dynamics.level = drive;
+            r.dynamics.drop = drive;
+            let mut held = 0;
+            let mut last_end = 0;
+            let mut turns = 0;
+            for tick in 0..30_000 {
+                c.step(
+                    &r,
+                    &[0.; 128],
+                    &Voice::default(),
+                    &Harmony::default(),
+                    0.01,
+                    &mut j,
+                );
+                let cue = j.instrument.visible(1., j.mix);
+                if cue.amount == 1. {
+                    assert!(turns == 0 || tick - last_end >= 750);
+                    held += 1;
+                } else if held > 0 {
+                    let minimum = if turns == 0 { 1000 } else { 1200 };
+                    assert!(held >= minimum, "Only {held} ticks before handoff {turns}");
+                    held = 0;
+                    last_end = tick;
+                    turns += 1;
+                }
+            }
+            assert!(turns >= 5);
+        }
+    }
 
     #[test]
     fn sustained_turning_points_leave_room_for_the_whole_scene() {

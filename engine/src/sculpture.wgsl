@@ -107,12 +107,46 @@ fn rotateJoint(j:Joint, angles:vec3f)->Joint {
                 air=f32(codes.z);
             }
         }
+        case 213u: {
+            j=raiseNaja(j,codes.yzw);
+            air=f32(codes.y);
+            if codes.y==0u {local.y=f32(codes.w)/255.;}
+        }
+        case 215u: {
+            j=crankTurn(j,codes.yzw,repeat);
+            air=firingPhase(repeat);
+        }
+        case 218u: {
+            j=kaleidocycleTurn(j,repeat);
+            air=f32(repeat);
+        }
+        case 219u: {j=tyrantTurn(j,codes.yzw);}
+        case 221u: {
+            j=thermalBank(j,repeat,codes.y);
+            air=f32(repeat);
+        }
+        case 224u: {
+            j=turboTurn(j,codes.yzw);
+            air=f32(codes.y);
+        }
+        case 225u: {
+            j=sepiaSwim(j,codes.yzw);
+            air=f32(codes.y);
+        }
+        case 227u: {
+            j=ride(j,codes.yzw);
+            air=f32(codes.y);
+        }
+        case 228u: {
+            j=rollUphill(j,codes.yzw);
+            air=f32(codes.y);
+        }
         default: {}
     }
     let d=1.-0.249*j.p.z;
     // Use an affine clip depth on the record. Large flat triangles in the
     // platter and lacquer must remain parallel after the perspective divide.
-    let depth=select((0.5-0.171*j.p.z)*d,0.5*d-0.171*j.p.z,scene==122u);
+    let depth=select((0.5-0.171*j.p.z)*d,0.5*d-0.171*j.p.z,scene==122u || scene==218u);
     let clip=vec4f(j.p.xy/PLATE,depth,d);
     return CarvedCorner(clip,j.n,j.p,local,codes.x,j.glow,air,scene);
 }
@@ -150,6 +184,15 @@ fn enamel(color:vec3f)->vec4f{
         case 128u: {return enamel(actiniaGlass(x,rim,r));}
         case 130u: {return enamel(aerostatSilk(x,rim,r));}
         case 132u: {return enamel(ophanimWatch(x,rim,r));}
+        case 213u: {return enamel(najaSkin(x,n,r,rim));}
+        case 215u: {return enamel(engineLight(x,n,r,rim));}
+        case 218u: {return enamel(kaleidocycleColor(x,n,r,rim));}
+        case 219u: {return enamel(tyrantSkin(x,n,r,rim));}
+        case 221u: {return enamel(thermalSilk(x,n,r,rim));}
+        case 224u: {return enamel(turboFinish(x,n,r,rim));}
+        case 225u: {return enamel(sepiaSkin(x,n,r,rim));}
+        case 227u: {return enamel(riderInk(x,n,r,rim));}
+        case 228u: {return enamel(rollerGlaze(x,n,r,rim));}
         default: {}
     }
     let t=s.orbit.x;

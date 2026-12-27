@@ -1,10 +1,11 @@
 //! Only the submitted picture advances the feedback pair. The renderer can
 //! discard its first command buffer if a musical cue arrives while encoding.
-use super::{scene_offset, smooth, Music, Style};
+use super::{scene_offset, smooth, Design, Music, Style};
 
 #[derive(Default)]
 pub(super) struct Clock {
-    last: Option<(f32, f64)>,
+    last: Option<(f32, f64, Design, u8)>,
+    pub trace_step: f32,
     pub write: usize,
     pub cues: [[f32; 4]; 3],
 }
@@ -12,17 +13,22 @@ pub(super) struct Clock {
 impl Clock {
     pub fn advance(&mut self, music: &Music, style: Style, phase: f32) {
         self.write ^= 1;
+        self.trace_step = 0.;
         let r = music.rhythm;
-        if style.motion < 0.5 || r.life < 0.035 || style.trails <= 0. {
+        if !super::history_enabled(music, style.motion) || style.trails <= 0. {
             self.last = None;
             self.cues = [[0.; 4]; 3];
             return;
         }
         let meter = music.meter;
-        let previous = self.last.replace((phase, meter.stamp));
+        let j = &music.journey;
+        let cue = j.instrument.visible(style.motion, j.mix);
+        let previous = self
+            .last
+            .replace((phase, meter.stamp, cue.design, cue.variation));
         // Both hosts advance the animation phase at this energy-dependent
         // speed. Recover display time even between consecutive audio hops.
-        let dt = previous.and_then(|(time, stamp)| {
+        let dt = previous.and_then(|(time, stamp, _, _)| {
             let step = (phase - time) / (0.23 + 0.96 * meter.energy);
             ((0.0..=0.15).contains(&step) && (0.0..=0.2).contains(&(meter.stamp - stamp)))
                 .then_some(step)
@@ -38,7 +44,16 @@ impl Clock {
             return;
         }
 
-        let j = music.journey;
+        // The pen buffer also holds the other instruments. Continue
+        // only from consecutive submissions of the same performance.
+        if let Some((_, _, design, variation)) = previous {
+            if cue.design == Design::Vectorscope
+                && cue.design == design
+                && cue.variation == variation
+            {
+                self.trace_step = dt;
+            }
+        }
         let [_, drive, change, recall] = j.climate;
         let voice = j.poise[2].max(music.voice.lead);
         let bend = scene_offset(music);
@@ -80,6 +95,28 @@ mod tests {
         music.meter.energy = 0.8;
         let style = Style::default();
         (music, style)
+    }
+
+    #[test]
+    fn only_consecutive_vectorscope_frames_carry_the_pens() {
+        let (mut m, style) = playing();
+        let mut clock = Clock::default();
+        m.journey.instrument.amount = 1.;
+        let mut draw = |time: f32, design, variation| {
+            m.journey.instrument.design = design;
+            m.journey.instrument.variation = variation;
+            clock.advance(&m, style, time);
+            clock.trace_step
+        };
+        use Design::*;
+        assert_eq!(draw(0., Vectorscope, 2), 0.);
+        assert!(draw(0.016, Vectorscope, 2) > 0.);
+        assert_eq!(draw(0.032, Quicksilver, 2), 0.);
+        assert_eq!(draw(0.048, Vectorscope, 2), 0.);
+        assert_eq!(draw(0.064, Vectorscope, 3), 0.);
+        assert!(draw(0.080, Vectorscope, 3) > 0.);
+        assert_eq!(draw(2., Vectorscope, 3), 0.);
+        assert_eq!(draw(1., Vectorscope, 3), 0.);
     }
 
     #[test]

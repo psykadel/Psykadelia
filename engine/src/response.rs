@@ -98,6 +98,28 @@ fn take(pair: usize, alternate: bool) -> Music {
 #[test]
 #[ignore = "Metal A/B test of musical contrasts at equal RMS"]
 fn equal_energy() {
+    // Keep the original contour for cross-world comparisons. Otherwise
+    // one alternate taking the lead during the common backing track can
+    // conceal a lost response in the painting under it.
+    let instrument = super::held_instrument().unwrap_or_default();
+    let worlds: Vec<_> = (0..WORLDS).map(|world| (world, instrument)).collect();
+    compare(&worlds, "");
+}
+
+#[test]
+#[ignore = "Matched acoustic contrasts with each alternate in its gallery setting"]
+fn equal_energy_instruments() {
+    // Complement the isolated band probes with complete compositions.
+    // Keep both the foreground and the backdrop the same within a pair.
+    let settings: Vec<_> = (0..WORLDS)
+        .map(|world| (world, super::gallery_instrument(world)))
+        .filter(|(_, cue)| cue.design != Design::Tide && cue.variation == 0)
+        .collect();
+    assert_eq!(settings.len(), Design::ALTERNATES.len());
+    compare(&settings, "instrument-");
+}
+
+fn compare(settings: &[(usize, Cue)], prefix: &str) {
     let names = [
         "vowel",
         "direction",
@@ -112,7 +134,7 @@ fn equal_energy() {
     let mut renderer = unsafe { Renderer::new(std::ptr::null_mut()).unwrap() };
     let texture = renderer.offscreen(width, height);
     let target = texture.create_view(&Default::default());
-    let mut draw = |input: &Music, world: usize| {
+    let mut draw = |input: &Music, world: usize, instrument: Cue| {
         // Each take needs its own waveform seed, even at a fixed clock.
         renderer.visual.reset_feedback();
         renderer.draw(
@@ -128,6 +150,7 @@ fn equal_energy() {
                 m.journey.current = world as u32;
                 m.journey.next = world as u32;
                 m.journey.mix = 0.;
+                m.journey.instrument = instrument;
                 m.journey.appearance = [0; 2];
                 m.journey.first_shape = [0; 2];
             },
@@ -150,17 +173,20 @@ fn equal_energy() {
             assert!(hit[1][0] > 0.5, "a held note masked the kick");
         }
         let mut distribution = Vec::new();
-        for id in 0..WORLDS {
-            let first = draw(&a, id);
+        for &(id, instrument) in settings {
+            let first = draw(&a, id, instrument);
             if pair == 0 {
-                assert!(first == draw(&a, id), "identical input changed scene {id}");
+                assert!(
+                    first == draw(&a, id, instrument),
+                    "identical input changed scene {id}"
+                );
             }
-            let second = draw(&b, id);
+            let second = draw(&b, id, instrument);
             // Optional proof pairs. These are the exact images being compared.
             if let Some(folder) = &prints {
                 for (side, pixels) in [('a', &first), ('b', &second)] {
-                    std::fs::write(folder.join(format!("{name}-{id:02}-{side}.bgra")), pixels)
-                        .unwrap();
+                    let path = folder.join(format!("{prefix}{name}-{id:02}-{side}.bgra"));
+                    std::fs::write(path, pixels).unwrap();
                 }
             }
             let changed = first
@@ -174,12 +200,13 @@ fn equal_energy() {
             distribution.push((changed, id));
         }
         distribution.sort_unstable();
+        let n = distribution.len();
         let percent = |k: usize| distribution[k].0 as f64 * 100. / f64::from(width * height);
         println!(
-            "{name} matched RMS 0.1, changed area min={:.4}% median={:.4}% max={:.4}% least={:?}",
+            "{prefix}{name} matched RMS 0.1, changed area min={:.4}% median={:.4}% max={:.4}% least={:?}",
             percent(0),
-            (percent((WORLDS - 1) / 2) + percent(WORLDS / 2)) * 0.5,
-            percent(WORLDS - 1),
+            (percent((n - 1) / 2) + percent(n / 2)) * 0.5,
+            percent(n - 1),
             &distribution[..3]
         );
     }
