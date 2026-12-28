@@ -3,7 +3,7 @@
 //! wgpu 24 translates the whole WGSL module for each Metal stage. A growing
 //! collection of independent scenes made that quadratic in the number of
 //! paintings. Parse WGSL once and link its calls into small, ordinary Naga
-//! modules. Keep the global declarations, layout, source positions and
+//! modules. Keep all bindings, layout, source positions and
 //! entry-point attributes intact. wgpu still validates every module.
 
 use std::collections::HashMap;
@@ -36,6 +36,28 @@ struct Linker<'a> {
 }
 
 pub(super) fn link(mut library: Module) -> impl Iterator<Item = (String, Module)> {
+    // Naga keeps every named type and constant alive. A new Special
+    // would otherwise add its local surfaces and palette to hundreds of
+    // unrelated Metal libraries. Keep resource names and member names.
+    // An anonymous type may already exist, so preserve distinct handles
+    // when two structs have an identical layout.
+    for (_, constant) in library.constants.iter_mut() {
+        constant.name = None;
+    }
+    let locals: Vec<_> = library
+        .types
+        .iter()
+        .filter(|(id, ty)| {
+            ty.name.is_some() && !library.global_variables.iter().any(|(_, g)| g.ty == *id)
+        })
+        .map(|(id, ty)| (id, ty.clone()))
+        .collect();
+    for (id, mut ty) in locals {
+        ty.name = None;
+        if library.types.get(&ty).is_none() {
+            library.types.replace(id, ty);
+        }
+    }
     let functions = std::mem::take(&mut library.functions);
     let entries = std::mem::take(&mut library.entry_points);
     entries.into_iter().map(move |mut entry| {
@@ -47,6 +69,7 @@ pub(super) fn link(mut library: Module) -> impl Iterator<Item = (String, Module)
         stage.relocate(&mut entry.function);
         let name = entry.name.clone();
         stage.output.entry_points.push(entry);
+        naga::compact::compact(&mut stage.output);
         (name, stage.output)
     })
 }

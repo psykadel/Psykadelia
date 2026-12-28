@@ -239,15 +239,27 @@ const TITLES: [&str; WORLDS] = [
     "Anabasis",
 ];
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Title {
+    World(usize),
+    Special(Special),
+}
+
+impl std::fmt::Display for Title {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::World(id) => f.write_str(TITLES[*id]),
+            Self::Special(kind) => write!(f, "Special — {kind:?}"),
+        }
+    }
+}
+
 #[derive(Default)]
-pub(super) struct Chapters(Vec<(usize, &'static str)>);
+pub(super) struct Chapters(Vec<(usize, Title)>);
 
 impl Chapters {
     pub(super) fn observe(&mut self, frame: usize, id: usize, special: Option<Special>) {
-        let title = match special {
-            Some(Special::Ligature) => "Special — Ligature",
-            None => TITLES[id],
-        };
+        let title = special.map_or(Title::World(id), Title::Special);
         if self.0.last().map(|x| x.1) != Some(title) {
             self.0.push((frame, title));
         }
@@ -272,6 +284,20 @@ fn every_world_has_a_distinct_chapter_title() {
     for (i, title) in TITLES.iter().enumerate() {
         assert!(!title.trim().is_empty());
         assert!(!TITLES[..i].contains(title), "duplicate chapter {title}");
+    }
+}
+
+#[test]
+fn each_special_has_its_own_name_in_the_index_and_studio() {
+    let mut chapters = Chapters::default();
+    for (i, kind) in Special::ALL.into_iter().enumerate() {
+        chapters.observe(i, 0, Some(kind));
+        let name = format!("{kind:?}");
+        assert_eq!(chapters.0[i].1.to_string(), format!("Special — {name}"));
+        assert!(!TITLES.contains(&name.as_str()), "duplicate scene {name}");
+        for design in super::Design::ALTERNATES {
+            assert_ne!(format!("{design:?}"), name);
+        }
     }
 }
 

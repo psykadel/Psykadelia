@@ -1,6 +1,6 @@
 ---
 name: kbb-psykadelia
-description: Continuously improve Psykadelia’s scenes and spectroscope designs with equal creative attention, and develop full-screen Specials. Evaluate graphics, psychedelic intensity, visual variety and musical synchronization during autonomous sessions limited by time or remaining Codex quota.
+description: Continuously improve Psykadelia’s scenes, spectroscopes and full-screen Specials during sessions limited by time or remaining Codex quota. Follow the user’s priorities and use current catalog sizes and playback quality to decide where to focus any unallocated effort.
 ---
 
 # Improve Psykadelia
@@ -15,17 +15,25 @@ When a quota floor applies, read `mcp__codex_app__get_usage_limits({})` before s
 
 Check elapsed time throughout. Shorten cycles and check more frequently near either limit. Reserve enough for a final build, visual review, tests and preview based on measured costs. Keep a verified result ready as you go. Spend spare capacity on the next useful comparison, improvement or validation. Never end after the first win, run out the clock with busywork, or start work that cannot safely finish. Stop at the deadline or at/below the quota floor, including at entry. If genuinely blocked, explain why.
 
-## Assess scenes and spectroscope designs
+## Choose the focus for this session
 
 Read `AGENTS.md` and inspect the working changes first. Protect existing edits. Work locally on main. This skill alone authorizes no commit, push, release or installation. Preserve driver-free Mac system audio, privacy, fullscreen and windowed controls, Reduce Motion and the simple interface.
 
-Give scenes and spectroscope designs equal creative attention. Start each session in the actual app and renderer. Identify a promising experiment for each and budget time to try both. Consider refining existing work and creating genuinely new forms in each area.
+Honor the user’s focus, exclusions and time split first. If they specify only part of the budget, apply the following guidance to the remainder within their scope. When they leave the focus open, choose it without asking them to set a ratio.
+
+1. Count the current catalog from the engine at the start of the session. Use `WORLDS` in `engine/src/choreography.rs`, `Design::ALTERNATES.len()` in `engine/src/spectroscope.rs` and `Special::ALL.len()` in `engine/src/special.rs`. Exclude the base mesh, variations and palette swaps.
+2. Review the actual app and renderer. Favor categories with few distinct choices, especially where repetition is visible. Weigh that gap against how often each category appears, weak musical responses, visual defects and measured performance problems. A single improvement to a frequently seen design may help more than another entry in a small catalog.
+3. Reserve time for verification, then briefly share the counts, the proposed split of improvement effort and the main reason for it. A short run can focus on one worthwhile experiment. Keep playback probabilities separate from development priorities.
+
+For example, with 234 scenes, 30 alternate spectroscopes and one Special, every Special appearance shows the same piece. That could justify spending 40% of improvement effort on Specials, 25% each on scenes and spectroscopes, and 10% on performance. Choose a fresh split each session. If Specials become plentiful while spectroscopes still repeat, shift more effort to spectroscopes.
+
+## Assess the visuals
 
 - **Scenes.** Follow the focal subject, camera, scale, depth and light through a musical phrase. Look for worlds that share the same silhouette or motion, lose interest in quiet passages or become cluttered at peaks.
 - **Spectroscope designs.** Compare outlines, materials, geometry and movement. Follow bass, pitch changes, attacks and stereo separation through the form. Try distinct ways to show the same sound, such as a surface that folds at each onset or filaments that separate as a chord widens. A palette swap alone adds little variety.
 - **Together.** Check whether the spectrum stays legible and the scene retains its focal point. Watch for bloom, occlusion and edge clipping in wide and tall windows. Inspect scene transitions and spectroscope entrances, fades and handoffs separately and when they coincide, including with Reduce Motion.
 
-## Apply four equal priorities to both
+## Apply four equal quality priorities to every category
 
 Judge each area against all four priorities after each round. Compare the same musical passages, resolution, seed where available and machine conditions. Prioritize the weakest results and ideas that improve several dimensions together.
 
@@ -36,7 +44,7 @@ Judge each area against all four priorities after each round. Compare the same m
 
 ## Develop Specials
 
-Include **Special** alongside scenes and spectroscopes when planning variety. A Special takes the whole screen for a self-contained musical idea. Try a medium or rule the other two categories cannot express. In Ligature, a fish made of ASCII carries recent notes along its fins. Another piece might assemble and dissolve a voxel sculpture from individual chords. Give each its own identity, movement and ending. A recolor or a new skin on an existing instrument adds no new Special.
+A **Special** takes the whole screen for a self-contained musical idea. Try a medium or rule the other two categories cannot express. In Ligature, a fish made of ASCII carries recent notes along its fins. Another piece might assemble and dissolve a voxel sculpture from individual chords. Give each its own identity, movement and ending. A recolor or a new skin on an existing instrument adds no new Special.
 
 - Start from the live spectrum. Make different frequencies act on distinct parts of the image. Give attacks an immediate gesture and let sustained notes develop through space or time. Compare equal-loudness inputs, left and right placement, quiet passages and dense music.
 - Count each original once in `Special::ALL`. Keep the independent scene and spectroscope rotations intact. The target share of **appearances** is `20% × min(1, Specials / (scenes + alternate spectroscopes))`. Count the starting scene and fully arrived designs. The underlying mesh, fade frames and variations do not add turns. Check small catalogs, parity and the cap.
@@ -48,7 +56,7 @@ Include **Special** alongside scenes and spectroscopes when planning variety. A 
 1. Identify a specific moment that falls short. Research relevant advances using primary sources in computer graphics, generative art, perception, signal processing or music visualization. Turn a finding into a testable prediction about what the listener will see.
 2. Prototype alternatives, implement the strongest candidate in the real pipeline and compare it against the previous best. Trace audio from `engine/src/analysis.rs` through `choreography.rs` and `renderer.rs`. For scenes inspect `casting.rs`, `worlds/` and scene shaders. For spectroscopes inspect `spectroscope.rs` for selection and phrasing, then `instruments.rs` and `instruments.wgsl` for the rendered form. Keep score annotations and forced pairings out of production.
 3. Inspect moving sequences alongside their actual audio. Use silent analysis, synchronized audio/video review tools and timestamped frame sequences without playing through the speakers. Check before, during and after musical cues, plus complete transitions and extended unforced playback. Stills and numerical scores alone cannot establish the experience. Test contrasting genres, tempos, meters, dynamics and instrumentation, including sparse, dense, changing-tempo and unmetered material. Extend synthetic fixtures when coverage is missing. Keep a passage out of tuning for a fresh comparison.
-4. Test for regressions. Retain only meaningful gains that preserve the other dimensions, usability, functionality, responsiveness, stability and real-time performance. Rework or undo only your own losing experiments. Try the other area before spending further rounds on the first. Then reassess both and repeat. Reject changes that improve one at the expense of the other.
+4. Test for regressions. Retain only meaningful gains that preserve the other dimensions, usability, functionality, responsiveness, stability and real-time performance. Rework or undo only your own losing experiments. Update counts after additions or removals. Reassess the next experiment using the results, remaining budget and user priorities. Explain any significant shift in focus.
 
 ## Local checks and preview
 
@@ -60,7 +68,7 @@ For controlled comparisons, replay the same frame range with one variable change
 - Compare before/after frame times including slow frames, missed frames, input drops and onset-to-frame latency. Use `--cost` or `--pairs` for expensive scenes and transitions and `./script/soak.sh 60` for a timed Metal run, adjusting seconds to fit. Measure separately from movie readback. Repeat close results in alternating order to distinguish a persistent slowdown from run-to-run noise. Distinguish offline timing from live device latency.
 - After visual changes follow `AGENTS.md` to regenerate and inspect the README montage, gallery and musical comparisons. Keep gallery coverage and labels current when scenes or spectroscope designs change. Check the pairings in `gallery_instrument` in `engine/src/studio.rs`. Respect local audio privacy and licensing rules.
 
-Export a fresh movie from the final retained code. Choose a passage that shows the retained scene and spectroscope improvements together. Add a second clip if needed and label any forced comparisons. `SCORE=1` is Afterimage, `2` Heliotrope and `3` Glasshouse. The default movie lacks audio. This example renders 20 seconds at 60 fps. Adjust the range or omit frame bounds for a full piece.
+Export a fresh movie from the final retained code. Choose a passage that shows the improvements in the selected categories. Show scene and spectroscope changes together when both changed. Include a Special if one changed. Add a second clip if needed and label any forced comparisons. `SCORE=1` is Afterimage, `2` Heliotrope and `3` Glasshouse. The default movie lacks audio. This example renders 20 seconds at 60 fps. Adjust the range or omit frame bounds for a full piece.
 
 ```sh
 set -e
@@ -77,4 +85,4 @@ Check the file exists, decodes with audible stereo content, has aligned tracks a
 
 Always include a clickable Markdown link labeled `Preview` pointing to the actual absolute path of the verified final movie. If a movie is infeasible, link a verified current render or tested app and label the limitation. If blocked before any result can be verified, state that plainly. Never invent a link or present an older build as current.
 
-Report scene and spectroscope results separately, with one short, plain-English bullet per significant improvement. Say briefly if either area was unchanged or went untested. Report actual elapsed time, last measured remaining percentage and window when applicable, and any validation limitations or blockers. Omit implementation detail and activity logs.
+Report results by category, including Specials and performance where relevant. Use one short, plain-English bullet per significant improvement. Mention any planned area that was unchanged or went untested. Report actual elapsed time, last measured remaining percentage and window when applicable, and any validation limitations or blockers. Omit implementation detail and activity logs.

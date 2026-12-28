@@ -1,6 +1,7 @@
 //! Serial listening tests. The director only sees the effects of the samples
 //! on the analyzer. The fixture order, offsets and musical form stay here.
 use super::{composition, Analyzer, CROSSINGS, FPS, HOP, PER_FRAME, WORLDS};
+use crate::choreography::special::Special;
 use crate::choreography::spectroscope::Design;
 
 const RATE: usize = 48_000;
@@ -19,6 +20,9 @@ struct Show {
     onsets: usize,
     echoes: usize,
     instruments: Vec<Design>,
+    specials: Vec<Special>,
+    opaque: bool,
+    full_specials: usize,
     full_since: Option<f64>,
     holds: Vec<f64>,
     silences: usize,
@@ -32,6 +36,11 @@ impl Show {
         let id = j.next as usize;
         self.timings.push(m.meter.analysis_us as f64);
         self.echoes += usize::from(j.recalled.is_some());
+        // Silence can interrupt a reveal. Observe the actual full-screen
+        // arrivals separately from the turns scheduled by the conductor.
+        let opaque = j.special.is_some_and(|piece| piece.amount == 1.);
+        self.full_specials += usize::from(opaque && !self.opaque);
+        self.opaque = opaque;
         // Count only fully visible instruments. Slow entrances and exits
         // should never inflate the measured time a design stays on screen.
         let cue = j.instrument.visible(1., j.mix);
@@ -70,6 +79,28 @@ impl Show {
         let gate = j.bridge[0] as usize;
         let near = self.order.iter().rev().position(|k| *k == id);
         if !self.order.is_empty() {
+            // At a crossing we have seen the opening and every departing
+            // scene, but the destination has not yet had its turn. Check
+            // the share against those visits and fully arrived designs.
+            let size = Special::ALL.len();
+            if let Some(piece) = j.special {
+                let n = self.specials.len();
+                let start = n - n % size;
+                assert!(!self.specials[start..].contains(&piece.kind));
+                if size > 1 {
+                    assert_ne!(self.specials.last(), Some(&piece.kind));
+                }
+                self.specials.push(piece.kind);
+            }
+            let turns = self.order.len() + self.instruments.len() + self.specials.len();
+            let regular = WORLDS + Design::ALTERNATES.len();
+            let share = 0.2 * size.min(regular) as f64 / regular as f64;
+            let expected = share * turns as f64;
+            assert!(
+                (self.specials.len() as f64 - expected).abs() < 1.,
+                "after {turns} turns at {t:.2}s, expected {expected:.2} Specials, saw {:?}",
+                self.specials
+            );
             self.gateways[gate] += 1;
             assert!(self.crossings.iter().rev().take(3).all(|&id| id != gate));
             self.crossings.push(gate);
@@ -95,6 +126,15 @@ impl Show {
     }
     fn summary(mut self) {
         let count = Design::ALTERNATES.len();
+        let visits = self.specials.len();
+        let turns = self.order.len() + self.instruments.len() + visits;
+        println!(
+            "specials={visits} full={} turns={turns} share={:.3}% order={:?}",
+            self.full_specials,
+            100. * visits as f64 / turns as f64,
+            self.specials
+        );
+        assert!(self.full_specials <= visits);
         assert!(self.instruments.len() > count);
         for round in self.instruments.chunks(count) {
             for (n, design) in round.iter().enumerate() {

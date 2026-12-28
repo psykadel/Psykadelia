@@ -69,6 +69,20 @@ NAMES = [
     "sepia",
     "velodrome",
     "anabasis",
+    "overdrive",
+    "cradle",
+    "splice",
+    "kiln",
+    "feedback",
+    "simulcast",
+    "ricochet",
+    "pursuit",
+    "silicon",
+    "pavo",
+    "funambule",
+    "enfilade",
+    "collider",
+    "whorl",
 ]
 
 
@@ -118,7 +132,10 @@ def build(name, args):
         file = name + ("-draft" if args.draft else "") + ".blend"
         bpy.ops.wm.save_as_mainfile(filepath=str(out / file), compress=True)
     if args.export or args.verify:
-        bake(ROOT / "engine" / "src" / "sculptures" / (name + ".mesh"), verify=args.verify)
+        folder = ROOT / "engine" / "src" / "sculptures"
+        bake(folder / (name + ".mesh"), verify=args.verify)
+        if name == "pursuit":
+            importlib.import_module(name).motion(folder / "pursuit.stride", args.verify)
 
 
 def main():

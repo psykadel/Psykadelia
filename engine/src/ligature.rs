@@ -161,6 +161,15 @@ impl Press {
         }
     }
 
+    pub(super) fn release(&mut self) {
+        self.plate = None;
+    }
+
+    #[cfg(test)]
+    pub(super) fn loaded(&self) -> bool {
+        self.plate.is_some()
+    }
+
     pub(super) fn imprint(
         &mut self,
         d: &Device,
@@ -170,7 +179,7 @@ impl Press {
         sampler: &Sampler,
     ) {
         // Most sessions never draw this Special. Reserve the two large
-        // textures only on its first entrance and reuse them across resizes.
+        // textures for this visit and reuse them across resizes.
         let plate = self.plate.get_or_insert_with(|| {
             let view = |format| texture(d, 704, 440, format).create_view(&Default::default());
             let ink = view(INK);

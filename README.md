@@ -6,7 +6,7 @@ A psychedelic music visualizer for Mac and Windows. Each stereo channel draws it
 
 [![A singer shaping a ribbon of light, silver discs on a mountain lake, glowing loops between planets and a track cyclist](docs/screenshots.jpg)](docs/gallery.jpg)
 
-[See all 234 scenes](docs/gallery.jpg) · [Compare musical responses](docs/response.jpg)
+[See all 234 scenes](docs/gallery.jpg) · [Explore 31 Specials](docs/specials.md) · [Compare musical responses](docs/response.jpg)
 
 ## Install
 
@@ -32,7 +32,7 @@ The spectroscope cycles through a flowing mesh and 30 other designs. Bass expand
 
 Psykadelia follows your system’s motion settings. Turn on **Reduce Motion** on macOS or turn off **Animation effects** on Windows to keep the mesh and one scene on screen and hide the stereo trails.
 
-Occasionally, a **Special** fills the screen between scenes and moves with the music.
+Occasionally, a **Special** fills the screen between scenes. In the latest source build, a chord can raise a temple brick by brick, or a bass hit can send a wave across the ridges of a fingerprint. All 31 Specials play before one repeats.
 
 ### Philips Hue
 

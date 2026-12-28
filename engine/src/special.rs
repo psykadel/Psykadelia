@@ -6,10 +6,72 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Special {
     Ligature,
+    Ziggurat,
+    Syzygy,
+    Cinnabar,
+    Overdrive,
+    Lamella,
+    Perpetuum,
+    Cradle,
+    Splice,
+    Echo,
+    Intaglio,
+    Nightline,
+    Remanence,
+    Kiln,
+    Dendrite,
+    Regolith,
+    Feedback,
+    Pascal,
+    Simulcast,
+    Klecks,
+    Ricochet,
+    Pursuit,
+    Silicon,
+    Pavo,
+    Glycerin,
+    Funambule,
+    Ochre,
+    Enfilade,
+    Formant,
+    Collider,
+    Whorl,
 }
 
 impl Special {
-    pub(crate) const ALL: [Self; 1] = [Self::Ligature];
+    pub(crate) const ALL: [Self; 31] = [
+        Self::Ligature,
+        Self::Ziggurat,
+        Self::Syzygy,
+        Self::Cinnabar,
+        Self::Overdrive,
+        Self::Lamella,
+        Self::Perpetuum,
+        Self::Cradle,
+        Self::Splice,
+        Self::Echo,
+        Self::Intaglio,
+        Self::Nightline,
+        Self::Remanence,
+        Self::Kiln,
+        Self::Dendrite,
+        Self::Regolith,
+        Self::Feedback,
+        Self::Pascal,
+        Self::Simulcast,
+        Self::Klecks,
+        Self::Ricochet,
+        Self::Pursuit,
+        Self::Silicon,
+        Self::Pavo,
+        Self::Glycerin,
+        Self::Funambule,
+        Self::Ochre,
+        Self::Enfilade,
+        Self::Formant,
+        Self::Collider,
+        Self::Whorl,
+    ];
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -46,6 +108,7 @@ fn due(regular: usize, specials: usize, played: usize, offset: usize) -> usize {
 #[derive(Default)]
 pub(super) struct Player {
     count: usize,
+    order: Option<[Special; Special::ALL.len()]>,
     darkness: f32,
     release: Option<(f32, f32)>,
 }
@@ -59,8 +122,26 @@ impl Player {
         if due(REGULAR, catalog.len(), played, offset) <= self.count {
             return None;
         }
-        // An independent rotation leaves both regular decks intact.
-        let kind = catalog[(self.count + offset % catalog.len()) % catalog.len()];
+        // Shuffle only on a new round. Reusing the timing offset to choose
+        // a starting piece ties short sessions to a single cyclic order.
+        // Keep this draw independent of both regular decks and allocation-free.
+        let position = self.count % catalog.len();
+        if position == 0 {
+            let mut order = *catalog;
+            let mut shuffle = DefaultHasher::new();
+            ("Specials", seed, self.count).hash(&mut shuffle);
+            for i in (1..order.len()).rev() {
+                i.hash(&mut shuffle);
+                order.swap(i, shuffle.finish() as usize % (i + 1));
+            }
+            if order.len() > 1 && self.order.is_some_and(|old| old.last() == order.first()) {
+                0usize.hash(&mut shuffle);
+                let next = 1 + shuffle.finish() as usize % (order.len() - 1);
+                order.swap(0, next);
+            }
+            self.order = Some(order);
+        }
+        let kind = self.order.as_ref().unwrap()[position];
         self.count += 1;
         self.count.hash(&mut hash);
         self.darkness = 0.;
@@ -98,6 +179,52 @@ impl Player {
     }
 }
 
+// Find reproducible visits without forcing the timing, piece or edition
+// in the analyzer. The opening scene and its solo count as two turns.
+#[cfg(test)]
+pub(crate) fn openings() -> impl Iterator<Item = (u64, Cue)> {
+    let mut seen = Vec::new();
+    (0..100_000)
+        .filter_map(move |seed| {
+            let cue = Player::default().draw(seed, 2)?;
+            if seen.contains(&cue.kind) {
+                return None;
+            }
+            seen.push(cue.kind);
+            Some((seed, cue))
+        })
+        .take(Special::ALL.len())
+}
+
+// Sample the same cues a listener sees, including the release without a
+// downbeat. Only keep the part of each fade that draws both render passes.
+#[cfg(test)]
+pub(crate) fn fades(cue: Cue, dt: f32) -> [Vec<Cue>; 2] {
+    let r = Rhythm {
+        life: 1.,
+        ..Rhythm::default()
+    };
+    let mut player = Player::default();
+    let mut active = Some(Cue {
+        amount: 0.,
+        age: 0.,
+        ..cue
+    });
+    let mut enter = Vec::new();
+    let mut leave = Vec::new();
+    while let Some(current) = active {
+        if current.amount > 0. && current.amount < 1. {
+            if player.release.is_some() {
+                leave.push(current);
+            } else {
+                enter.push(current);
+            }
+        }
+        player.step(&r, dt, &mut active);
+    }
+    [enter, leave]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -130,6 +257,9 @@ mod tests {
                 if let Some(cue) = deck.draw(seed, turns) {
                     early += usize::from(i < 30);
                     if seen.len() == size {
+                        if size > 1 {
+                            assert_ne!(seen.last(), Some(&cue.kind));
+                        }
                         seen.clear();
                     }
                     assert!(!seen.contains(&cue.kind));
@@ -142,6 +272,21 @@ mod tests {
             assert!((deck.count as f32 - expected).abs() < 1.);
         }
         assert!(early > 0);
+    }
+
+    #[test]
+    fn shuffled_openings_are_replayable_and_reach_every_piece() {
+        let mut count = 0;
+        for (seed, cue) in openings() {
+            let repeat = Player::default().draw(seed, 2).unwrap();
+            assert_eq!((cue.kind, cue.variation), (repeat.kind, repeat.variation));
+            println!(
+                "Early {:?} with SHUFFLE_SEED={seed} edition={}",
+                cue.kind, cue.variation
+            );
+            count += 1;
+        }
+        assert_eq!(count, Special::ALL.len());
     }
 
     #[test]

@@ -24,6 +24,10 @@ struct AtlasRow {
 struct Atlas {
     rows: array<AtlasRow,241>,
     waveform: array<vec2f,256>,
+    cloth: array<vec4u,28>,
+    contacts: array<vec4f,171>,
+    beads: array<vec4f,540>,
+    gait: array<vec2u,4096>,
 }
 @group(0) @binding(1) var<storage, read> bands: Atlas;
 @group(0) @binding(2) var ink: texture_2d<f32>;

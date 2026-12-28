@@ -9,6 +9,13 @@ use wgpu::{util::DeviceExt, *};
 const COLOR: TextureFormat = TextureFormat::Rgba8Unorm;
 const DEPTH: TextureFormat = TextureFormat::Depth24Plus;
 const STRIDE: usize = 16;
+pub(super) const CARVING: VertexBufferLayout<'static> = VertexBufferLayout {
+    array_stride: STRIDE as u64,
+    step_mode: VertexStepMode::Vertex,
+    // Naga 24 swaps each Snorm16 pair in Metal vertex pulling.
+    // Preserve the baked XYZ order on both platforms and scale in WGSL.
+    attributes: &vertex_attr_array![0 => Sint16x4, 1 => Snorm8x4, 2 => Uint8x4],
+};
 const WIDTH: u32 = 960;
 const HEIGHT: u32 = 768;
 const TRACES: [u32; 11] = [75, 78, 81, 91, 99, 105, 113, 115, 119, 129, 136];
@@ -92,7 +99,7 @@ pub(super) struct Models {
 
 // PSY1 stores signed position and normal, then four integer material/rig keys.
 // No paths, external textures or runtime asset loader. See script/sculpture.
-fn decode(data: &[u8]) -> (&[u8], &[u8]) {
+pub(super) fn decode(data: &[u8]) -> (&[u8], &[u8]) {
     assert_eq!(&data[..4], b"PSY1");
     let vertices = u32::from_le_bytes(data[4..8].try_into().unwrap()) as usize;
     let (points, faces) = data[8..].split_at(vertices * STRIDE);
@@ -146,13 +153,7 @@ impl Models {
             vertex: VertexState {
                 module: &stages["sculpt"],
                 entry_point: Some("sculpt"),
-                buffers: &[VertexBufferLayout {
-                    array_stride: STRIDE as u64,
-                    step_mode: VertexStepMode::Vertex,
-                    // Naga 24 swaps each Snorm16 pair in Metal vertex pulling.
-                    // Preserve the baked XYZ order on both platforms and scale in WGSL.
-                    attributes: &vertex_attr_array![0=>Sint16x4, 1=>Snorm8x4, 2=>Uint8x4],
-                }],
+                buffers: &[CARVING],
                 compilation_options: Default::default(),
             },
             primitive: PrimitiveState {
@@ -312,35 +313,40 @@ fn baked_models_have_complete_faces_and_unit_normals() {
     for &(id, data) in ART {
         assert!(registered.insert(id), "Two projections for {id}");
         assert!((13..crate::choreography::WORLDS as u32).contains(&id));
-        let (points, faces) = decode(data);
-        for point in points.chunks_exact(STRIDE) {
-            let normal = point[8..11]
-                .iter()
-                .map(|&q| (q as i8 as f32 / 127.).powi(2))
-                .sum::<f32>();
-            assert!((normal - 1.).abs() < 0.018);
-            assert!(point[12] < 9);
-        }
-        let mut used = vec![false; points.len() / STRIDE];
-        for triangle in faces.chunks_exact(6) {
-            let corners: [[i32; 3]; 3] = std::array::from_fn(|i| {
-                let index = u16::from_le_bytes(triangle[2 * i..][..2].try_into().unwrap()) as usize;
-                used[index] = true;
-                let p = &points[STRIDE * index..];
-                std::array::from_fn(|j| i16::from_le_bytes([p[j * 2], p[j * 2 + 1]]) as i32)
-            });
-            let [a, b, c] = corners;
-            let area = |i: usize, j: usize| {
-                (b[i] - a[i]) as i64 * (c[j] - a[j]) as i64
-                    - (c[i] - a[i]) as i64 * (b[j] - a[j]) as i64
-            };
-            assert!(
-                area(0, 1) != 0 || area(0, 2) != 0 || area(1, 2) != 0,
-                "collapsed face in world {id}"
-            );
-        }
-        assert!(used.into_iter().all(|v| v));
+        check_mesh(id, data);
     }
+}
+
+#[cfg(test)]
+pub(super) fn check_mesh(id: impl std::fmt::Display, data: &[u8]) {
+    let (points, faces) = decode(data);
+    for point in points.chunks_exact(STRIDE) {
+        let normal = point[8..11]
+            .iter()
+            .map(|&q| (q as i8 as f32 / 127.).powi(2))
+            .sum::<f32>();
+        assert!((normal - 1.).abs() < 0.018);
+        assert!(point[12] < 9);
+    }
+    let mut used = vec![false; points.len() / STRIDE];
+    for triangle in faces.chunks_exact(6) {
+        let corners: [[i32; 3]; 3] = std::array::from_fn(|i| {
+            let index = u16::from_le_bytes(triangle[2 * i..][..2].try_into().unwrap()) as usize;
+            used[index] = true;
+            let p = &points[STRIDE * index..];
+            std::array::from_fn(|j| i16::from_le_bytes([p[j * 2], p[j * 2 + 1]]) as i32)
+        });
+        let [a, b, c] = corners;
+        let area = |i: usize, j: usize| {
+            (b[i] - a[i]) as i64 * (c[j] - a[j]) as i64
+                - (c[i] - a[i]) as i64 * (b[j] - a[j]) as i64
+        };
+        assert!(
+            area(0, 1) != 0 || area(0, 2) != 0 || area(1, 2) != 0,
+            "collapsed face in mesh {id}"
+        );
+    }
+    assert!(used.into_iter().all(|v| v));
 }
 
 #[test]

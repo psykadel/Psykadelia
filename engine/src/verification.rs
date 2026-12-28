@@ -58,8 +58,12 @@ fn metal() {
     } else {
         (2880, 1864)
     };
-    // Replay identical scene choices for a matched frame-time comparison.
-    let input = Arc::new(make_input_at(None, 0));
+    // Replay an early Special with the same seed used by the movie
+    // renderer. A normal soak retains its deterministic opening.
+    let seed = std::env::var("SHUFFLE_SEED")
+        .map(|s| s.parse::<u64>().expect("SHUFFLE_SEED must be a u64"))
+        .unwrap_or(0);
+    let input = Arc::new(make_seeded_input(None, 0, seed));
     let mut r = unsafe { Renderer::new(std::ptr::null_mut()).unwrap() };
     let texture = r.offscreen(w, h);
     let target = texture.create_view(&Default::default());
@@ -71,6 +75,7 @@ fn metal() {
         r.device.poll(wgpu::Maintain::Wait);
     }
     let mut render = Vec::new();
+    let mut visits = Vec::new();
     let mut lag = Vec::new();
     let mut n = 0u64;
     let mut intervals = Vec::new();
@@ -116,6 +121,9 @@ fn metal() {
         r.device.poll(wgpu::Maintain::Wait);
         let elapsed = before.elapsed().as_secs_f64() * 1000.;
         render.push(elapsed);
+        if let Some(cue) = r.displayed_special().filter(|c| c.amount > 0.) {
+            visits.push((cue, elapsed));
+        }
         previous_frame = (elapsed, submitted, r.displayed_scenes());
         lag.push((start.elapsed().as_secs_f64() - meter.stamp) * 1000.);
         n += 1;
@@ -144,6 +152,27 @@ fn metal() {
         render.iter().filter(|&&ms| ms > 1000. / 60.).count(),
         percentile(&mut lag, 0.99)
     );
+    // Keep times from both fades separate from the fully covered frames.
+    // Report after the producer stops, outside the measured interval.
+    for kind in choreography::special::Special::ALL {
+        for covered in [false, true] {
+            let mut times: Vec<_> = visits
+                .iter()
+                .filter(|(c, _)| c.kind == kind && (c.amount >= 1.) == covered)
+                .map(|(_, elapsed)| *elapsed)
+                .collect();
+            if !times.is_empty() {
+                let label = if covered { "hold" } else { "fade" };
+                println!(
+                    "special={kind:?} {label} frames={} median_ms={:.3} p95={:.3} over25={}",
+                    times.len(),
+                    percentile(&mut times, 0.5),
+                    percentile(&mut times, 0.95),
+                    times.iter().filter(|&&t| t > 25.).count()
+                );
+            }
+        }
+    }
     // "Wait" includes the CPU thread's scheduling time while awaiting
     // completion. It is deliberately not presented as pure GPU execution.
     for (frame, t, gap, (total, submit, [a, b])) in slow {

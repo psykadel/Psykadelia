@@ -145,6 +145,11 @@ impl Renderer {
         [j.current, j.next]
     }
 
+    #[cfg(test)]
+    pub(crate) fn displayed_special(&self) -> Option<crate::choreography::special::Cue> {
+        self.latest.journey.special
+    }
+
     pub fn draw_latest(
         &mut self,
         input: &Input,
@@ -265,7 +270,8 @@ impl Renderer {
     }
     pub fn readback(&self, texture: &Texture) -> Vec<u8> {
         let size = texture.size();
-        let row = size.width * 4;
+        // Verification reads both the 8-bit output and half-float light.
+        let row = size.width * texture.format().block_copy_size(None).unwrap();
         let stride = row.next_multiple_of(256);
         let buf = self.device.create_buffer(&BufferDescriptor {
             label: None,

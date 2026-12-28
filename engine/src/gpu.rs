@@ -12,11 +12,17 @@ mod instruments;
 mod ligature;
 #[path = "models.rs"]
 mod models;
+#[path = "specials/pascal.rs"]
+mod pascal;
 #[cfg(test)]
 #[path = "pass_times.rs"]
 mod pass_times;
+#[path = "specials/ricochet.rs"]
+mod ricochet;
 #[path = "shaders.rs"]
 mod shaders;
+#[path = "specials.rs"]
+mod specials;
 #[path = "waves.rs"]
 mod waves;
 
@@ -290,7 +296,11 @@ const BACKGROUNDS: [&str; crate::choreography::WORLDS - 5] = [
 const BACKDROPS: usize = BACKGROUNDS.len();
 const ROW_BYTES: usize = BANDS * 8 + 16;
 const WAVE_OFFSET: u64 = ((ROWS + 1) * ROW_BYTES) as u64;
-const ATLAS_BYTES: u64 = WAVE_OFFSET + (SCOPE * 8) as u64;
+const CLOTH_OFFSET: u64 = WAVE_OFFSET + (SCOPE * 8) as u64;
+const BOARD_OFFSET: u64 = CLOTH_OFFSET + std::mem::size_of::<pascal::Cloth>() as u64;
+const GAIT_OFFSET: u64 = BOARD_OFFSET + std::mem::size_of::<ricochet::Board>() as u64;
+const GAIT: &[u8; 32 * 128 * 8] = include_bytes!("sculptures/pursuit.stride");
+const ATLAS_BYTES: u64 = GAIT_OFFSET + GAIT.len() as u64;
 
 fn active_form(music: &Music, style: Style) -> [f32; 4] {
     let j = &music.journey;
@@ -386,6 +396,37 @@ fn shader_source() -> String {
         "encore.wgsl",
         "nature.wgsl",
         "ligature.wgsl",
+        "specials/stage.wgsl",
+        "specials/ziggurat.wgsl",
+        "specials/syzygy.wgsl",
+        "specials/cinnabar.wgsl",
+        "specials/overdrive.wgsl",
+        "specials/lamella.wgsl",
+        "specials/perpetuum.wgsl",
+        "specials/cradle.wgsl",
+        "specials/splice.wgsl",
+        "specials/echo.wgsl",
+        "specials/intaglio.wgsl",
+        "specials/nightline.wgsl",
+        "specials/remanence.wgsl",
+        "specials/kiln.wgsl",
+        "specials/dendrite.wgsl",
+        "specials/regolith.wgsl",
+        "specials/feedback.wgsl",
+        "specials/pascal.wgsl",
+        "specials/simulcast.wgsl",
+        "specials/klecks.wgsl",
+        "specials/ricochet.wgsl",
+        "specials/pursuit.wgsl",
+        "specials/silicon.wgsl",
+        "specials/pavo.wgsl",
+        "specials/glycerin.wgsl",
+        "specials/funambule.wgsl",
+        "specials/ochre.wgsl",
+        "specials/enfilade.wgsl",
+        "specials/formant.wgsl",
+        "specials/collider.wgsl",
+        "specials/whorl.wgsl",
         "sculpture.wgsl",
         "traces.wgsl",
         "worlds/skyward.wgsl",
@@ -827,7 +868,8 @@ pub struct SpectralTide {
     currents: RenderPipeline,
     waves: waves::Pipelines,
     instruments: instruments::Pipelines,
-    ligature: ligature::Press,
+    specials: specials::Stage,
+    throws: ricochet::Bank,
     quill: RenderPipeline,
     pen: BindGroup,
     dreamstate: RenderPipeline,
@@ -975,19 +1017,17 @@ fn material_layout(d: &Device) -> (BindGroupLayout, PipelineLayout) {
         has_dynamic_offset: false,
         min_binding_size: None,
     };
+    let map = |filterable| BindingType::Texture {
+        sample_type: TextureSampleType::Float { filterable },
+        view_dimension: TextureViewDimension::D2,
+        multisampled: false,
+    };
     let bindings = d.create_bind_group_layout(&BindGroupLayoutDescriptor {
         label: Some("Material inputs"),
         entries: &[
             resource(0, buffer(BufferBindingType::Uniform)),
             resource(1, buffer(BufferBindingType::Storage { read_only: true })),
-            resource(
-                8,
-                BindingType::Texture {
-                    sample_type: TextureSampleType::Float { filterable: true },
-                    view_dimension: TextureViewDimension::D2,
-                    multisampled: false,
-                },
-            ),
+            resource(8, map(true)),
             resource(9, BindingType::Sampler(SamplerBindingType::Filtering)),
             resource(
                 11,
@@ -997,14 +1037,9 @@ fn material_layout(d: &Device) -> (BindGroupLayout, PipelineLayout) {
                     multisampled: false,
                 },
             ),
-            resource(
-                18,
-                BindingType::Texture {
-                    sample_type: TextureSampleType::Float { filterable: false },
-                    view_dimension: TextureViewDimension::D2,
-                    multisampled: false,
-                },
-            ),
+            resource(18, map(false)),
+            resource(19, map(true)),
+            resource(20, map(true)),
         ],
     });
     let layout = d.create_pipeline_layout(&PipelineLayoutDescriptor {
@@ -1021,6 +1056,7 @@ fn material_inputs(
     scene: &Buffer,
     music: &Buffer,
     projections: &TextureView,
+    glaze: &TextureView,
 ) -> BindGroup {
     let table = |label, width, height, format, data: &[u8]| {
         d.create_texture_with_data(
@@ -1051,6 +1087,8 @@ fn material_inputs(
         TextureFormat::Rg8Unorm,
         &lattice(),
     );
+    const ROCK: &[u8; 384 * 192 * 4] = include_bytes!("sculptures/regolith.rgba");
+    let rock = table("Regolith", 384, 192, TextureFormat::Rgba8Unorm, ROCK);
     let orbits = table(
         "Schwarzschild light paths",
         geodesics::WIDTH,
@@ -1062,6 +1100,7 @@ fn material_inputs(
         label: Some("Seamless grain"),
         address_mode_u: AddressMode::Repeat,
         address_mode_v: AddressMode::Repeat,
+        mipmap_filter: FilterMode::Linear,
         mag_filter: FilterMode::Linear,
         min_filter: FilterMode::Linear,
         ..Default::default()
@@ -1091,8 +1130,16 @@ fn material_inputs(
                 resource: BindingResource::TextureView(projections),
             },
             BindGroupEntry {
+                binding: 19,
+                resource: BindingResource::TextureView(glaze),
+            },
+            BindGroupEntry {
                 binding: 18,
                 resource: BindingResource::TextureView(&orbits),
+            },
+            BindGroupEntry {
+                binding: 20,
+                resource: BindingResource::TextureView(&rock),
             },
         ],
     })
@@ -1146,6 +1193,8 @@ impl SpectralTide {
             },
             mapped_at_creation: false,
         });
+        // Bind the stride once. Only the clock and the music change per frame.
+        queue.write_buffer(&music, GAIT_OFFSET, GAIT);
         let sampler = d.create_sampler(&SamplerDescriptor {
             mag_filter: FilterMode::Linear,
             min_filter: FilterMode::Linear,
@@ -1153,7 +1202,6 @@ impl SpectralTide {
             ..Default::default()
         });
         let waves = waves::Pipelines::new(d, &stages, &scene, &music);
-        let ligature = ligature::Press::new(d, queue, &stages, &scene, &music);
         // Baked by script/sculpture/dreamstate.py. Keep the same array across resizes.
         let reliefs = d
             .create_texture_with_data(
@@ -1219,12 +1267,13 @@ impl SpectralTide {
         // compile smaller paintings while the mesh and spectroscope load.
         // Keep the same thread budget for audio. All work finishes here,
         // before the first frame and before any dependent bindings.
-        let (weave, models, instruments, accents, worlds) = {
+        let (specials, weave, models, instruments, accents, worlds) = {
             use std::sync::{
                 atomic::{AtomicUsize, Ordering},
                 OnceLock,
             };
             let next = AtomicUsize::new(0);
+            let specials = OnceLock::new();
             let weave = OnceLock::new();
             let models = OnceLock::new();
             let instruments = OnceLock::new();
@@ -1239,23 +1288,28 @@ impl SpectralTide {
                     scope.spawn(|| loop {
                         match next.fetch_add(1, Ordering::Relaxed) {
                             0 => {
-                                weave.get_or_init(compile_weave);
+                                specials.get_or_init(|| {
+                                    specials::Stage::new(d, queue, &stages, &layout, &scene, &music)
+                                });
                             }
                             1 => {
+                                weave.get_or_init(compile_weave);
+                            }
+                            2 => {
                                 models.get_or_init(|| {
                                     models::Models::new(d, &stages, &scene, &music)
                                 });
                             }
-                            2 => {
+                            3 => {
                                 instruments.get_or_init(|| {
                                     instruments::Pipelines::new(d, &stages, &scene, &music)
                                 });
                             }
-                            3 => {
+                            4 => {
                                 accents.get_or_init(compile_accents);
                             }
                             job => {
-                                let i = job - 4;
+                                let i = job - 5;
                                 let Some(entry) = BACKGROUNDS.get(i) else {
                                     break;
                                 };
@@ -1266,6 +1320,7 @@ impl SpectralTide {
                 }
             });
             (
+                specials.into_inner().unwrap(),
                 weave.into_inner().unwrap(),
                 models.into_inner().unwrap(),
                 instruments.into_inner().unwrap(),
@@ -1273,7 +1328,16 @@ impl SpectralTide {
                 slots.map(|slot| slot.into_inner().unwrap()),
             )
         };
-        let materials = material_inputs(d, queue, &bindings, &scene, &music, &models.projections);
+        let glaze = specials::underglaze(d, queue, &stages);
+        let materials = material_inputs(
+            d,
+            queue,
+            &bindings,
+            &scene,
+            &music,
+            &models.projections,
+            &glaze,
+        );
         let build = weave.each_ref().map(|pipe| {
             d.create_bind_group(&BindGroupDescriptor {
                 label: Some("Weave"),
@@ -1373,7 +1437,8 @@ impl SpectralTide {
             currents,
             waves,
             instruments,
-            ligature,
+            specials,
+            throws: ricochet::Bank::new(),
             quill,
             pen,
             dreamstate,
@@ -1449,6 +1514,11 @@ impl SpectralTide {
         profile
     }
     #[cfg(test)]
+    pub(crate) fn special_light(&self) -> &Texture {
+        self.specials.light()
+    }
+
+    #[cfg(test)]
     pub(crate) fn reset_feedback(&mut self) {
         if let Some(targets) = &mut self.targets {
             targets.clock = currents::Clock::default();
@@ -1471,6 +1541,14 @@ impl SpectralTide {
         self.effects_ready |= style.motion >= 0.5;
         targets.clock.advance(music, style, frame.time);
         let j = &music.journey;
+        // The prediction may have requested a Special which this late
+        // snapshot cancels. Retire its surfaces only after the replan.
+        let on_stage = j.special.is_some_and(|cue| cue.visible(style.motion));
+        if !on_stage {
+            self.specials.release();
+        }
+        #[cfg(test)]
+        assert_eq!(self.specials.loaded(), on_stage);
         if !history_enabled(music, style.motion) {
             targets.settled = None;
             return None;
@@ -1751,7 +1829,12 @@ impl Visual for SpectralTide {
             plumes,
             particles,
             special: j.special.map_or([0.; 4], |cue| {
-                [cue.amount, cue.age, cue.variation as f32, 0.]
+                [
+                    cue.amount,
+                    cue.age,
+                    cue.variation as f32,
+                    specials::exposure(cue.kind),
+                ]
             }),
             view: [w as f32, h as f32, f.time, activity.drive],
             spectrum: [a.bass, a.mid, a.treble, a.onset],
@@ -1844,6 +1927,24 @@ impl Visual for SpectralTide {
         let mut uploaded = self.uploaded.lock().unwrap();
         q.write_buffer(&self.scene, 0, bytemuck::bytes_of(&scene));
         q.write_buffer(&self.music, WAVE_OFFSET, bytemuck::cast_slice(&m.waveform));
+        if j.special
+            .is_some_and(|cue| cue.kind == Special::Pascal && cue.visible(motion))
+        {
+            q.write_buffer(
+                &self.music,
+                CLOTH_OFFSET,
+                bytemuck::bytes_of(&pascal::weave(m)),
+            );
+        }
+        if j.special
+            .is_some_and(|cue| cue.kind == Special::Ricochet && cue.visible(motion))
+        {
+            q.write_buffer(
+                &self.music,
+                BOARD_OFFSET,
+                bytemuck::cast_slice(&self.throws.strike(m)),
+            );
+        }
         let [tail, head] = m.stamp.changes_since(*uploaded);
         // Row zero always changes. Coalesce the beginning of the ring
         // with it, including full uploads for arbitrary offline snapshots.
@@ -1865,17 +1966,25 @@ impl Visual for SpectralTide {
         }
         let targets = self.targets.as_mut().unwrap();
         let slot = targets.clock.write;
-        let special = match plan.special {
-            Some(Special::Ligature) => {
-                self.ligature
-                    .imprint(d, encoder, &self.scene, &self.music, &self.sampler);
-                Some(&self.ligature)
-            }
-            None => None,
-        };
+        if let Some(kind) = plan.special {
+            self.specials.prepare(
+                kind,
+                d,
+                encoder,
+                size,
+                specials::Inputs {
+                    scene: &self.scene,
+                    music: &self.music,
+                    sampler: &self.sampler,
+                    materials: &self.materials,
+                    hdr: self.hdr,
+                    downsample: &self.downsample,
+                },
+            );
+        }
         // Only the two dissolves need a painting underneath. Stop
         // feedback while covered so no old light survives the cut.
-        if let Some(press) = special.filter(|_| plan.covered) {
+        if let Some(kind) = plan.special.filter(|_| plan.covered) {
             let mut pass = render_pass(
                 encoder,
                 f.target,
@@ -1883,7 +1992,7 @@ impl Visual for SpectralTide {
                 #[cfg(test)]
                 &self.counters,
             );
-            press.present(&mut pass);
+            self.specials.present(kind, &mut pass);
             return;
         }
         #[cfg(test)]
@@ -2079,8 +2188,8 @@ impl Visual for SpectralTide {
             }
             self.instruments
                 .present(&mut pass, plan.instrument, targets);
-            if let Some(press) = special {
-                press.present(&mut pass);
+            if let Some(kind) = plan.special {
+                self.specials.present(kind, &mut pass);
             }
         }
     }
@@ -2379,9 +2488,10 @@ mod tests {
             r.device.poll(Maintain::Wait);
             let bytes = dest.slice(..).get_mapped_range();
             assert_eq!(
-                &bytes[WAVE_OFFSET as usize..],
+                &bytes[WAVE_OFFSET as usize..CLOTH_OFFSET as usize],
                 bytemuck::bytes_of(&m.waveform)
             );
+            assert_eq!(&bytes[GAIT_OFFSET as usize..], GAIT);
             let levels = std::iter::once(&m.edge).chain(m.history.iter());
             let details = std::iter::once(&m.detail).chain(m.retained.iter());
             for (i, (level, detail)) in levels.zip(details).enumerate() {
@@ -2732,6 +2842,7 @@ mod tests {
         use wgpu::naga::valid::{Capabilities, ValidationFlags, Validator};
         let module = naga::front::wgsl::parse_str(&shader_source()).unwrap();
         let original = module.functions.len();
+        let types = module.types.len();
         let entries = module.entry_points.len();
         let mut checked = 0;
         for (label, part) in shaders::link(module) {
@@ -2741,7 +2852,11 @@ mod tests {
             assert_eq!(part.entry_points.len(), 1);
             assert!(part.functions.len() < original);
             if label == "screen" {
+                // The fullscreen triangle needs no palette, sculpture
+                // or vertex layout from the individual performances.
                 assert_eq!(part.functions.len(), 0);
+                assert!(part.constants.is_empty());
+                assert!(part.types.len() < types / 2);
             }
             if matches!(label.as_str(), "weave" | "orbits") {
                 assert!(part.functions.len() > 40);

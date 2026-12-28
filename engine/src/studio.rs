@@ -195,17 +195,19 @@ fn full_special(kind: Special) -> special::Cue {
     }
 }
 
-fn held_special() -> Option<special::Cue> {
-    let name = std::env::var("SPECIAL").ok()?;
-    let kind = Special::ALL
-        .into_iter()
-        .find(|kind| format!("{kind:?}").eq_ignore_ascii_case(name.trim()))
-        .unwrap_or_else(|| panic!("Unknown Special {name}"));
-    Some(special::Cue {
-        age: 0.,
-        variation: (option("EDITION", 0) % 96) as u8,
-        ..full_special(kind)
-    })
+fn special_route() -> Option<Vec<Special>> {
+    let names = std::env::var("SPECIAL").ok()?;
+    Some(
+        names
+            .split(',')
+            .map(|name| {
+                Special::ALL
+                    .into_iter()
+                    .find(|kind| format!("{kind:?}").eq_ignore_ascii_case(name.trim()))
+                    .unwrap_or_else(|| panic!("Unknown Special {name}"))
+            })
+            .collect(),
+    )
 }
 
 fn full_instrument(design: Design) -> Cue {
@@ -361,11 +363,18 @@ fn replay() {
     let passage = option("PASSAGE", CROSSINGS);
     let edition = option("EDITION", 0) as u32;
     let instruments = instrument_route();
-    let special = held_special();
+    let specials = special_route();
     assert!(
-        special.is_none() || (instruments.is_none() && gallery == 0),
+        specials.is_none() || (instruments.is_none() && gallery == 0),
         "Choose one study at a time"
     );
+    // A list gives each Special a fresh entry clock. Leave single
+    // studies unbounded so existing long renders stay reproducible.
+    let special_span = if specials.as_ref().is_some_and(|r| r.len() > 1) {
+        option("SPECIAL_SPAN", 24 * FPS).max(1)
+    } else {
+        (end - start).max(1)
+    };
     let span = option("SCOPE_SPAN", gallery.max(end - start)).max(1);
     let fade = option("SCOPE_FADE", 0).min(span / 2);
     let mut last_world = u32::MAX;
@@ -457,9 +466,14 @@ fn replay() {
                 if instruments.is_some() || gallery != 0 {
                     latest.journey.special = None;
                 }
-                if let Some(mut cue) = special {
-                    cue.age = frame.saturating_sub(start) as f32 / FPS as f32;
-                    latest.journey.special = Some(cue);
+                if let Some(route) = &specials {
+                    let offset = frame.saturating_sub(start);
+                    let kind = route[(offset / special_span) % route.len()];
+                    latest.journey.special = Some(special::Cue {
+                        age: (offset % special_span) as f32 / FPS as f32,
+                        variation: (edition % 96) as u8,
+                        ..full_special(kind)
+                    });
                     latest.journey.instrument = Cue::default();
                 }
                 if let Some(route) = &instruments {
@@ -586,11 +600,199 @@ fn instrument_motion() {
 #[test]
 #[ignore = "Subpixel motion through every Special"]
 fn special_motion() {
-    camera_walk(
-        Special::ALL
-            .into_iter()
-            .map(|kind| (0, Cue::default(), Some(full_special(kind)))),
-    );
+    camera_walk(special_studies().map(|kind| (0, Cue::default(), Some(full_special(kind)))));
+}
+
+fn special_studies() -> impl Iterator<Item = Special> {
+    special_route()
+        .unwrap_or_else(|| Special::ALL.to_vec())
+        .into_iter()
+}
+
+// Keep the conductor in charge. A forced portrait would miss a handoff
+// that leaves a painting visible, or a Special that never gets a full turn.
+#[test]
+#[ignore = "Live shuffle through both fades and the two acts of each Special"]
+fn special_handoffs() {
+    let folder = std::env::var_os("SPECIAL_DIR").map(PathBuf::from);
+    if let Some(dir) = &folder {
+        std::fs::create_dir_all(dir).unwrap();
+    }
+    let (width, height) = (864, 540);
+    let mut renderer = unsafe { Renderer::new(std::ptr::null_mut()).unwrap() };
+    let texture = renderer.offscreen(width, height);
+    let target = texture.create_view(&Default::default());
+    let song = composition::heliotrope::mix();
+    let mut visits = 0;
+    for (seed, expected) in special::openings() {
+        let kind = expected.kind;
+        let mut listener = Analyzer::new(48000.);
+        listener.music.journey = crate::choreography::Journey::opening(207);
+        listener.set_shuffle_seed(seed);
+        renderer.visual.reset_feedback();
+        let mut phase = 0.;
+        let mut shot = 0;
+        for (frame, block) in song.chunks_exact(PER_FRAME).take(48 * FPS).enumerate() {
+            listener.push(block, (frame + 1) as f64 / FPS as f64);
+            let m = &listener.music;
+            phase += (0.23 + 0.96 * m.meter.energy) / FPS as f32;
+            let j = m.journey;
+            if let Some(cue) = j.special {
+                assert_eq!((cue.kind, cue.variation), (kind, expected.variation));
+                let ready = match shot {
+                    0 => cue.amount >= 0.5,
+                    1 => cue.age >= 6.5,
+                    2 => cue.age >= 19.,
+                    3 => cue.amount <= 0.5,
+                    _ => false,
+                };
+                if !ready {
+                    continue;
+                }
+                if shot == 1 || shot == 2 {
+                    assert_eq!(cue.amount, 1.);
+                } else {
+                    assert!((0.48..0.52).contains(&cue.amount));
+                    assert_eq!(j.mix, 0.);
+                }
+            } else if shot != 4 {
+                continue;
+            } else {
+                assert_ne!(j.current, 207);
+                assert_eq!(j.current, j.next);
+            }
+            renderer.draw(
+                Frame {
+                    time: phase,
+                    width,
+                    height,
+                    style: Style::default(),
+                    target: &target,
+                },
+                |snapshot| snapshot.update_from(m),
+            );
+            let pixels = renderer.readback(&texture);
+            let lit = pixels
+                .chunks_exact(4)
+                .filter(|p| p[..3].iter().any(|&v| v > 32))
+                .count();
+            assert!(
+                lit > (width * height / 500) as usize,
+                "dark {kind:?} shot {shot}"
+            );
+            if let Some(dir) = &folder {
+                std::fs::write(dir.join(format!("{kind:?}-{shot}.bgra")), pixels).unwrap();
+            }
+            shot += 1;
+            if shot == 5 {
+                println!(
+                    "{kind:?} seed={seed} returned to {} at frame {frame}",
+                    j.current
+                );
+                visits += 1;
+                break;
+            }
+        }
+        assert_eq!(shot, 5, "incomplete {kind:?} with seed {seed}");
+    }
+    assert_eq!(visits, Special::ALL.len());
+}
+
+// Measure before the two bloom gathers and tone curve. A single hot
+// sample from an edge-on facet can otherwise hide under a wide halo.
+#[test]
+#[ignore = "Specials in linear light across aspect ratios and listening history"]
+fn special_highlights() {
+    let mut renderer = unsafe { Renderer::new(std::ptr::null_mut()).unwrap() };
+    let mut a = Analyzer::new(48000.);
+    let mut poses = Vec::new();
+    let mut phase = 0.;
+    // Catch the tape folding back along a sight line, and the hands
+    // opening and closing. Keep all pitches from the actual score.
+    let start = 1470;
+    let step = 129;
+    for (frame, block) in composition::afterimage()
+        .chunks_exact(PER_FRAME)
+        .take(start + 12 * step)
+        .enumerate()
+    {
+        a.push(block, (frame + 1) as f64 / FPS as f64);
+        phase += (0.23 + 0.96 * a.music.meter.energy) / FPS as f32;
+        if frame >= start && (frame - start) % step == 0 {
+            poses.push((phase, (frame - start) as f32 / FPS as f32, a.music.clone()));
+        }
+    }
+    for (width, height) in [(547, 913), (864, 486)] {
+        let texture = renderer.offscreen(width, height);
+        let target = texture.create_view(&Default::default());
+        // The Ligature press owns a separate surface.
+        for kind in special_studies().filter(|&kind| kind != Special::Ligature) {
+            for (time, age, m) in &poses {
+                renderer.draw(
+                    Frame {
+                        time: *time,
+                        width,
+                        height,
+                        style: Style::default(),
+                        target: &target,
+                    },
+                    |latest| {
+                        latest.update_from(m);
+                        latest.journey.special = Some(special::Cue {
+                            age: *age,
+                            variation: 3,
+                            ..full_special(kind)
+                        });
+                        latest.journey.instrument = Cue::default();
+                    },
+                );
+                let light = renderer.visual.special_light();
+                let raw = renderer.readback(light);
+                if kind == Special::Regolith {
+                    assert!(light.width().max(light.height()) <= 544);
+                    assert_eq!(raw.len(), (light.width() * light.height() * 8) as usize);
+                } else {
+                    assert_eq!(raw.len(), (width * height * 8) as usize);
+                }
+                // The resin covers the whole screen, even while the
+                // two edges fold around the pupil. A black wedge means
+                // that the inside and outside met in the wrong order.
+                if kind == Special::Dendrite {
+                    assert!(
+                        raw.chunks_exact(8).all(|p| p[..6] != [0; 6]),
+                        "Gap in Dendrite at {age}s"
+                    );
+                }
+                // Ignore alpha. Binary16 orders like-signed values by
+                // magnitude. Allow a little undershoot (-1/256) and peaks
+                // up to 32x white. Both infinities and NaNs fail too.
+                let clipped = raw.chunks_exact(8).position(|pixel| {
+                    pixel[..6].chunks_exact(2).any(|c| {
+                        let bits = u16::from_le_bytes([c[0], c[1]]);
+                        matches!(bits, 0x5000..=0x7fff | 0x9c00..=0xffff)
+                    })
+                });
+                if let Some(i) = clipped {
+                    let (x, y) = (i as u32 % light.width(), i as u32 / light.width());
+                    panic!("{kind:?} {width}x{height} at {age:.3}s, stray light at ({x},{y})");
+                }
+            }
+        }
+    }
+}
+
+// How far the middle sample strays outside the range of its neighbors.
+// A moving edge can cross a pixel in a single step. A flash doubles back.
+fn excursion(a: u8, b: u8, c: u8) -> u8 {
+    b.abs_diff(b.clamp(a.min(c), a.max(c)))
+}
+
+#[test]
+fn a_moving_edge_and_a_flickering_pixel_have_different_traces() {
+    assert_eq!(excursion(0, 255, 255), 0);
+    assert_eq!(excursion(228, 97, 12), 0);
+    assert_eq!(excursion(21, 140, 40), 100);
+    assert_eq!(excursion(200, 71, 139), 68);
 }
 
 fn camera_walk(shots: impl Iterator<Item = (usize, Cue, Option<special::Cue>)>) {
@@ -606,12 +808,25 @@ fn camera_walk(shots: impl Iterator<Item = (usize, Cue, Option<special::Cue>)>) 
     }
     let mut m = analyzer.music;
     m.journey.mix = 0.;
+    let fraction = m.fraction;
     let mut unstable = Vec::new();
-    for (id, cue, special) in shots {
+    // Some pieces keep the camera still and give stereo to the subject.
+    // A walk in pan alone can compare eleven identical frames. Hold the
+    // score fixed and also advance each performance in both of its acts.
+    let walks = shots.flat_map(|shot| {
+        let probes: &[_] = if shot.2.is_some() {
+            &[None, Some(6.5), Some(19.)]
+        } else {
+            &[None]
+        };
+        probes.iter().map(move |&age| (shot, age))
+    });
+    for ((id, cue, special), age) in walks {
         assert!(id < WORLDS);
         m.journey.special = special;
+        let suffix = age.map_or_else(String::new, |a| format!("-{a}s"));
         let label = match special {
-            Some(cue) => format!("special={:?}", cue.kind),
+            Some(cue) => format!("special={:?}{suffix}", cue.kind),
             None => format!("instrument={:?}", cue.design),
         };
         m.journey.instrument = cue;
@@ -622,11 +837,25 @@ fn camera_walk(shots: impl Iterator<Item = (usize, Cue, Option<special::Cue>)>) 
         let mut total = 0;
         let mut ss = 0u64;
         let mut sudden = 0;
+        let mut flicker = 0;
         let mut edges = 0;
         let mut peak = [0; 3];
+        let mut moved = false;
         for step in 0..11 {
-            // focus() projects 0.067 * pan into clip space.
-            m.rhythm.pan = (step as f32 - 5.) * (0.25 * 2.) / (w as f32 * 0.067);
+            let offset = step as f32 - 5.;
+            if let (Some(piece), Some(t)) = (&mut m.journey.special, age) {
+                // Keep the 60 Hz history cursor in step with the piece.
+                // Holding the cursor still would drag a different note
+                // under a particle that has already left the instrument.
+                let frames = offset / 16.;
+                m.fraction = 0.5 + frames;
+                piece.age = t + frames / FPS as f32;
+                m.rhythm.pan = 0.;
+            } else {
+                // focus() projects 0.067 * pan into clip space.
+                m.fraction = fraction;
+                m.rhythm.pan = offset * (0.25 * 2.) / (w as f32 * 0.067);
+            }
             renderer.draw(
                 Frame {
                     time: 11.233,
@@ -638,6 +867,13 @@ fn camera_walk(shots: impl Iterator<Item = (usize, Cue, Option<special::Cue>)>) 
                 |s| s.update_from(&m),
             );
             let pixels = renderer.readback(&texture);
+            if let (Some(piece), Some(folder)) = (special, std::env::var_os("WALK_DIR")) {
+                let file = format!("{:?}{suffix}-{step:02}.bgra", piece.kind);
+                std::fs::write(PathBuf::from(folder).join(file), &pixels).unwrap();
+            }
+            if age.is_some() && step > 0 && !moved {
+                moved = pixels != old;
+            }
             if step > 1 {
                 for (index, c) in pixels.chunks_exact(4).enumerate() {
                     let delta = (0..3)
@@ -649,6 +885,13 @@ fn camera_walk(shots: impl Iterator<Item = (usize, Cue, Option<special::Cue>)>) 
                         .unwrap();
                     total += 1u64;
                     sudden += u64::from(delta >= 48);
+                    if age.is_some() && delta >= 48 {
+                        let flash = (0..3).any(|k| {
+                            let pos = index * 4 + k;
+                            excursion(older[pos], old[pos], c[k]) >= 24
+                        });
+                        flicker += u64::from(flash);
+                    }
                     if delta > peak[0] {
                         peak = [delta, index as u32 % w, index as u32 / w];
                     }
@@ -661,6 +904,16 @@ fn camera_walk(shots: impl Iterator<Item = (usize, Cue, Option<special::Cue>)>) 
         }
         let rms = (ss as f64 / total as f64).sqrt() * 0.5;
         let bright = sudden as f64 / total as f64 * 1e6;
+        // A timed walk has no fixed spatial step. The pixel moon and
+        // woven cloth have deliberately sharp edges. Keep reporting the
+        // raw midpoint error, but test for reversals over a millisecond.
+        let (rate, trace) = if age.is_some() {
+            assert!(moved, "{label} did not move as its clock advanced");
+            let ppm = flicker as f64 / total as f64 * 1e6;
+            (ppm, format!(" flicker_ppm={ppm:.2}"))
+        } else {
+            (bright, String::new())
+        };
         // The two ear spans used to compound the camera pan, producing
         // >1,600 ppm on these quarter-pixel steps. Leave device headroom.
         // Unfiltered crystal steps also exceeded 1,700 ppm at this scale.
@@ -669,11 +922,11 @@ fn camera_walk(shots: impl Iterator<Item = (usize, Cue, Option<special::Cue>)>) 
         if (matches!(id, 35 | 56 | 138..) || cue.design != Design::Tide || special.is_some())
             && (w, h) == (1280, 800)
         {
-            if bright >= 1000. {
-                unstable.push((id, label.clone(), bright));
+            if rate >= 1000. {
+                unstable.push((id, label.clone(), rate));
             }
         }
-        println!("scene={id:2} {w}x{h} midpoint_residual_rms={rms:.3} over_24_ppm={bright:.2} delta_green={:.3} peak={peak:?} {label}",edges as f64/total as f64);
+        println!("scene={id:2} {w}x{h} midpoint_residual_rms={rms:.3} over_24_ppm={bright:.2} delta_green={:.3} peak={peak:?} {label}{trace}",edges as f64/total as f64);
     }
     assert!(unstable.is_empty(), "Unstable scenes (ppm): {unstable:?}");
 }
@@ -714,6 +967,89 @@ fn changed(quiet: &[u8], frame: &[u8], w: u32, h: u32, p: (f32, f32)) -> usize {
     count
 }
 
+const PROBE_RATE: f32 = 48000.;
+const PROBE_HOPS: usize = 18;
+type LiveSpectrum = ([f32; crate::analysis::BANDS], [u32; crate::analysis::BANDS]);
+
+fn onset_hops(hz: f32) -> Vec<LiveSpectrum> {
+    let mut analyzer = Analyzer::new(PROBE_RATE);
+    for hop in 1..=96 {
+        analyzer.push(&[[0.; 2]; HOP], (hop * HOP) as f64 / PROBE_RATE as f64);
+    }
+    let mut samples = vec![(analyzer.music.edge, analyzer.music.detail)];
+    let mut digest = 14695981039346656037_u64;
+    for hop in 0..PROBE_HOPS {
+        let signal: [_; HOP] = std::array::from_fn(|j| {
+            [0.31 * (TAU * hz * (hop * HOP + j) as f32 / PROBE_RATE).sin(); 2]
+        });
+        analyzer.push(&signal, ((97 + hop) * HOP) as f64 / PROBE_RATE as f64);
+        samples.push((analyzer.music.edge, analyzer.music.detail));
+        for level in analyzer.music.spectrum {
+            for byte in level.to_le_bytes() {
+                digest = (digest ^ u64::from(byte)).wrapping_mul(1099511628211);
+            }
+        }
+    }
+    println!("{hz} Hz spectrum_fnv64={digest:016x}");
+    samples
+}
+
+// Measure only the direct path from audio to pixels. A strong beat cue,
+// a moving camera or a read of a future spectrum row cannot pass this test.
+#[test]
+#[ignore = "First visible response to a new tone in both acts of every Special"]
+fn special_onset_pixels() {
+    let (width, height) = (800, 500);
+    let mut renderer = unsafe { Renderer::new(std::ptr::null_mut()).unwrap() };
+    let texture = renderer.offscreen(width, height);
+    let target = texture.create_view(&Default::default());
+    let mut frozen = Music::default();
+    frozen.rhythm.life = 1.;
+    let mut slow = Vec::new();
+    for hz in [44., 110., 440., 8000.] {
+        let samples = onset_hops(hz);
+        for kind in special_studies() {
+            for age in [6.5, 19.] {
+                frozen.journey.special = Some(special::Cue {
+                    age,
+                    ..full_special(kind)
+                });
+                let mut draw = |hop: usize| {
+                    (frozen.edge, frozen.detail) = samples[hop];
+                    renderer.draw(
+                        Frame {
+                            time: age,
+                            width,
+                            height,
+                            style: Style::default(),
+                            target: &target,
+                        },
+                        |m| m.update_from(&frozen),
+                    );
+                    renderer.readback(&texture)
+                };
+                let quiet = draw(0);
+                assert!(quiet == draw(0), "moving baseline in {kind:?}");
+                // Require 25 distinct pixels to change by at least eight
+                // code values. Four 256-sample hops span 21.33 ms at 48 kHz.
+                let first = (1..=PROBE_HOPS).find(|&hop| {
+                    draw(hop)
+                        .chunks_exact(4)
+                        .zip(quiet.chunks_exact(4))
+                        .filter(|(a, b)| (0..3).any(|k| a[k].abs_diff(b[k]) >= 8))
+                        .nth(24)
+                        .is_some()
+                });
+                println!("{kind:?} age={age} hz={hz} first_visible_hop={first:?}");
+                if !matches!(first, Some(1..=4)) {
+                    slow.push((kind, age, hz, first));
+                }
+            }
+        }
+    }
+    assert!(slow.is_empty(), "late spectrum responses {slow:?}");
+}
+
 #[test]
 #[ignore = "Metal readback at individual analysis hops"]
 fn onset_pixels() {
@@ -721,8 +1057,6 @@ fn onset_pixels() {
     // history, envelope and particle clocks still. This deliberately excludes
     // any apparent response from the animation alone. Times are audio sample
     // counts at the analysis boundary, never wall-clock or display latency.
-    const RATE: f32 = 48000.;
-    const HOPS: usize = 18;
     let (w, h) = (1440, 900);
     let mut renderer = unsafe { Renderer::new(std::ptr::null_mut()).unwrap() };
     let texture = renderer.offscreen(w, h);
@@ -738,25 +1072,7 @@ fn onset_pixels() {
     // Also probe the live edge halfway through each kind of flight.
     let flights = [(5, 72), (4, 23), (55, 12), (5, 22), (7, 12)];
     for hz in [44.0_f32, 110., 440., 8000.] {
-        let mut analyzer = Analyzer::new(RATE);
-        for hop in 1..=96 {
-            analyzer.push(&[[0.; 2]; HOP], (hop * HOP) as f64 / RATE as f64);
-        }
-        let mut samples = vec![(analyzer.music.edge, analyzer.music.detail)];
-        let mut digest = 14695981039346656037_u64;
-        for hop in 0..HOPS {
-            let signal: [_; HOP] = std::array::from_fn(|j| {
-                [0.31 * (TAU * hz * (hop * HOP + j) as f32 / RATE).sin(); 2]
-            });
-            analyzer.push(&signal, ((97 + hop) * HOP) as f64 / RATE as f64);
-            samples.push((analyzer.music.edge, analyzer.music.detail));
-            for level in analyzer.music.spectrum {
-                for byte in level.to_le_bytes() {
-                    digest = (digest ^ u64::from(byte)).wrapping_mul(1099511628211);
-                }
-            }
-        }
-        println!("{hz} Hz spectrum_fnv64={digest:016x}");
+        let samples = onset_hops(hz);
         let settled = (first..first + count).map(|id| (id, id));
         let probes = settled
             .chain(flights)
@@ -794,8 +1110,8 @@ fn onset_pixels() {
             let (same, repeat) = render(0);
             assert_eq!(same, reference);
             assert!(quiet == repeat);
-            let mut rise = [0.0_f32; HOPS];
-            for hop in 1..=HOPS {
+            let mut rise = [0.0_f32; PROBE_HOPS];
+            for hop in 1..=PROBE_HOPS {
                 let (nodes, frame) = render(hop);
                 for i in probe_indices(hz, nodes.len()) {
                     let p = pixel(nodes[i], w, h);
@@ -809,7 +1125,9 @@ fn onset_pixels() {
             let elapsed = |px| {
                 rise.iter()
                     .position(|d| *d >= px)
-                    .map_or(f32::INFINITY, |i| 1000. * ((i + 1) * HOP) as f32 / RATE)
+                    .map_or(f32::INFINITY, |i| {
+                        1000. * ((i + 1) * HOP) as f32 / PROBE_RATE
+                    })
             };
             let first = elapsed(3.);
             let half = elapsed(0.5 * peak);
@@ -1120,19 +1438,40 @@ fn scene_cost() {
     let style = Style::default();
     let mut a = Analyzer::new(48000.);
     let length = option("COUNT", 72);
+    let special_start = option("COST_SPECIAL_AGE", 6) as f32;
     let mut i = 460800;
     let mut t = 24.;
     let first = option("FIRST", 0) as u32;
     let worlds = option("VARIANTS", WORLDS).max(1) as u32;
     let crossing = option("PASSAGE", CROSSINGS);
     let instrument = held_instrument();
-    let special = held_special();
-    if let Some(cue) = special {
+    // COST_FADES without a name covers the entire deck on one adapter.
+    // Four warmup frames stay outside the measured interval for every pass.
+    let fades = option("COST_FADES", 0) == 1;
+    let mut studies = Vec::new();
+    if let Some(route) = special_route().or_else(|| fades.then(|| Special::ALL.to_vec())) {
         assert!(instrument.is_none(), "Choose one study at a time");
         // The regular per-stage counters span passes a Special skips.
         // Measure fenced time for the entire submitted frame.
         renderer.visual.counters = None;
-        println!("Special {:?}", cue.kind);
+        for kind in route {
+            let cue = special::Cue {
+                variation: (option("EDITION", 0) % 96) as u8,
+                ..full_special(kind)
+            };
+            let hold = (0..length + 4)
+                .map(|tick| special::Cue {
+                    age: special_start + tick as f32 / FPS as f32,
+                    ..cue
+                })
+                .collect();
+            if fades {
+                let [enter, leave] = special::fades(cue, 1. / FPS as f32);
+                studies.extend([("enter", enter), ("hold", hold), ("leave", leave)]);
+            } else {
+                studies.push(("hold", hold));
+            }
+        }
     }
     // Exercise each shader against the same heavy passage. Analyze the
     // preroll once. Neither synthesis nor readback belongs in these timings.
@@ -1161,8 +1500,8 @@ fn scene_cost() {
     } else {
         vec![]
     };
-    let cases: Vec<_> = if special.is_some() {
-        vec![(first, first)]
+    let cases: Vec<_> = if !studies.is_empty() {
+        vec![(first, first); studies.len()]
     } else if exhaustive {
         let attack = &common[2];
         screen_pairs(
@@ -1194,7 +1533,11 @@ fn scene_cost() {
             })
             .collect()
     };
-    for (current, next) in cases {
+    for (study, (current, next)) in cases.into_iter().enumerate() {
+        let special = studies.get(study);
+        if let Some((phase, cues)) = special {
+            println!("Special {:?} {phase}", cues[0].kind);
+        }
         let mut times = Vec::with_capacity(length);
         let mut spans = Vec::new();
         for tick in 0..length + 4 {
@@ -1233,9 +1576,10 @@ fn scene_cost() {
                     m.journey.current = current;
                     m.journey.next = next;
                     m.journey.mix = mix;
-                    m.journey.special = special.map(|mut cue| {
-                        cue.age = 6. + tick as f32 / FPS as f32;
-                        cue
+                    m.journey.special = special.map(|(_, cues)| {
+                        // Evenly span the fade, whatever sample count the
+                        // caller chose. Hold studies use one tick per frame.
+                        cues[tick * (cues.len() - 1) / (length + 3)]
                     });
                     if let Some(cue) = instrument {
                         m.journey.instrument = cue;
@@ -1634,6 +1978,30 @@ fn first_light() {
 #[test]
 #[ignore = "Continuity at whole, swung, bar and nested zoom cycle boundaries"]
 fn clock_seams() {
+    let start = option("FIRST", 0);
+    let count = option("VARIANTS", WORLDS - start);
+    check_seams((start..start + count).map(|id| (id, None)));
+}
+
+#[test]
+#[ignore = "Specials crossing the beat and spectrum history boundaries"]
+fn special_clock_seams() {
+    // Sample both acts. The wall of sets, the press and the acrobat
+    // change which parts of the spectrum they display as they unfold.
+    check_seams(special_studies().flat_map(|kind| {
+        [6.5, 19.].map(|age| {
+            (
+                0,
+                Some(special::Cue {
+                    age,
+                    ..full_special(kind)
+                }),
+            )
+        })
+    }));
+}
+
+fn check_seams(shots: impl Iterator<Item = (usize, Option<special::Cue>)>) {
     // Same held musical snapshot on either side of each clock boundary.
     // A minute phase step must not jump to a completely different picture.
     let mut analyzer = Analyzer::new(48000.);
@@ -1651,9 +2019,12 @@ fn clock_seams() {
     let target = texture.create_view(&Default::default());
     let style = Style::default();
     let mut bad = vec![];
-    let start = option("FIRST", 0);
-    let count = option("VARIANTS", WORLDS - start);
-    for id in start..start + count {
+    for (id, special) in shots {
+        sample.journey.special = special;
+        let label = match special {
+            Some(cue) => format!("special={:?} at {}s", cue.kind, cue.age),
+            None => format!("scene={id}"),
+        };
         sample.journey.current = id as u32;
         sample.journey.next = id as u32;
         let travel = sample.rhythm.travel;
@@ -1664,7 +2035,10 @@ fn clock_seams() {
         if id == 177 || id == 190 {
             seams.extend([("wheel", 64.), ("wheel", 128.)]);
         }
-        if matches!(id, 23 | 46 | 100 | 113 | 114 | 205) {
+        if special.is_some() {
+            seams = vec![("wheel", 384.)];
+        }
+        if special.is_some() || matches!(id, 23 | 46 | 100 | 113 | 114 | 205) {
             seams.push(("history", crate::analysis::ROWS as f32));
         }
         if id == 196 {
@@ -1747,13 +2121,11 @@ fn clock_seams() {
                 at = step;
             }
             if delta > 1. || rate > 0.004 {
-                bad.push((id, axis, step, delta, rate));
+                bad.push((label.clone(), axis, step, delta, rate));
             }
         }
         sample.rhythm.travel = travel;
-        println!(
-            "scene={id} largest_mean_channel_step={largest:.3} jumps_over_24={worst:.6} at={at}"
-        );
+        println!("{label} largest_mean_channel_step={largest:.3} jumps_over_24={worst:.6} at={at}");
     }
     assert!(bad.is_empty(), "phase discontinuities {bad:?}");
 }
@@ -2731,18 +3103,59 @@ fn currents_follow_only_submitted_frames() {
         );
     }
     let mut full = m.clone();
-    full.journey.special = Some(full_special(Special::Ligature));
-    draw(3.92, 1., &m);
-    draw(3.94, 1., &m);
-    let held = draw(3.96, 1., &full);
-    assert!(still == draw(4., 1., &m), "old light survived a Special");
+    for kind in Special::ALL {
+        full.journey.special = Some(full_special(kind));
+        draw(3.92, 1., &m);
+        draw(3.94, 1., &m);
+        let held = draw(3.96, 1., &full);
+        assert!(still == draw(4., 1., &m), "old light survived {kind:?}");
+        assert!(
+            held == draw(4., 1., &full),
+            "the display clock changed {kind:?}"
+        );
+        assert!(
+            draw(4., 0., &m) == draw(4., 0., &full),
+            "{kind:?} ignored Reduce Motion"
+        );
+    }
+    // An interrupted performance can fade across an otherwise silent
+    // scene. Check the actual half-exposures in both directions. At
+    // reduced motion even a partial Special must be completely absent.
+    let mut silent = Analyzer::new(48000.).music;
+    silent.journey = crate::choreography::Journey::opening(5);
+    let background = draw(4., 1., &silent);
+    let reduced = draw(4., 0., &silent);
+    for kind in Special::ALL {
+        for fade in special::fades(full_special(kind), 1. / FPS as f32) {
+            let cue = fade[fade.len() / 2];
+            assert!((0.48..0.52).contains(&cue.amount));
+            silent.journey.special = Some(cue);
+            let mid = draw(4., 1., &silent);
+            assert!(
+                draw(4., 0., &silent) == reduced,
+                "{kind:?} fade under Reduce Motion"
+            );
+            silent.journey.special = Some(special::Cue { amount: 1., ..cue });
+            let foreground = draw(4., 1., &silent);
+            let distance = |image: &[u8]| {
+                mid.iter()
+                    .zip(image)
+                    .filter(|(a, b)| a.abs_diff(**b) > 8)
+                    .count()
+            };
+            for image in [&background, &foreground] {
+                assert!(
+                    distance(image) > (width * height / 32) as usize,
+                    "lost a layer of {kind:?} at {:.2}s",
+                    cue.age
+                );
+            }
+        }
+    }
+    silent.journey.special = None;
     assert!(
-        held == draw(4., 1., &full),
-        "the display clock changed a Special"
-    );
-    assert!(
-        draw(4., 0., &m) == draw(4., 0., &full),
-        "a Special ignored Reduce Motion"
+        draw(4., 1., &silent) == background,
+        "stale Special after silence"
     );
     // A late scene change discards a speculative encoder. Both renders
     // must use the same history even if their predicted plans differ.

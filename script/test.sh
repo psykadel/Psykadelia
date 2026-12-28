@@ -29,10 +29,10 @@ case "${1:-}" in
     suite response::equal_energy
     exit ;;
   --transitions)
-    suite transition_endpoints stereo_lighting room_lighting
+    suite transition_endpoints special_handoffs stereo_lighting room_lighting
     exit ;;
   --motion)
-    suite subpixel_walk instrument_motion special_motion
+    suite subpixel_walk instrument_motion special_motion special_highlights
     exit ;;
   --layout)
     if [[ $OSTYPE == linux* ]]; then echo "Control layout tests require macOS." >&2; exit 2; fi
