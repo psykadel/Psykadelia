@@ -5,9 +5,9 @@ description: Commit and push release changes, then build, package, publish and i
 
 # Go
 
-One invocation publishes the reviewed source changes, ships **this computer's platform** when it has changed and updates the local app. If GitHub already has the same release, leave its tags, notes and packages untouched. Never wait for another computer, require its package, or leave a successful run in draft.
+One invocation publishes the reviewed source changes, ships **this computer's platform** when it has changed and updates the local app. If GitHub already has the same native package, leave its tag, notes and packages untouched. Prefer a shared release when the other OS ships the same version. Never wait for another computer, require its package, or leave a successful run in draft.
 
-An explicit `$kbb-go` release invocation authorizes committing the reviewed release changes on `main` and pushing them to `origin/main` in `psykadel/Psykadelia`. A release invocation or direct publish request authorizes this platform's tag, upload, release notes, publication and verified local update, including adding a missing package to a matching live release. Creating, editing, reviewing or previewing the skill alone authorizes none of those writes. Leave repository visibility and CI settings alone.
+An explicit `$kbb-go` release invocation authorizes committing the reviewed release changes on `main` and pushing them to `origin/main` in `psykadel/Psykadelia`. It also authorizes a README-only commit and push to keep the download links current after verification. A release invocation or direct publish request authorizes this platform's tag, upload, release notes, publication and verified local update, including adding a missing package to a matching live release. Creating, editing, reviewing or previewing the skill alone authorizes none of those writes. Leave repository visibility and CI settings alone.
 
 Read `AGENTS.md`. Detect the native host and follow only its guide. Build locally. Review the README before publishing. Limit build validation to installer integrity and scanning for credentials, personal information and accidental files. Do not run test suites or launch Psykadelia for validation, including on reuse.
 
@@ -22,9 +22,9 @@ Stop on an unsupported host. Use the current skill's helpers and clean exports o
 
 Before staging, committing, pushing, building or reusing a release, read the proposed `README.md` and compare it with the source and live GitHub releases. Check both platforms’ requirements, install steps, control labels, accessibility settings, feature counts and build commands. Check that relative links and images resolve in the proposed commit. Flag features that only exist in source or on one platform.
 
-Use the paginated release list below to find the highest stable version with each platform’s exact uploaded asset. Link to its release page so readers can see installation notes and checksums. Use one combined link when both versions match, otherwise use separate versioned Windows and macOS links. Never assume the newest release includes both packages.
+From the project root, run the [download checker](scripts/readme_downloads.py) with `python -B .agents/skills/kbb-go/scripts/readme_downloads.py` (use `python3` on Mac). It checks every release page and selects the highest stable version with an exact, fully uploaded, nonempty package for each OS. Link to release pages for installation notes and checksums. Use a single Windows & macOS link when the versions match and separate versioned links otherwise.
 
-If anything is inaccurate or missing, show the discrepancy and suggest specific wording or links before proceeding. Keep suggestions separate from the release changes unless the user has authorized README edits. If everything checks out, say so briefly. After publication, recheck the live assets and suggest any newly needed link change. Do not advertise unpublished packages.
+If the checker reports stale links, report the correct versions and automatically sync them after verification as described below. Never advertise unpublished packages. Resolve lookup errors before editing. For other inaccuracies, suggest specific wording before proceeding and leave those edits separate unless authorized. If everything checks out, say so briefly.
 
 ## Prepare and publish the source
 
@@ -42,9 +42,11 @@ If anything is inaccurate or missing, show the discrepancy and suggest specific 
 | State | Action |
 | --- | --- |
 | Native asset already published for this SHA, or no net change to this platform's release inputs | **Reuse** the existing package. Skip the build, version bump, tag, draft, upload and release edits. |
-| Latest stable tag resolves to this SHA and only the other OS shipped | Build for its version and **add** the missing native asset. If immutable, publish a fresh patch version instead. |
+| Latest stable release has only the other OS and its tag matches the pinned source under the rules below | Prefer **adding** the missing native asset to the same version. If immutable, publish a fresh patch version instead. |
 | This host has releasable changes on a newer SHA | **Publish** a new version from the pinned SHA. |
 | No releasable changes here | **Reuse** the latest stable native package even if a newer release only serves the other OS. If none exists, report that and leave the installation alone. |
+
+Prefer one dual-OS release for the same version. A README sync between platform uploads must not force a version bump. For **add**, use the latest stable tag’s exact commit for the clean build and all verifier SHA arguments. If it differs from pinned main, require that it is an ancestor and the entire diff is limited to the root `README.md` and this skill’s `SKILL.md`, `scripts/readme_downloads.py` and `scripts/verify_release.py`. Pass `--main-sha PINNED_MAIN_SHA` on `--preflight` and each `--attach` in that case. Any other difference follows the normal release decision. Never move a tag or attach a build from a different commit.
 
 For a new tag, bump from the highest stable version across both systems. Use MAJOR for breaking changes, MINOR for compatible features or PATCH for compatible fixes. Take the highest applicable bump and reset lower fields to zero. Reconcile product history and `engine/Cargo.toml` for the first release. Never move a tag. Check all tags, drafts and prereleases for collisions. Resume only this platform's matching interrupted attempt. If an unrelated draft or tag reserves the number, use the next unused patch. Never publish someone else's draft.
 
@@ -64,9 +66,9 @@ Use the [read-only verifier](scripts/verify_release.py) from the project root. S
 python .agents/skills/kbb-go/scripts/verify_release.py TAG SHA OUT STAGE
 ```
 
-The verifier checks for duplicates at `--preflight`, `--draft` and `--attach`. Exit **3** means the latest stable package for this OS has the same tag commit or identical bytes. Stop all GitHub writes, discard the proposed version and switch to **reuse** with the reported release's tag, SHA and ID. Never bump again to get around a match. Leave any interrupted draft untouched.
+The verifier checks for duplicates at `--preflight`, `--draft` and `--attach`. Exit **3** means the latest stable package for this OS has the same tag commit or identical bytes. Stop release writes, discard the proposed version and switch to **reuse** with the reported release's tag, SHA and ID. Never bump again to get around a match. Leave any interrupted draft untouched.
 
-For **reuse**, run `--reuse ID` with the selected release ID. If it passes, proceed directly to installation. Report that the release already exists and whether the local copy needed updating. If verification fails, report the discrepancy without publishing a replacement.
+For **reuse**, run `--reuse ID` with the selected release ID. If it passes, sync the README and proceed to installation. Report that the release already exists and whether the local copy needed updating. If verification fails, report the discrepancy without publishing a replacement.
 
 For either write path, run `--preflight`, confirm release authorization and recheck remote state immediately before writing. Keep notes concise. Describe actual user-visible changes since the last native version, lead with breaking changes and migration steps, and include the native installation and signing details. Exclude personal data, local paths, debug files, credentials and recordings.
 
@@ -102,6 +104,12 @@ gh release upload TAG PACKAGE --repo github.com/psykadel/Psykadelia
 ```
 
 Run `--published ID` and confirm the other asset and previous notes remain intact. If upload fails, inspect remote state. If the package is definitely absent and both the title and notes still match your edit exactly, restore the saved title and notes. Report any partial live change.
+
+## Sync the README after verification
+
+On every `$kbb-go` release run, after `--published` (including **add**) or `--reuse` succeeds, refresh both platforms from GitHub before installation. Run the download checker with `--write`, then rerun without it to verify. Skip the commit if the line is current.
+
+Review and scan the download line change. Confirm main still matches the pinned main SHA before committing. If it moved, inspect the new commits and refresh the links again. Commit only that change on main with `✏️ docs: refresh platform download links` and push using the source safeguards above. Preserve unrelated edits and staging, including other README hunks. Confirm the pushed README matches a fresh check. Report any unresolved sync failure and still install the verified package. Never rebuild, retag or start another release for the link update.
 
 ## Install and report
 

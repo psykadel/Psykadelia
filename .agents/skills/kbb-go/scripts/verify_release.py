@@ -39,19 +39,22 @@ def release_title(tag, assets):
     return f"{' & '.join(names)} {tag}"
 
 
-def latest_native(host):
+def stable_releases():
     pages = json.loads(subprocess.check_output(
         API + ["--paginate", "--slurp", f"repos/{REPO}/releases?per_page=100"]))
-    candidates = {}
     for page in pages:
         for release in page:
             tag = release["tag_name"]
-            if release["draft"] or release["prerelease"] or not STABLE.fullmatch(tag):
-                continue
-            if any(a["name"] == filename(tag, host) for a in release["assets"]):
-                version = tuple(map(int, tag[1:].split(".")))
-                require(version not in candidates, "Duplicate stable version")
-                candidates[version] = release
+            if not release["draft"] and not release["prerelease"] and STABLE.fullmatch(tag):
+                yield tuple(map(int, tag[1:].split("."))), release
+
+
+def latest_native(host):
+    candidates = {}
+    for version, release in stable_releases():
+        if any(a["name"] == filename(release["tag_name"], host) for a in release["assets"]):
+            require(version not in candidates, "Duplicate stable version")
+            candidates[version] = release
     return candidates[max(candidates)] if candidates else None
 
 
@@ -61,6 +64,29 @@ def tag_commit(tag):
         ref = get(f"git/tags/{ref['sha']}")["object"]
     require(ref["type"] == "commit", "Tag does not resolve to a commit")
     return ref["sha"]
+
+
+def check_main(args):
+    head = get("git/ref/heads/main")["object"]["sha"]
+    if args.main_sha is None:
+        require(head == args.sha, "main changed")
+        return
+
+    # A README sync can advance main between the two platform uploads.
+    require(re.fullmatch(r"[a-f0-9]{40}", args.main_sha) and head == args.main_sha, "main changed")
+    require(get("releases/latest")["tag_name"] == args.tag and tag_commit(args.tag) == args.sha,
+            "Expected the latest stable tag and its exact build commit")
+    subprocess.run(["git", "merge-base", "--is-ancestor", args.sha, head], check=True)
+    changes = subprocess.check_output(
+        ["git", "diff", "--no-relative", "--no-renames", "--name-only", "-z", args.sha, head, "--"])
+    allowed = {
+        "README.md",
+        ".agents/skills/kbb-go/SKILL.md",
+        ".agents/skills/kbb-go/scripts/readme_downloads.py",
+        ".agents/skills/kbb-go/scripts/verify_release.py",
+    }
+    require(all(path.decode() in allowed for path in changes.split(b"\0") if path),
+            "Changes beyond README and release checks require a new release decision")
 
 
 def fingerprint(stream):
@@ -129,12 +155,14 @@ def verify(args, host):
     require(re.fullmatch(r"[a-f0-9]{40}", sha), "Expected a full commit SHA")
     require(not args.notarized or host == "darwin", "--notarized is macOS only")
     require(not args.signed or host == "win32", "--signed is Windows only")
+    require(args.main_sha is None or args.preflight or args.attach is not None,
+            "--main-sha is only for a missing package")
     visibility = get("")["visibility"]
     require(visibility in ("private", "public"), "Unknown repository visibility")
     path = args.directory / filename(tag, host)
     size, digest = local_fingerprint(path)
     if args.preflight or args.attach is not None or args.draft is not None:
-        require(get("git/ref/heads/main")["object"]["sha"] == sha, "main changed")
+        check_main(args)
         reject_duplicate(host, sha, size, digest)
     if args.preflight:
         print(f"{visibility}  {digest}  {path.name}  ({size} bytes)")
@@ -198,6 +226,7 @@ def parse_args(argv=None):
     parser.add_argument("tag")
     parser.add_argument("sha")
     parser.add_argument("directory", type=Path, help="Directory containing the native package")
+    parser.add_argument("--main-sha", help="Pinned main after README maintenance for a second OS")
     parser.add_argument("--notarized", action="store_true",
                         help="Only for a separately verified Developer ID signed and notarized build")
     parser.add_argument("--signed", action="store_true",

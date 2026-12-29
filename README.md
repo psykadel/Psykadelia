@@ -2,7 +2,7 @@
 
 A psychedelic music visualizer for Mac and Windows. Each stereo channel draws its own trail of light. During continuous playback, you’ll see all 234 scenes before one repeats.
 
-[Download Psykadelia v2.10.0 for Windows and macOS](https://github.com/psykadel/Psykadelia/releases/tag/v2.10.0)
+**Download** · [Windows v2.10.0](https://github.com/psykadel/Psykadelia/releases/tag/v2.10.0) · [macOS v2.12.0](https://github.com/psykadel/Psykadelia/releases/tag/v2.12.0)
 
 [![A singer shaping a ribbon of light, silver discs on a mountain lake, glowing loops between planets and a track cyclist](docs/screenshots.jpg)](docs/gallery.jpg)
 
@@ -38,7 +38,7 @@ Occasionally, a **Special** fills the screen between scenes. In the latest sourc
 
 On the same network as your Bridge, click **Hue**, press the Bridge’s link button when prompted and choose an Entertainment area. Psykadelia remembers your settings and tries to reconnect when audio starts. Choose **Off** to stay disconnected. Quitting or 30 seconds of silence releases the lights.
 
-**Spatial Accents** adds waves and trails that follow the lights. Choose **Low** (default), **Always** or **Off**. Intensity defaults to **Medium**. **Cap Brightness** limits output to 25%.
+**Spatial Accents** adds waves and trails that follow the lights. Choose **Off**, **Low** (default), **Medium**, **High** or **Always**. Intensity defaults to **Medium**. **Cap Brightness** limits output to 25%.
 
 ## Build
 
