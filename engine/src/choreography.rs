@@ -1088,16 +1088,16 @@ impl Conductor {
 mod tests {
     use super::*;
 
-    fn early_special_seed() -> u64 {
+    fn opening_seed(with_special: bool) -> u64 {
         (0..100_000)
-            .find(|&seed| special::Player::default().draw(seed, 2).is_some())
+            .find(|&seed| special::Player::default().draw(seed, 2).is_some() == with_special)
             .unwrap()
     }
 
     #[test]
     fn special_hands_off_between_full_visits_without_skipping_either_deck() {
         let mut c = Conductor {
-            shuffle_seed: early_special_seed(),
+            shuffle_seed: opening_seed(true),
             ..Default::default()
         };
         let mut j = Journey::default();
@@ -1187,7 +1187,7 @@ mod tests {
 
     #[test]
     fn sustained_turning_points_leave_room_for_the_whole_scene() {
-        for shuffle_seed in [0, early_special_seed()] {
+        for shuffle_seed in [opening_seed(false), opening_seed(true)] {
             let mut c = Conductor {
                 shuffle_seed,
                 ..Default::default()
@@ -1255,7 +1255,18 @@ mod tests {
 
     #[test]
     fn a_pause_finishes_the_fold_once_and_then_settles() {
-        let mut c = Conductor::default();
+        // A fixed seed can change which opening it gives as the catalog
+        // grows. Exercise the exposed fold and the one behind a Special.
+        for with_special in [false, true] {
+            pause_during_first_fold(with_special);
+        }
+    }
+
+    fn pause_during_first_fold(with_special: bool) {
+        let mut c = Conductor {
+            shuffle_seed: opening_seed(with_special),
+            ..Default::default()
+        };
         let mut j = Journey::default();
         let mut r = Rhythm {
             life: 1.,
@@ -1273,13 +1284,17 @@ mod tests {
                 j,
             )
         };
-        for _ in 0..4000 {
+        // A Special spends 2.6 seconds covering the outgoing scene
+        // before the fold starts. Keep the original budget for the fold.
+        let entrance = if with_special { 520 } else { 0 };
+        for _ in 0..4000 + entrance {
             tick(&mut c, &mut j, &r);
             if j.mix > 0.17 {
                 break;
             }
         }
         assert!(j.mix > 0.17 && j.current != j.next);
+        assert_eq!(j.special.is_some(), with_special);
         let arrival = j.next;
         r = Rhythm::default();
         for _ in 0..1600 {
@@ -1287,6 +1302,7 @@ mod tests {
             assert_eq!(j.next, arrival);
         }
         assert_eq!(j.current, arrival);
+        assert!(j.special.is_none());
         assert_eq!(j.mix, 0.);
         assert!(j.climate.iter().all(|k| k.abs() < 0.001));
 

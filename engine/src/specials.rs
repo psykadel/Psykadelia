@@ -11,6 +11,9 @@ mod nightline;
 const LIGHT: TextureFormat = TextureFormat::Rgba16Float;
 const DEPTH: TextureFormat = TextureFormat::Depth24Plus;
 const SAMPLES: u32 = 4;
+// One edge per frequency bin. A finer screen grid reruns the same
+// background shader on adjacent pixels of nearly every strip.
+const INTERVALS: u32 = super::BANDS as u32 - 1;
 
 pub(super) struct Inputs<'a> {
     pub scene: &'a Buffer,
@@ -53,6 +56,57 @@ pub(super) struct Stage {
     formant: [Layer; 1],
     collider: [Layer; 4],
     whorl: [Layer; 2],
+    sounding: [Layer; 5],
+    tether: [Layer; 4],
+    khipu: [Layer; 6],
+    dubplate: [Layer; 4],
+    augury: [Layer; 4],
+    coronet: [Layer; 4],
+    lupine: [Layer; 3],
+    terminus: [Layer; 1],
+    equilibrium: [Layer; 2],
+    radiograph: [Layer; 2],
+    vitreous: [Layer; 2],
+    sisyphus: [Layer; 1],
+    conduit: [Layer; 1],
+    mortise: [Layer; 3],
+    spindrift: [Layer; 3],
+    serpentine: [Layer; 4],
+    scalata: [Layer; 1],
+    cyclide: [Layer; 2],
+    nightfall: [Layer; 1],
+    maat: [Layer; 4],
+    brewster: [Layer; 3],
+    repartee: [Layer; 4],
+    oculus: [Layer; 2],
+    shigure: [Layer; 4],
+    chladni: [Layer; 3],
+    scatter: ComputePipeline,
+    sand: Option<BindGroup>,
+    chronos: [Layer; 1],
+    plecotus: [Layer; 2],
+    dodecaplex: [Layer; 2],
+    knossos: [Layer; 2],
+    meridian: [Layer; 3],
+    lale: [Layer; 3],
+    longwu: [Layer; 2],
+    isobar: [Layer; 2],
+    frustule: [Layer; 2],
+    schlieren: [Layer; 2],
+    caracole: [Layer; 4],
+    marquetry: [Layer; 3],
+    tangram: [Layer; 3],
+    arcology: [Layer; 4],
+    confocal: [Layer; 4],
+    glissade: [Layer; 4],
+    klein: [Layer; 2],
+    matryoshka: [Layer; 2],
+    leonis: [Layer; 5],
+    arachne: [Layer; 5],
+    miura: [Layer; 4],
+    kineograph: [Layer; 4],
+    faro: [Layer; 2],
+    anura: [Layer; 4],
     develop: RenderPipeline,
     plate: Option<Plate>,
 }
@@ -243,20 +297,64 @@ pub(super) fn exposure(kind: Special) -> f32 {
     match kind {
         Ligature => 0., // Its type columns have their own pass.
         Regolith => 1.,
-        Ziggurat | Silicon | Pascal | Intaglio => 2.,
-        Syzygy | Lamella | Kiln | Collider | Whorl => 3.,
-        Cradle | Splice | Dendrite | Klecks => 4.,
-        Nightline | Pursuit | Overdrive | Funambule | Feedback => 5.,
-        Cinnabar | Ochre | Glycerin | Remanence => 6.,
-        Perpetuum | Ricochet | Pavo => 7.,
-        Simulcast | Formant | Echo => 8.,
+        Ziggurat | Silicon | Pascal | Intaglio | Vitreous | Conduit | Mortise | Marquetry => 2.,
+        Syzygy | Lamella | Kiln | Collider | Whorl | Tether | Dubplate | Coronet | Equilibrium
+        | Cyclide | Brewster | Oculus | Plecotus | Dodecaplex | Meridian | Longwu => 3.,
+        Cradle | Splice | Dendrite | Klecks | Lupine | Scalata | Nightfall | Repartee | Shigure
+        | Chronos | Isobar => 4.,
+        Nightline | Pursuit | Overdrive | Funambule | Feedback | Augury | Radiograph
+        | Spindrift | Knossos | Lale | Frustule | Arcology | Klein | Leonis
+        | Arachne | Kineograph | Faro | Anura => 5.,
+        Cinnabar | Ochre | Glycerin | Remanence | Sounding | Sisyphus | Serpentine | Chladni
+        | Schlieren | Glissade | Matryoshka | Miura => 6.,
+        Perpetuum | Ricochet | Pavo | Khipu | Caracole | Tangram | Confocal => 7.,
+        Simulcast | Formant | Echo | Terminus => 8.,
         Enfilade => 9.,
+        Maat => 10.,
     }
 }
 
+const STARLING: &[u8] = include_bytes!("sculptures/augury.mesh");
+const PENDANT: &[u8] = include_bytes!("sculptures/coronet.mesh");
+const MOONSTONES: &[u8] = include_bytes!("sculptures/lupine.mesh");
+const DOMINO: &[u8] = include_bytes!("sculptures/equilibrium.mesh");
+const SHARK: &[u8] = include_bytes!("sculptures/radiograph.mesh");
+const PRISMS: &[u8] = include_bytes!("sculptures/vitreous.mesh");
+const TIMBERS: &[u8] = include_bytes!("sculptures/mortise.mesh");
+const CLIPPER: &[u8] = include_bytes!("sculptures/spindrift.mesh");
+const TAPER: &[u8] = include_bytes!("sculptures/serpentine.mesh");
+const SCALES: &[u8] = include_bytes!("sculptures/maat.mesh");
+const CLOCKWORK: &[u8] = include_bytes!("sculptures/brewster.mesh");
+const NEON: &[u8] = include_bytes!("sculptures/repartee.mesh");
+const COFFERS: &[u8] = include_bytes!("sculptures/oculus.mesh");
+const SOUNDING_PLATE: &[u8] = include_bytes!("sculptures/chladni.mesh");
+const LONG_EARS: &[u8] = include_bytes!("sculptures/plecotus.mesh");
+const TWELVE_RINGS: &[u8] = include_bytes!("sculptures/dodecaplex.mesh");
+const VAULT: &[u8] = include_bytes!("sculptures/knossos.mesh");
+const MAP_TILES: &[u8] = include_bytes!("sculptures/meridian.mesh");
+const PARADE: &[u8] = include_bytes!("sculptures/longwu.mesh");
+const DELTAS: &[u8] = include_bytes!("sculptures/schlieren.mesh");
+const CHARGER: &[u8] = include_bytes!("sculptures/caracole.mesh");
+const TANS: &[u8] = include_bytes!("sculptures/tangram.mesh");
+const STATION: &[u8] = include_bytes!("sculptures/arcology.mesh");
+const MIRRORS: &[u8] = include_bytes!("sculptures/confocal.mesh");
+const SKATER: &[u8] = include_bytes!("sculptures/glissade.mesh");
+const DOLL: &[u8] = include_bytes!("sculptures/matryoshka.mesh");
+const SUN_LION: &[u8] = include_bytes!("sculptures/leonis.mesh");
+const WEAVER: &[u8] = include_bytes!("sculptures/arachne.mesh");
+const PROBE: &[u8] = include_bytes!("sculptures/miura.mesh");
+const DECK: &[u8] = include_bytes!("sculptures/faro.mesh");
+const FROG: &[u8] = include_bytes!("sculptures/anura.mesh");
+// Three vec4s in ChGrain. One coarse and one smaller grain per seed.
+const GRAIN_STRIDE: u64 = 48;
+const DUST: u32 = super::chladni::GRAINS as u32 * 2;
 const PIN_COLUMNS: usize = 119;
 const PIN_ROWS: usize = 111;
 const PINS: &[u8; PIN_ROWS * PIN_COLUMNS * 8] = include_bytes!("sculptures/intaglio.pins");
+const ORCA: &[u8] = include_bytes!("sculptures/sounding.mesh");
+const EVA: &[u8] = include_bytes!("sculptures/tether.mesh");
+const BIGHT: &[u8] = include_bytes!("sculptures/khipu.mesh");
+const PLINTH: &[u8] = include_bytes!("sculptures/dubplate.mesh");
 const TRAVERTINE: &[u8] = include_bytes!("sculptures/whorl.mesh");
 const STAVE: &[u8] = include_bytes!("sculptures/collider.mesh");
 const LEAF: &[u8] = include_bytes!("sculptures/enfilade.mesh");
@@ -399,6 +497,18 @@ impl Stage {
                 }
             }
         };
+        // The dust field becomes an instanced vertex buffer in the
+        // same submission. Only a visit to Chladni needs the storage.
+        let grains = surface(
+            "chGrain",
+            "chGlitter",
+            strip,
+            &[VertexBufferLayout {
+                array_stride: GRAIN_STRIDE,
+                step_mode: VertexStepMode::Instance,
+                attributes: &vertex_attr_array![0=>Float32x4,1=>Float32x4,2=>Float32x4],
+            }],
+        );
         let (tracks, stops) = nightline::plan();
         let pins = surface(
             "intaglioPin",
@@ -628,26 +738,344 @@ impl Stage {
                 sculpture("whRaise", "whMineral", TRAVERTINE, Some(Face::Back)),
                 solid("specialSky", "whAir", 3, 1),
             ],
+            sounding: [
+                ribbon("soFleck", "soSpray", 1, 512),
+                ribbon("soCurl", "soBarrel", 48, 24 * 6),
+                ribbon("soSea", "soWater", 448, 6),
+                sculpture("soBreach", "soPrint", ORCA, Some(Face::Back)),
+                solid("specialSky", "soSun", 3, 1),
+            ],
+            tether: [
+                sculpture("teSuit", "teFabric", EVA, Some(Face::Back)),
+                ribbon("teLifeline", "teSignal", 320, 9),
+                ribbon("teCorona", "teVeil", 416, 2),
+                solid("specialSky", "teSpace", 3, 1),
+            ],
+            khipu: [
+                Layer {
+                    instances: 32 * 5,
+                    ..sculpture("khTie", "khFiber", BIGHT, Some(Face::Back))
+                },
+                ribbon("khPly", "khFiber", 96, 32 * 4),
+                ribbon("khHeader", "khFiber", 512, 5),
+                ribbon("khTassel", "khFiber", 16, 32 * 9),
+                ribbon("khLink", "khFiber", 48, 32 * 4),
+                solid("specialSky", "khIndigo", 3, 1),
+            ],
+            dubplate: [
+                sculpture("dbDeck", "dbCase", PLINTH, Some(Face::Back)),
+                ribbon("dbTrack", "dbCut", 160, 64),
+                ribbon("dbTrace", "dbScope", 255, 2),
+                solid("specialSky", "dbRoom", 3, 1),
+            ],
+            augury: [
+                Layer {
+                    instances: 55,
+                    ..sculpture("muStarling", "muPlumage", STARLING, Some(Face::Back))
+                },
+                ribbon("muWire", "muCopper", 384, 5),
+                ribbon("muVic", "muGlint", 6, 128 * 16),
+                solid("specialSky", "muTwilight", 3, 1),
+            ],
+            coronet: [
+                sculpture("cnPear", "cnGlass", PENDANT, Some(Face::Back)),
+                ribbon("cnJet", "cnSpray", 1, 20 * 8),
+                ribbon("cnSheet", "cnFluid", 240, 36 * 2),
+                solid("specialSky", "cnLake", 3, 1),
+            ],
+            lupine: [
+                sculpture("lyStone", "lyHematite", MOONSTONES, Some(Face::Back)),
+                ribbon("lyBreath", "lySteam", 128, 39),
+                solid("specialSky", "lyMoon", 3, 1),
+            ],
+            terminus: [layer("screen", "tmPrint", 3, 1)],
+            equilibrium: [
+                Layer {
+                    instances: 31 * 31,
+                    ..sculpture("eqDomino", "eqLacquer", DOMINO, Some(Face::Back))
+                },
+                solid("specialSky", "eqSlate", 3, 1),
+            ],
+            radiograph: [
+                sculpture("xrShark", "xrExpose", SHARK, None),
+                solid("xrWater", "xrTrench", 3, 1),
+            ],
+            vitreous: [
+                sculpture("viPrism", "viDevelop", PRISMS, Some(Face::Back)),
+                solid("specialSky", "viAfterglow", 3, 1),
+            ],
+            sisyphus: [layer("sbStage", "sbClay", 4, 2)],
+            conduit: [layer("cdtValves", "cdtVein", 130, 128)],
+            mortise: [
+                Layer {
+                    instances: 3,
+                    ..sculpture("moTimber", "moInlay", TIMBERS, Some(Face::Back))
+                },
+                ribbon("moFiligree", "moFlux", 52, 2 * 6 * 3),
+                solid("specialSky", "moChamber", 3, 1),
+            ],
+            spindrift: [
+                sculpture("sdClipper", "sdType", CLIPPER, None),
+                ribbon("sdWave", "sdOcean", 192, 72),
+                solid("specialSky", "sdGale", 3, 1),
+            ],
+            serpentine: [
+                sculpture("seMask", "seBrass", TAPER, Some(Face::Back)),
+                ribbon("seShawl", "seSilk", 94, 2 * 67),
+                solid("seSpark", "seFirefly", 6, 576),
+                solid("specialSky", "seLamp", 3, 1),
+            ],
+            scalata: [ribbon("scPleat", "scPrint", 64, 96)],
+            cyclide: [
+                ribbon("cyLoop", "cyFire", 192, 96),
+                solid("specialSky", "cySpace", 3, 1),
+            ],
+            nightfall: [layer("nfSeam", "nfPostcard", 130, 128)],
+            maat: [
+                sculpture("maWeigh", "maGlaze", SCALES, Some(Face::Back)),
+                ribbon("maFlight", "maFlightInk", 26, 104),
+                solid("maMote", "maMoteInk", 6, 512),
+                solid("specialSky", "maVault", 3, 1),
+            ],
+            brewster: [
+                sculpture("brWheel", "brStress", CLOCKWORK, Some(Face::Back)),
+                ribbon("brRay", "brSpectrum", 72, 36),
+                solid("specialSky", "brScope", 3, 1),
+            ],
+            repartee: [
+                Layer {
+                    instances: 2,
+                    ..sculpture("rpTube", "rpGlass", NEON, Some(Face::Back))
+                },
+                ribbon("rpAir", "rpRibbon", 128, 5),
+                solid("rpSpark", "rpNote", 6, 64),
+                solid("specialSky", "rpStreet", 3, 1),
+            ],
+            oculus: [
+                sculpture("qaRaise", "qaPaint", COFFERS, Some(Face::Back)),
+                solid("specialSky", "qaNight", 3, 1),
+            ],
+            shigure: [
+                layer("specialSky", "sgPavement", 3, 1),
+                layer("sgWalk", "sgFeet", 4, 60 * 16),
+                // A last canopy rises through the centre of the crossing.
+                layer("sgWalk", "sgUmbrella", 4, 60 * 16 + 1),
+                layer("sgDrop", "sgRain", 4, 1739),
+            ],
+            scatter: d.create_compute_pipeline(&ComputePipelineDescriptor {
+                label: Some("Chladni grains"),
+                layout: None,
+                module: &stages["chScatter"],
+                entry_point: Some("chScatter"),
+                compilation_options: Default::default(),
+                cache: None,
+            }),
+            sand: None,
+            chladni: [
+                sculpture("chInstrument", "chBrass", SOUNDING_PLATE, Some(Face::Back)),
+                Layer::new(grains, 6, DUST),
+                solid("specialSky", "chRoom", 3, 1),
+            ],
+            chronos: [layer("csShutter", "csTime", 2 * 769, 1)],
+            plecotus: [
+                sculpture("pcFly", "pcFur", LONG_EARS, Some(Face::Back)),
+                ribbon("pcScan", "pcGlow", INTERVALS, 1),
+            ],
+            dodecaplex: [
+                Layer {
+                    instances: 10,
+                    ..sculpture("dpLift", "dpCut", TWELVE_RINGS, Some(Face::Back))
+                },
+                ribbon("dpLamp", "dpVoid", 240, 1),
+            ],
+            knossos: [
+                sculpture("knVault", "knGild", VAULT, Some(Face::Back)),
+                ribbon("knFrieze", "knPlaster", INTERVALS, 1),
+            ],
+            meridian: [
+                sculpture("mrTurn", "mrChart", MAP_TILES, Some(Face::Back)),
+                ribbon("mrPath", "mrBeacon", 96, 24),
+                ribbon("mrSpace", "mrSky", INTERVALS + 2, 1),
+            ],
+            lale: [
+                layer("laRake", "laPool", 2 * (INTERVALS + 1), 1),
+                layer("laHead", "laGarden", 4, 8),
+                layer("laPage", "laLeaf", 4, 1),
+            ],
+            longwu: [
+                sculpture("lwPlayer", "lwPaint", PARADE, Some(Face::Back)),
+                ribbon("lwCourt", "lwVelvet", INTERVALS, 1),
+            ],
+            isobar: [
+                layer("ibScope", "ibSky", 4, 1),
+                layer("ibPoint", "ibDial", 4, 4),
+            ],
+            frustule: [
+                layer("ftScope", "ftField", 4, 1),
+                // A lead specimen and two trailing pairs of 276 valves.
+                layer("ftLens", "ftSilica", 4, 5 * 276),
+            ],
+            schlieren: [
+                Layer {
+                    instances: 2,
+                    ..sculpture("slFly", "slPaint", DELTAS, Some(Face::Back))
+                },
+                solid("slFlow", "slShadow", 3, 1),
+            ],
+            caracole: [
+                Layer {
+                    instances: 4,
+                    ..sculpture("caCanter", "caGilt", CHARGER, Some(Face::Back))
+                },
+                solid("caSquare", "caMarble", 36, 64),
+                ribbon("caTop", "caCanvas", 128, 7),
+                solid("specialSky", "caMidway", 3, 1),
+            ],
+            marquetry: [
+                ribbon("mkCrown", "mkHead", 1, 1),
+                ribbon("mkFold", "mkInlay", 12, 2 * 10 * 13 * 13),
+                solid("specialSky", "mkResin", 3, 1),
+            ],
+            tangram: [
+                sculpture("tgCut", "tgFacet", TANS, Some(Face::Back)),
+                solid("tgUnder", "tgLight", 6, 7),
+                solid("specialSky", "tgNight", 3, 1),
+            ],
+            arcology: [
+                solid("acBlock", "acTower", 24, 64 * 20 * 2),
+                ribbon("acLand", "acRoad", 64, 1),
+                sculpture("acDeploy", "acHull", STATION, Some(Face::Back)),
+                solid("specialSky", "acDawn", 3, 1),
+            ],
+            confocal: [
+                sculpture("cfReflect", "cfSilver", MIRRORS, Some(Face::Back)),
+                ribbon("cfRoute", "cfWire", 21, 256),
+                ribbon("cfShot", "cfPearl", 1, 2 * 128 * 4),
+                solid("specialSky", "cfAurora", 3, 1),
+            ],
+            glissade: [
+                Layer {
+                    instances: 2,
+                    ..sculpture("gsDance", "gsGlass", SKATER, None)
+                },
+                ribbon("gsCut", "gsEtch", 1380, 3),
+                ribbon("gsSpray", "gsSnow", 1, 256),
+                solid("specialSky", "gsLake", 3, 1),
+            ],
+            klein: [
+                ribbon("klSurface", "klPhosphor", 128, 64),
+                solid("specialSky", "klSpace", 3, 1),
+            ],
+            matryoshka: [
+                Layer {
+                    instances: 4,
+                    ..sculpture("mtTurn", "mtVarnish", DOLL, Some(Face::Back))
+                },
+                solid("specialSky", "mtStage", 3, 1),
+            ],
+            leonis: [
+                sculpture("lnMask", "lnBronze", SUN_LION, Some(Face::Back)),
+                ribbon("lnTube", "lnBrass", 256, 12),
+                ribbon("lnJet", "lnFire", 18, 256),
+                ribbon("lnAsh", "lnSpark", 1, 640),
+                solid("specialSky", "lnSmoke", 3, 1),
+            ],
+            arachne: [
+                sculpture("arWeaver", "arEnamel", WEAVER, Some(Face::Back)),
+                ribbon("arDew", "arLens", 1, 608),
+                ribbon("arSpiral", "arThread", 4, 608),
+                ribbon("arRadial", "arThread", 27, 32),
+                solid("specialSky", "arBower", 3, 1),
+            ],
+            miura: [
+                sculpture("miCraft", "miCoating", PROBE, Some(Face::Back)),
+                ribbon("miFold", "miCell", 1, 512),
+                ribbon("miLoop", "miHydrogen", 48, 96),
+                solid("specialSky", "miSun", 3, 1),
+            ],
+            kineograph: [
+                layer("kgSheet", "kgPaper", 4, 1),
+                layer("kgPose", "kgPrint", 4, 9),
+                layer("kgDrop", "kgSplash", 4, 288),
+                layer("kgSheet", "kgBinding", 4, 1),
+            ],
+            faro: [
+                Layer {
+                    instances: 52,
+                    ..sculpture("faDeal", "faEngrave", DECK, Some(Face::Back))
+                },
+                solid("specialSky", "faVelvet", 3, 1),
+            ],
+            anura: [
+                sculpture("anChange", "anGlaze", FROG, Some(Face::Back)),
+                ribbon("anPad", "anLily", 1, 6),
+                ribbon("anPearl", "anBubble", 1, 423),
+                solid("specialSky", "anPool", 3, 1),
+            ],
             develop: pipeline(d, stages, "screen", "specialDevelop", FORMAT, true, None),
             plate: None,
         }
     }
 
     // On a large display the four-sample attachments alone can exceed
-    // 60 MB. Keep the pipelines and carved vertices, release the images.
+    // 60 MB. Keep the pipelines and carved vertices. Release the images
+    // and generated grain buffer after the last frame of a visit.
     pub(super) fn release(&mut self) {
         self.plate = None;
+        self.sand = None;
+        self.chladni[1].stream = None;
         self.press.release();
     }
 
     #[cfg(test)]
     pub(super) fn loaded(&self) -> bool {
-        self.plate.is_some() || self.press.loaded()
+        assert_eq!(self.sand.is_some(), self.chladni[1].stream.is_some());
+        self.plate.is_some() || self.sand.is_some() || self.press.loaded()
     }
 
     #[cfg(test)]
     pub(super) fn light(&self) -> &Texture {
         &self.plate.as_ref().expect("render a Special first").light
+    }
+
+    // Share the flight, spectral response and lighting across all
+    // six vertices. The pass ends before the layer reads its buffer.
+    fn scatter_grains(&mut self, d: &Device, encoder: &mut CommandEncoder, inputs: &Inputs) {
+        let bind = self.sand.get_or_insert_with(|| {
+            let buffer = d.create_buffer(&BufferDescriptor {
+                label: Some("Chladni sand"),
+                size: u64::from(DUST) * GRAIN_STRIDE,
+                usage: BufferUsages::STORAGE | BufferUsages::VERTEX,
+                mapped_at_creation: false,
+            });
+            let bind = d.create_bind_group(&BindGroupDescriptor {
+                label: Some("Chladni plate"),
+                layout: &self.scatter.get_bind_group_layout(0),
+                entries: &[
+                    BindGroupEntry {
+                        binding: 0,
+                        resource: inputs.scene.as_entire_binding(),
+                    },
+                    BindGroupEntry {
+                        binding: 1,
+                        resource: inputs.music.as_entire_binding(),
+                    },
+                    BindGroupEntry {
+                        binding: 22,
+                        resource: buffer.as_entire_binding(),
+                    },
+                ],
+            });
+            self.chladni[1].stream = Some(buffer);
+            bind
+        });
+        let mut pass = encoder.begin_compute_pass(&ComputePassDescriptor {
+            label: Some("Lift the sand"),
+            timestamp_writes: None,
+        });
+        pass.set_pipeline(&self.scatter);
+        pass.set_bind_group(0, &*bind, &[]);
+        pass.dispatch_workgroups(DUST.div_ceil(64), 1, 1);
     }
 
     pub(super) fn prepare(
@@ -694,6 +1122,58 @@ impl Stage {
             Special::Formant => (&self.formant, false),
             Special::Collider => (&self.collider, true),
             Special::Whorl => (&self.whorl, true),
+            Special::Sounding => (&self.sounding, true),
+            Special::Tether => (&self.tether, true),
+            Special::Khipu => (&self.khipu, true),
+            Special::Augury => (&self.augury, true),
+            Special::Coronet => (&self.coronet, true),
+            Special::Lupine => (&self.lupine, true),
+            Special::Terminus => (&self.terminus, false),
+            Special::Equilibrium => (&self.equilibrium, true),
+            Special::Radiograph => (&self.radiograph, true),
+            Special::Vitreous => (&self.vitreous, true),
+            Special::Sisyphus => (&self.sisyphus, false),
+            Special::Conduit => (&self.conduit, false),
+            Special::Mortise => (&self.mortise, true),
+            Special::Spindrift => (&self.spindrift, true),
+            Special::Serpentine => (&self.serpentine, true),
+            Special::Scalata => (&self.scalata, true),
+            Special::Cyclide => (&self.cyclide, true),
+            Special::Nightfall => (&self.nightfall, false),
+            Special::Maat => (&self.maat, true),
+            Special::Brewster => (&self.brewster, true),
+            Special::Repartee => (&self.repartee, true),
+            Special::Oculus => (&self.oculus, true),
+            Special::Shigure => (&self.shigure, false),
+            Special::Chladni => {
+                self.scatter_grains(d, encoder, &inputs);
+                (&self.chladni, true)
+            }
+            Special::Chronos => (&self.chronos, false),
+            Special::Plecotus => (&self.plecotus, true),
+            Special::Dodecaplex => (&self.dodecaplex, true),
+            Special::Knossos => (&self.knossos, true),
+            Special::Meridian => (&self.meridian, true),
+            Special::Lale => (&self.lale, false),
+            Special::Longwu => (&self.longwu, true),
+            Special::Isobar => (&self.isobar, false),
+            Special::Frustule => (&self.frustule, false),
+            Special::Schlieren => (&self.schlieren, true),
+            Special::Caracole => (&self.caracole, true),
+            Special::Marquetry => (&self.marquetry, true),
+            Special::Tangram => (&self.tangram, true),
+            Special::Arcology => (&self.arcology, true),
+            Special::Confocal => (&self.confocal, true),
+            Special::Glissade => (&self.glissade, true),
+            Special::Klein => (&self.klein, true),
+            Special::Matryoshka => (&self.matryoshka, true),
+            Special::Leonis => (&self.leonis, true),
+            Special::Arachne => (&self.arachne, true),
+            Special::Miura => (&self.miura, true),
+            Special::Kineograph => (&self.kineograph, false),
+            Special::Faro => (&self.faro, true),
+            Special::Anura => (&self.anura, true),
+            Special::Dubplate => (&self.dubplate, true),
         };
         let (w, h) = (size.0 as f32, size.1 as f32);
         // Shade one sample per pixel of the lunar panorama. Use
@@ -1041,4 +1521,814 @@ fn enfilade_has_a_twelve_note_rose_and_detachable_jambs() {
         }
     }
     assert!(jewels.into_iter().chain(parts).all(|present| present));
+}
+
+#[test]
+fn sounding_keeps_each_paddle_and_fluke_articulated() {
+    models::check_mesh("Sounding", ORCA);
+    let (points, _) = models::decode(ORCA);
+    let mut pieces = [[false; 2]; 4];
+    for p in points.chunks_exact(models::CARVING.array_stride as usize) {
+        pieces[p[13] as usize][p[14] as usize] = true;
+    }
+    assert_eq!(pieces, [[true, false], [true, false], [true; 2], [true; 2]]);
+}
+
+#[test]
+fn tether_keeps_the_visor_limbs_and_live_meters_separate() {
+    models::check_mesh("Tether", EVA);
+    let (points, _) = models::decode(EVA);
+    let mut lights = [false; 16];
+    let mut limbs = [[false; 2]; 4];
+    let mut helmet = [false; 2];
+    for p in points.chunks_exact(models::CARVING.array_stride as usize) {
+        match p[13] {
+            0 if p[15] == 1 => lights[p[14] as usize] = true,
+            0 => {}
+            1 | 2 => helmet[p[13] as usize - 1] = true,
+            3..=6 => limbs[p[13] as usize - 3][p[14] as usize] = true,
+            _ => panic!("unknown pressure suit joint"),
+        }
+    }
+    assert!(lights
+        .into_iter()
+        .chain(helmet)
+        .chain(limbs.into_iter().flatten())
+        .all(|x| x));
+}
+
+#[test]
+fn khipu_uses_one_closed_loop_per_impression() {
+    models::check_mesh("Khipu", BIGHT);
+    let (points, _) = models::decode(BIGHT);
+    // Each crossing has relief in both directions.
+    let mut extent = [0i16; 2];
+    for p in points.chunks_exact(models::CARVING.array_stride as usize) {
+        let z = i16::from_le_bytes([p[4], p[5]]);
+        extent[0] = extent[0].min(z);
+        extent[1] = extent[1].max(z);
+    }
+    assert!(extent[0] < -4000 && extent[1] > 4000);
+}
+
+#[test]
+fn dubplate_keeps_the_player_and_pickup_off_the_rotor() {
+    models::check_mesh("Dubplate", PLINTH);
+    let (points, _) = models::decode(PLINTH);
+    let mut groups = [false; 3];
+    let mut meter = [false; 24];
+    for p in points.chunks_exact(models::CARVING.array_stride as usize) {
+        groups[p[13] as usize] = true;
+        if p[15] == 1 {
+            assert_eq!(p[13], 0);
+            meter[p[14] as usize] = true;
+        }
+    }
+    assert!(groups.into_iter().chain(meter).all(|x| x));
+}
+
+#[test]
+fn augury_keeps_each_primary_on_its_own_wing() {
+    models::check_mesh("Augury", STARLING);
+    let (points, _) = models::decode(STARLING);
+    let mut primaries = [[false; 8]; 2];
+    for p in points.chunks_exact(models::CARVING.array_stride as usize) {
+        if p[13] == 3 {
+            primaries[p[14] as usize][p[15] as usize] = true;
+        }
+    }
+    assert!(primaries.into_iter().flatten().all(|x| x));
+}
+
+#[test]
+fn coronet_pendant_has_one_tip_and_one_smooth_pole() {
+    models::check_mesh("Coronet", PENDANT);
+    let (points, _) = models::decode(PENDANT);
+    let poles: Vec<_> = points
+        .chunks_exact(models::CARVING.array_stride as usize)
+        .filter(|p| p[0..2] == [0, 0] && p[4..6] == [0, 0])
+        .map(|p| i16::from_le_bytes([p[2], p[3]]))
+        .collect();
+    assert_eq!(poles.len(), 2);
+    assert!(poles.iter().any(|&y| y > 20500));
+    assert!(poles.iter().any(|&y| y < -16000));
+}
+
+#[test]
+fn lupine_keeps_the_two_profiles_on_one_set_of_stones() {
+    models::check_mesh("Lupine", MOONSTONES);
+    let (points, _) = models::decode(MOONSTONES);
+    let mut stones = [[0u8; 64]; 128];
+    for p in points.chunks_exact(models::CARVING.array_stride as usize) {
+        let row = p[13] as usize;
+        let y = i16::from_le_bytes([p[2], p[3]]) as f32 * 2. / 32767.;
+        let center = -0.855 + (row as f32 + 0.5) * (1.69 / 128.);
+        assert!((y - center).abs() < 1.69 / 128.);
+        stones[row][p[15] as usize] += 1;
+    }
+    for course in stones {
+        assert!(course.iter().any(|&count| count != 0));
+        assert!(course.iter().all(|&count| count == 0 || count == 6));
+    }
+}
+
+#[test]
+fn equilibrium_can_pivot_about_either_foot() {
+    models::check_mesh("Equilibrium", DOMINO);
+    let (points, _) = models::decode(DOMINO);
+    // Both top corners must reach the opposite face at the same angle.
+    let mut corners = [[false; 2]; 2];
+    for p in points.chunks_exact(models::CARVING.array_stride as usize) {
+        let decode = |i| i16::from_le_bytes([p[i], p[i + 1]]) as f32 * 2. / 32767.;
+        let (x, y, z) = (decode(0), decode(2), decode(4));
+        if (z.abs() - 0.11).abs() < 0.0001 && x > 0.37 && (y - 0.9).abs() > 0.8999 {
+            corners[(z > 0.) as usize][(y > 0.9) as usize] = true;
+        }
+        assert!(x.abs() < 0.5);
+    }
+    assert!(corners.into_iter().flatten().all(|touched| touched));
+}
+
+#[test]
+fn radiograph_has_a_continuous_spine_and_two_sensory_lobes() {
+    models::check_mesh("Radiograph", SHARK);
+    let (points, _) = models::decode(SHARK);
+    let mut lobes = [false; 2];
+    let mut spine = [false; 32];
+    for p in points.chunks_exact(models::CARVING.array_stride as usize) {
+        let decode = |i| i16::from_le_bytes([p[i], p[i + 1]]) as f32 * 2. / 32767.;
+        let (x, z) = (decode(0), decode(4));
+        match p[13] {
+            3 => {
+                assert!(x < -1.3 && z.abs() > 0.43);
+                lobes[(z > 0.) as usize] = true;
+            }
+            8 if (-1.1..1.).contains(&x) => spine[((x + 1.1) * (32. / 2.1)) as usize] = true,
+            _ => {}
+        }
+    }
+    assert_eq!(lobes, [true, true]);
+    assert!(spine.into_iter().all(|present| present));
+}
+
+#[test]
+fn vitreous_reassembles_the_two_sides_of_every_shard() {
+    models::check_mesh("Vitreous", PRISMS);
+    let (points, _) = models::decode(PRISMS);
+    let mut faces = [[0; 2]; 241];
+    let mut centers = [None; 241];
+    for p in points.chunks_exact(models::CARVING.array_stride as usize) {
+        let i = p[15] as usize;
+        let position = (p[13], p[14]);
+        let pivot = centers[i].get_or_insert(position);
+        assert_eq!(*pivot, position);
+        if (p[10] as i8).unsigned_abs() == 127 {
+            faces[i][(p[10] == 127) as usize] += 1;
+        }
+    }
+    for [a, b] in faces {
+        assert!(a >= 3 && a == b);
+    }
+    assert_eq!(centers[0], Some((128, 128)));
+}
+
+#[test]
+fn mortise_has_one_timber_for_each_direction() {
+    models::check_mesh("Mortise", TIMBERS);
+    let (points, _) = models::decode(TIMBERS);
+    let mut ends = [[false; 2]; 6];
+    let mut pulls = [None; 6];
+    for p in points.chunks_exact(models::CARVING.array_stride as usize) {
+        let piece = p[13] as usize;
+        let axis = p[14] as usize;
+        let direction = p[15] as i8 - 3;
+        assert!(axis < 3 && (1..=3).contains(&direction.abs()));
+        assert_eq!(*pulls[piece].get_or_insert(direction), direction);
+        let x = i16::from_le_bytes([p[2 * axis], p[2 * axis + 1]]);
+        if x.abs() > 16000 {
+            ends[piece][usize::from(x > 0)] = true;
+        }
+    }
+    assert!(ends.iter().all(|e| *e == [true, true]));
+    assert_eq!(pulls.map(Option::unwrap), [1, -2, -3, -1, 2, 3]);
+}
+
+#[test]
+fn spindrift_keeps_all_four_corners_of_each_letter() {
+    models::check_mesh("Spindrift", CLIPPER);
+    let (points, _) = models::decode(CLIPPER);
+    let mut cloth = [0; 17];
+    let mut letters = std::collections::BTreeMap::new();
+    for p in points.chunks_exact(models::CARVING.array_stride as usize) {
+        if p[13] < 16 {
+            continue;
+        }
+        let sail = p[14] as usize;
+        cloth[sail] += 1;
+        let column = p[15] >> 2;
+        let corner = p[15] & 3;
+        let mask = letters.entry((sail, p[13], column)).or_insert(0u8);
+        assert_eq!(*mask & (1 << corner), 0);
+        *mask |= 1 << corner;
+    }
+    assert!(cloth.into_iter().all(|n| n > 0));
+    assert_eq!(letters.len(), 1956);
+    assert!(letters.values().all(|&mask| mask == 15));
+}
+
+#[test]
+fn serpentine_has_two_complete_batons() {
+    models::check_mesh("Serpentine", TAPER);
+    let (points, _) = models::decode(TAPER);
+    let mut joints = [[false; 3]; 2];
+    let mut tips = [false; 2];
+    for p in points.chunks_exact(models::CARVING.array_stride as usize) {
+        if !(2..=4).contains(&p[13]) {
+            continue;
+        }
+        let side = p[14] as usize;
+        let x = i16::from_le_bytes([p[0], p[1]]);
+        assert_eq!(x > 0, side == 1);
+        joints[side][p[13] as usize - 2] = true;
+        if p[13] == 4 && x.abs() > 16_320 {
+            tips[side] = true;
+        }
+    }
+    assert_eq!(joints, [[true; 3]; 2]);
+    assert_eq!(tips, [true, true]);
+}
+
+#[test]
+fn maat_has_two_pans_and_a_full_plume() {
+    models::check_mesh("Maat", SCALES);
+    let (points, _) = models::decode(SCALES);
+    let mut pans = [false; 2];
+    let mut barbs = [false; 53];
+    for p in points.chunks_exact(models::CARVING.array_stride as usize) {
+        let x = i16::from_le_bytes([p[0], p[1]]);
+        match p[13] {
+            0 | 1 => (),
+            2 => {
+                assert_eq!(x > 0, p[14] == 1);
+                pans[p[14] as usize] = true;
+            }
+            3 => assert!(x < 0),
+            4 => {
+                assert!(x > 0);
+                barbs[p[15] as usize] = true;
+            }
+            _ => panic!("unknown attachment"),
+        }
+    }
+    assert!(pans.iter().chain(&barbs).all(|&v| v));
+}
+
+#[test]
+fn brewster_mesh_has_a_sun_six_satellites_and_an_annulus() {
+    models::check_mesh("Brewster", CLOCKWORK);
+    let (points, _) = models::decode(CLOCKWORK);
+    let mut wheels = [0; 8];
+    for p in points.chunks_exact(models::CARVING.array_stride as usize) {
+        let i = p[13] as usize;
+        assert!(wheels[i] == 0 || wheels[i] == p[14]);
+        wheels[i] = p[14];
+    }
+    assert_eq!(wheels, [36, 18, 18, 18, 18, 18, 18, 72]);
+    // Both meshes share one pitch module, and equally spaced
+    // pinions can all seat simultaneously.
+    assert_eq!(wheels[0] + 2 * wheels[1], wheels[7]);
+    assert_eq!((wheels[0] + wheels[7]) % 6, 0);
+}
+
+#[test]
+fn brewster_glass_is_sealed_at_the_root_of_every_tooth() {
+    // The bevel has split normals. Use the baked positions to pair
+    // edges on either side of each seam.
+    let (points, faces) = models::decode(CLOCKWORK);
+    let stride = models::CARVING.array_stride as usize;
+    let mut edges = std::collections::HashSet::new();
+    let mut glass = [false; 8];
+    for triangle in faces.chunks_exact(6) {
+        let [a, b, c] = [0, 2, 4].map(|i| {
+            let id = u16::from_le_bytes([triangle[i], triangle[i + 1]]);
+            &points[id as usize * stride..][..stride]
+        });
+        if a[15] != 0 {
+            continue;
+        }
+        glass[a[13] as usize] = true;
+        for (from, to) in [(a, b), (b, c), (c, a)] {
+            assert_eq!(from[12..16], a[12..16]);
+            assert!(edges.insert((a[13], &from[..6], &to[..6])));
+        }
+    }
+    assert_eq!(glass, [true; 8]);
+    for &(wheel, a, b) in &edges {
+        assert!(
+            edges.contains(&(wheel, b, a)),
+            "Open tooth on wheel {wheel}"
+        );
+    }
+}
+
+#[test]
+fn repartee_has_distinct_glass_runs_for_every_key_and_valve() {
+    models::check_mesh("Repartee", NEON);
+    let (points, _) = models::decode(NEON);
+    let mut lit = [false; 17];
+    for p in points.chunks_exact(models::CARVING.array_stride as usize) {
+        if p[15] == 255 {
+            lit[p[13] as usize] = true;
+        }
+    }
+    for tube in [0, 1, 2, 3, 4, 6, 8, 10, 12, 14, 16, 5, 7, 9] {
+        assert!(lit[tube]);
+    }
+}
+
+#[test]
+fn oculus_has_all_six_projections_of_the_unit_square() {
+    use std::collections::BTreeSet;
+    models::check_mesh("Oculus", COFFERS);
+    let (points, _) = models::decode(COFFERS);
+    let mut cells = BTreeSet::new();
+    for p in points.chunks_exact(models::CARVING.array_stride as usize) {
+        let (a, b) = (p[13] / 4, p[13] % 4);
+        assert!(a < b);
+        assert_eq!(p[12] == 8, b - a == 2);
+        cells.insert((p[13], p[14], p[15]));
+    }
+    let mut faces = [0; 12];
+    for (direction, _, _) in cells {
+        faces[direction as usize] += 1;
+    }
+    assert_eq!(faces, [0, 54, 80, 54, 0, 0, 54, 80, 0, 0, 0, 54]);
+}
+
+#[test]
+fn chladni_bow_meets_the_plate() {
+    models::check_mesh("Chladni", SOUNDING_PLATE);
+    let (points, _) = models::decode(SOUNDING_PLATE);
+    let mut edge = i16::MIN;
+    let mut hair = i16::MAX;
+    for p in points.chunks_exact(models::CARVING.array_stride as usize) {
+        let x = i16::from_le_bytes([p[0], p[1]]);
+        match p[13] {
+            1 => edge = edge.max(x),
+            3 if p[12] == 6 => hair = hair.min(x), // Silver bow hair, excluding the frog.
+            _ => (),
+        }
+    }
+    assert_eq!(edge, hair);
+}
+
+#[test]
+fn plecotus_has_two_identical_sets_of_wing_sails_and_digits() {
+    models::check_mesh("Plecotus", LONG_EARS);
+    let (points, _) = models::decode(LONG_EARS);
+    let mut counts = [[[0; 8]; 2]; 2];
+    for p in points.chunks_exact(models::CARVING.array_stride as usize) {
+        if matches!(p[13], 3 | 4) {
+            counts[(p[13] - 3) as usize][p[14] as usize][p[15] as usize] += 1;
+        }
+    }
+    for [left, right] in counts {
+        assert_eq!(left, right);
+        assert!(left[..7].iter().all(|&n| n > 50));
+    }
+    assert!(counts[0][0][7] > 50);
+}
+
+#[test]
+fn dodecaplex_tiles_the_three_sphere_in_twelve_cycles_of_ten() {
+    // Decode the ring representatives from the Blender masters. Each cell
+    // should find exactly twelve nearest neighbours, one across each face.
+    models::check_mesh("Dodecaplex", TWELVE_RINGS);
+    let (points, _) = models::decode(TWELVE_RINGS);
+    let mut seeds = [None; 12];
+    let a = (1. + 5_f64.sqrt()) / 4.;
+    let c = a - 0.5;
+    let digit = [-1., -a, -0.5, -c, 0., c, 0.5, a, 1.];
+    for p in points.chunks_exact(models::CARVING.array_stride as usize) {
+        let ring = &mut seeds[p[13] as usize];
+        let (i, j) = (p[14] as usize, p[15] as usize);
+        let seed = [digit[i / 9], digit[i % 9], digit[j / 9], digit[j % 9]];
+        assert_eq!(*ring.get_or_insert(seed), seed);
+    }
+    let mut sites = Vec::new();
+    for start in seeds.map(Option::unwrap) {
+        let mut v = start;
+        for _ in 0..10 {
+            sites.push(v);
+            let [x, y, z, w] = v;
+            v = [
+                a * x + c * y - 0.5 * z,
+                a * y + 0.5 * w - c * x,
+                a * z + c * w + 0.5 * x,
+                a * w - 0.5 * y - c * z,
+            ];
+        }
+        assert!(v.iter().zip(start).all(|(x, y)| (x - y).abs() < 1e-9));
+    }
+    for (i, p) in sites.iter().enumerate() {
+        let mut neighbors = 0;
+        for (j, q) in sites.iter().enumerate() {
+            if i == j {
+                continue;
+            }
+            let angle = p.iter().zip(q).map(|(x, y)| x * y).sum::<f64>();
+            assert!(angle <= a + 1e-9);
+            neighbors += usize::from((angle - a).abs() < 1e-9);
+        }
+        assert_eq!(neighbors, 12);
+    }
+}
+
+#[test]
+fn knossos_has_four_articulated_hooves_and_two_reaching_hands() {
+    models::check_mesh("Knossos", VAULT);
+    let (vertices, _) = models::decode(VAULT);
+    let mut hooves = [[false; 4]; 4];
+    let mut limbs = [[false; 2]; 6];
+    for p in vertices.chunks_exact(models::CARVING.array_stride as usize) {
+        match p[13] {
+            i @ 3..=6 => hooves[(i - 3) as usize][p[14] as usize] = true,
+            i @ 13..=18 => limbs[(i - 13) as usize][p[14] as usize] = true,
+            _ => {}
+        }
+    }
+    assert!(hooves.into_iter().flatten().all(|x| x));
+    assert!(limbs.into_iter().flatten().all(|x| x));
+}
+
+#[test]
+fn meridian_turns_complete_slices_without_swapping_tiles() {
+    models::check_mesh("Meridian", MAP_TILES);
+    let (vertices, _) = models::decode(MAP_TILES);
+    let mut turns = [None; 64];
+    let mut charts = [0_u8; 64];
+    for v in vertices.chunks_exact(models::CARVING.array_stride as usize) {
+        let i = v[14] as usize;
+        let mask = (v[13] as u16) | (((v[15] & 15) as u16) << 8);
+        assert_eq!(*turns[i].get_or_insert(mask), mask);
+        if v[15] & 16 != 0 {
+            let n = v[8..11].iter().position(|x| *x != 0).unwrap();
+            charts[i] |= 1 << n;
+        }
+    }
+    let mut positions =
+        std::array::from_fn::<_, 64, _>(|i| [i / 16, i / 4 % 4, i % 4].map(|v| 2 * v as i32 - 3));
+    for (i, point) in positions.iter().enumerate() {
+        for (j, x) in point.iter().enumerate() {
+            assert_eq!(charts[i] & (1 << j) != 0, x.abs() == 3);
+        }
+    }
+    let turns = turns.map(Option::unwrap);
+    for step in 0..12 {
+        let axis = step % 3;
+        let mut slice = None;
+        let mut moving = 0;
+        for (position, mask) in positions.iter_mut().zip(turns) {
+            if mask & (1 << step) == 0 {
+                continue;
+            }
+            assert_eq!(*slice.get_or_insert(position[axis]), position[axis]);
+            moving += 1;
+            let (a, b) = ((axis + 1) % 3, (axis + 2) % 3);
+            let sign = if step % 2 == 0 { 1 } else { -1 };
+            (position[a], position[b]) = (-sign * position[b], sign * position[a]);
+        }
+        assert_eq!(moving, 16);
+        for i in 0..64 {
+            assert!(!positions[..i].contains(&positions[i]));
+        }
+    }
+}
+
+#[test]
+fn longwu_has_a_carrier_and_staff_for_every_hoop_and_the_lantern() {
+    models::check_mesh("Longwu", PARADE);
+    let (points, _) = models::decode(PARADE);
+    let mut staff = [false; 12];
+    let mut people = [0u8; 12];
+    let mut rings = [false; 11];
+    for v in points.chunks_exact(models::CARVING.array_stride as usize) {
+        let i = v[14] as usize;
+        match v[13] {
+            5 => rings[i] = true,
+            6 => staff[i] = true,
+            9 => staff[11] = true,
+            10 => people[i] |= 1,
+            11 => people[i] |= 2 << v[15],
+            12 => people[i] |= 8 << v[15],
+            _ => {}
+        }
+    }
+    assert!(rings.into_iter().all(|v| v));
+    assert!(staff.into_iter().all(|v| v));
+    assert_eq!(people, [31; 12]);
+}
+
+#[test]
+fn schlieren_has_two_engines_and_two_hinged_flaps() {
+    models::check_mesh("Schlieren", DELTAS);
+    let (points, _) = models::decode(DELTAS);
+    let mut pair = [0u8; 2];
+    for q in points.chunks_exact(models::CARVING.array_stride as usize) {
+        if q[13] >= 2 {
+            let side = q[14] as usize;
+            assert_eq!(i16::from_le_bytes([q[4], q[5]]) > 0, side == 1);
+            pair[side] |= 1 << (q[13] - 2);
+        }
+    }
+    assert_eq!(pair, [63; 2]);
+}
+
+#[test]
+fn caracole_knights_can_complete_a_tour_in_formation() {
+    models::check_mesh("Caracole", CHARGER);
+    // The second half of the route is the first half, rotated 180 degrees.
+    let data = include_str!("specials/caracole.wgsl")
+        .split_once("const CA_TOUR")
+        .unwrap()
+        .1
+        .split_once('(')
+        .unwrap()
+        .1;
+    let half: Vec<i32> = data
+        .split_once(");")
+        .unwrap()
+        .0
+        .split(',')
+        .map(|x| x.trim().trim_end_matches('u').parse().unwrap())
+        .collect();
+    assert_eq!(half.len(), 32);
+    let square = |k: usize| {
+        let s = half[k % 32];
+        if k % 64 < 32 {
+            s
+        } else {
+            63 - s
+        }
+    };
+    let mut visited = 0u64;
+    for k in 0..64 {
+        let i = square(k);
+        let j = square(k + 1);
+        visited |= 1 << i;
+        assert_eq!((i % 8 - j % 8).pow(2) + (i / 8 - j / 8).pow(2), 5);
+        // Closest separation during a simultaneous jump. All four
+        // use the same easing curve between consecutive squares.
+        for lead in [16, 32, 48] {
+            let a = square(k + lead);
+            let b = square(k + lead + 1);
+            let dx = (i % 8 - a % 8) as f32;
+            let dz = (i / 8 - a / 8) as f32;
+            let vx = (j % 8 - b % 8) as f32 - dx;
+            let vz = (j / 8 - b / 8) as f32 - dz;
+            let t = (-(dx * vx + dz * vz) / (vx * vx + vz * vz).max(1.)).clamp(0., 1.);
+            assert!((dx + t * vx).hypot(dz + t * vz) > 1.14);
+        }
+    }
+    assert_eq!(visited, u64::MAX);
+}
+
+#[test]
+fn tangram_has_seven_tans_with_a_jewel_for_each_band() {
+    models::check_mesh("Tangram", TANS);
+    let (points, _) = models::decode(TANS);
+    let mut roles = [0u8; 7];
+    let mut jewels = [0u8; 128];
+    for q in points.chunks_exact(models::CARVING.array_stride as usize) {
+        let i = q[13] as usize;
+        roles[i] |= 1 << q[14];
+        if q[14] == 2 {
+            let band = q[15] as usize;
+            assert!((128 * i / 7..128 * (i + 1) / 7).contains(&band));
+            jewels[band] |= 1 << (i16::from_le_bytes([q[4], q[5]]) > 0) as u8;
+        }
+    }
+    assert_eq!(roles, [7; 7]);
+    assert_eq!(jewels, [3; 128]);
+}
+
+#[test]
+fn arcology_has_mirrored_rims_and_eight_paired_wings() {
+    models::check_mesh("Arcology", STATION);
+    let (vertices, _) = models::decode(STATION);
+    let mut parts = [[0u16; 5]; 2];
+    for q in vertices.chunks_exact(models::CARVING.array_stride as usize) {
+        let side = q[14] as usize;
+        let part = q[13] as usize;
+        let bay = q[15];
+        assert!(bay < 16);
+        if part > 0 {
+            assert_eq!(side == 1, i16::from_le_bytes([q[4], q[5]]) > 0);
+        }
+        parts[side][part] |= 1u16 << bay;
+    }
+    assert_eq!(parts, [[65535, 65535, 0x5555, 0x5555, 0x5555]; 2]);
+}
+
+#[test]
+fn confocal_reflectors_join_the_same_two_foci() {
+    models::check_mesh("Confocal", MIRRORS);
+    let (vertices, _) = models::decode(MIRRORS);
+    let mut floor = [f32::MAX; 128];
+    let mut roles = [0u8; 128];
+    for q in vertices.chunks_exact(models::CARVING.array_stride as usize) {
+        let id = q[14] as usize;
+        if q[13] > 2 {
+            assert!(id < 2);
+            continue;
+        }
+        roles[id] |= 1 << q[13];
+        if q[13] == 0 {
+            let coord = |i: usize| f32::from(i16::from_le_bytes([q[i], q[i + 1]])) * 2. / 32767.;
+            let (x, y) = (coord(0), coord(2));
+            let path = (x + 1.12).hypot(y) + (x - 1.12).hypot(y);
+            floor[id] = floor[id].min(path);
+        }
+    }
+    assert_eq!(roles, [7; 128]);
+    for length in floor {
+        assert!((length - 2.8).abs() < 0.002);
+    }
+}
+
+#[test]
+fn glissade_pairs_the_five_bones_from_boot_to_wrist() {
+    models::check_mesh("Glissade", SKATER);
+    let (vertices, _) = models::decode(SKATER);
+    let mut parts = [0u8; 8];
+    for q in vertices.chunks_exact(models::CARVING.array_stride as usize) {
+        let part = q[13] as usize;
+        if (1..=5).contains(&part) {
+            assert_eq!(q[14] == 1, i16::from_le_bytes([q[0], q[1]]) > 0);
+        }
+        parts[part] |= 1 << q[14];
+    }
+    assert_eq!(parts, [1, 3, 3, 3, 3, 3, 1, 1]);
+}
+
+#[test]
+fn matryoshka_turnings_clear_the_next_doll_at_the_waist() {
+    models::check_mesh("Matryoshka", DOLL);
+    let (points, _) = models::decode(DOLL);
+    let mut rim = [f32::MAX; 2];
+    let mut widest = 0f32;
+    for q in points.chunks_exact(models::CARVING.array_stride as usize) {
+        let [x, y, z] = std::array::from_fn(|i| {
+            i16::from_le_bytes([q[2 * i], q[2 * i + 1]]) as f32 * (2. / 32767.)
+        });
+        let r = x.hypot(z);
+        widest = widest.max(r);
+        if y.abs() < 0.11 {
+            let half = q[13] as usize;
+            rim[half] = rim[half].min(r);
+        }
+    }
+    // Allow for the flats of the 48-sided socket, even when
+    // one turning is rotated by half a facet inside the other.
+    for radius in rim {
+        assert!(radius < 0.51);
+        assert!(radius * 0.9978 > widest * 0.73 + 0.007);
+    }
+}
+
+#[test]
+fn leonis_has_two_eyes_and_a_full_crown_of_thirty_two_locks() {
+    models::check_mesh("Leonis", SUN_LION);
+    let (points, _) = models::decode(SUN_LION);
+    let mut crown = 0u32;
+    let mut eyes = 0;
+    let mut hinges = 0;
+    for p in points.chunks_exact(models::CARVING.array_stride as usize) {
+        match p[13] {
+            3 => crown |= 1 << p[14],
+            2 => {
+                eyes |= 1 << p[14];
+                assert_eq!(i16::from_le_bytes([p[0], p[1]]) > 0, p[14] == 1);
+            }
+            1 => hinges += 1,
+            0 => (),
+            _ => unreachable!(),
+        }
+    }
+    assert_eq!((crown, eyes), (u32::MAX, 3));
+    assert!(hinges > 0);
+}
+
+#[test]
+fn arachne_claws_touch_the_centres_of_eight_different_registers() {
+    models::check_mesh("Arachne", WEAVER);
+    let (body, _) = models::decode(WEAVER);
+    // The cut stones have more facets above the girdle. Their two
+    // opposed extremities mark the joint.
+    let mut tips = [[(i16::MAX, i16::MIN); 3]; 8];
+    for q in body.chunks_exact(models::CARVING.array_stride as usize) {
+        if q[13] != 2 || q[12] != 3 {
+            continue;
+        }
+        for ((low, high), v) in tips[q[14] as usize].iter_mut().zip(q.chunks_exact(2)) {
+            let u = i16::from_le_bytes([v[0], v[1]]);
+            *low = (*low).min(u);
+            *high = (*high).max(u);
+        }
+    }
+    let mut bands = [false; 8];
+    for (i, tip) in tips.into_iter().enumerate() {
+        let [x, y, z] = tip.map(|(lo, hi)| {
+            assert!(lo < hi);
+            (lo as f32 + hi as f32) * (0.16 / 32767.)
+        });
+        let j = [3usize, 7, 11, 15, 17, 21, 25, 29][i];
+        let (u, v) = (std::f32::consts::TAU * j as f32 / 32.).sin_cos();
+        assert!((x - 0.216 * u).hypot(y - 0.216 * v) < 0.00001 && z.abs() < 0.00001);
+        let pitch = 16usize - ((j + 8) % 32).abs_diff(16);
+        bands[pitch / 2] = true;
+    }
+    assert!(bands.into_iter().all(|b| b));
+}
+
+#[test]
+fn miura_panels_maintain_their_angles_and_clear_their_neighbours() {
+    models::check_mesh("Miura", PROBE);
+    // Orthogonal projection onto the deployed plane. The horizontal
+    // zigzag (s,v,0) and the vertical zigzag (0,l,h) meet on a hinge.
+    let gamma = 0.391f32;
+    for sample in 0..=1024 {
+        let theta = 1.552 * sample as f32 / 1024.;
+        let h = theta.sin() * (1. - gamma * gamma).sqrt();
+        let l = (1. - h * h).sqrt();
+        let v = gamma / l;
+        let s = (1. - v * v).sqrt();
+        assert!((s.hypot(v) - 1.).abs() < 0.00001);
+        assert!((l.hypot(h) - 1.).abs() < 0.00001);
+        assert!((v * l - gamma).abs() < 0.00001);
+        // Four sheets pivot at radius 1.47 times the body scale.
+        // Even a fully open wing cannot overlap a stowed neighbour.
+        assert!(0.046 * 4. * l + 0.064 * v < 1.47 * 0.151);
+    }
+}
+
+#[test]
+fn faro_preserves_all_fifty_two_cards_when_it_builds_the_house() {
+    models::check_mesh("Faro", DECK);
+    let mut positions = [false; 52];
+    let mut house = [false; 40];
+    let mut arch = [false; 12];
+    for i in 0..52 {
+        // Two packets of 26. The outside cards retain their places.
+        let k = 2 * (i % 26) + i / 26;
+        assert!(!positions[k]);
+        positions[k] = true;
+        if i % 13 < 10 {
+            house[k % 26 + 20 * (k / 26)] = true;
+        } else {
+            arch[k % 26 - 20 + 6 * (k / 26)] = true;
+        }
+    }
+    assert!(house.into_iter().chain(arch).all(|p| p));
+    // Every pair leans by 30 degrees. One card laid across
+    // successive peaks is the exact width of the next pair.
+    let mut slopes = 0;
+    let mut floors = 0;
+    for width in (1..=5).rev() {
+        slopes += width * 2;
+        floors += width - 1;
+    }
+    assert_eq!((slopes, floors), (30, 10));
+}
+
+#[test]
+fn anura_has_two_pairs_of_voxel_feet_on_a_common_waterline() {
+    models::check_mesh("Anura", FROG);
+    let (points, _) = models::decode(FROG);
+    let mut feet = [[f32::MAX; 2]; 2];
+    let mut halves = [[false; 2]; 7];
+    let mut tail = 0f32;
+    for v in points.chunks_exact(models::CARVING.array_stride as usize) {
+        let [_, y, z]: [f32; 3] = std::array::from_fn(|i| {
+            i16::from_le_bytes([v[2 * i], v[2 * i + 1]]) as f32 * (2. / 32767.)
+        });
+        let part = v[13] as usize;
+        let side = v[14] as usize;
+        if part == 2 {
+            tail = tail.min(z);
+        }
+        if part >= 3 {
+            halves[part - 3][side] = true;
+        }
+        if part == 6 || part == 9 {
+            let contact = &mut feet[part / 3 - 2][side];
+            *contact = contact.min(y);
+        }
+    }
+    assert!(tail < -1.89);
+    assert!(halves.into_iter().flatten().all(|p| p));
+    assert!(feet
+        .into_iter()
+        .flatten()
+        .all(|y| (y + 0.3705).abs() < 0.0001));
 }

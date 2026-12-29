@@ -12,7 +12,7 @@ struct Scene {
     flight:vec4f, camera:vec4f, descent:vec4f, memories:vec4u,
     currents:array<vec4f,3>, waves:vec4f,
     hueLight:vec4f, hueFocus:vec4f, hueTrail:array<vec4f,2>, hueEcho:vec4f,
-    solo:vec4f, framing:vec4f, special:vec4f,
+    solo:vec4f, framing:vec4f, special:vec4f, rig:vec4f,
     clouds:vec4u, strikes:vec4u, plumes:vec4u, particles:vec4u
 }
 @group(0) @binding(0) var<uniform> s: Scene;
@@ -27,6 +27,7 @@ struct Atlas {
     cloth: array<vec4u,28>,
     contacts: array<vec4f,171>,
     beads: array<vec4f,540>,
+    relief: array<u32,8192>,
     gait: array<vec2u,4096>,
 }
 @group(0) @binding(1) var<storage, read> bands: Atlas;

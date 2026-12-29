@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="referrer" content="no-referrer">
+<title>First Light · Psykadelia</title>
+<link rel="icon" type="image/svg+xml" href="mark.svg">
+<link rel="stylesheet" href="theatre.css">
+</head>
+<body>
+<a href="#now" class="skip">Skip to the player</a>
+<div class="page">
+  <header>
+    <div class="brand"><img src="mark.svg" width="38" height="38" alt="">Psykadelia</div>
+    <a href="#catalog" class="indexlink"><svg aria-hidden="true" viewBox="0 0 18 18" width="16" height="16" fill="currentColor"><path d="M1 2h6v6H1zm9 0h6v6h-6zm-9 9h6v5H1zm9 0h6v5h-6z"/></svg>Browse <span id="total"></span></a>
+  </header>
+  <main>
+    <section id="now" aria-labelledby="title" tabindex="-1">
+      <div class="intro">
+        <div>
+          <div class="overline"><em>First Light</em><span class="slash">/</span><span id="label"></span></div>
+          <h1 id="title"></h1>
+        </div>
+        <div class="actions">
+          <a class="save" id="download" href="01.mp4" download="Psykadelia-01.mp4">
+            <svg aria-hidden="true" viewBox="0 0 24 24" width="17" height="17"><path d="M12 2v13m-5-5 5 5 5-5M4 14v6h16v-6"/></svg>
+            <span>Save MP4</span>
+          </a>
+          <button id="previous" class="arrow" aria-label="Previous reel"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></svg></button>
+          <button id="next" class="arrow" aria-label="Next reel"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></button>
+        </div>
+      </div>
+      <div class="cinema">
+        <div class="stage">
+          <video id="film" controls preload="metadata" playsinline aria-describedby="guide" aria-label="Psykadelia preview">
+            <track kind="chapters" label="Chapters" id="names" srclang="en" default>
+            <a href="01.mp4">Open the MP4</a>
+          </video>
+          <p id="notice" role="status" hidden></p>
+        </div>
+        <aside aria-labelledby="tracks">
+          <div class="sethead"><h2 id="tracks">Chapters</h2><span id="runtime"></span></div>
+          <div id="chapters"></div>
+          <label class="run-on" id="runOn" hidden><input type="checkbox" id="continuous">Play the next reel automatically</label>
+        </aside>
+      </div>
+      <div class="featureline">
+        <div class="guide" id="guide" aria-live="polite" aria-atomic="true"><strong id="piece"></strong><span class="callout"><span id="cue"></span> <button id="jump" type="button" class="link" hidden></button></span></div>
+        <div class="score"><svg aria-hidden="true" width="20" height="19" viewBox="0 0 22 20"><path d="M2 9v3m4-8v12m5-14v16m5-12v9m4-6v3"/></svg><span id="sound"></span></div>
+      </div>
+      <details id="listen" hidden>
+        <summary><svg viewBox="0 0 22 20" width="20" height="20" aria-hidden="true"><rect x="2" y="3" width="18" height="14" rx="2"/><path d="M11 1v18M6 8v4m10-5v6"/></svg><span id="listenTitle">Compare musical responses</span><span class="toggle" aria-hidden="true"></span></summary>
+        <div class="lab">
+          <div class="labinfo">
+            <h2>One moment, two sounds</h2>
+            <p>Both images use the same backing and total audio energy. Drag the divider between A and B, or select a sound to see the full frame.</p>
+            <div id="moments" role="group" aria-label="Time in this chapter"></div>
+            <div class="audition">
+              <label class="run-on"><input type="checkbox" autocomplete="off" id="sampleOpt">Play a half-second sound when I choose A or B</label>
+              <span id="sampleNotice" role="status" hidden></span>
+              <audio hidden id="clip" preload="none"></audio>
+            </div>
+            <div class="pairbuttons" role="group" aria-label="Choose the sound to display">
+              <button id="hearA" type="button"><b>A</b><span id="sampleA"></span></button>
+              <button id="hearB" type="button"><b>B</b><span id="sampleB"></span></button>
+            </div>
+            <button class="link" id="split" type="button">Show both</button>
+          </div>
+          <div class="compare" id="frames" role="group">
+            <img id="pairB" width="800" height="500" alt="">
+            <img id="pairA" width="800" height="500" alt="">
+            <span class="keyA" aria-hidden="true">A</span><span class="keyB" aria-hidden="true">B</span>
+            <div class="divider" aria-hidden="true"><svg viewBox="0 0 22 18" width="34" height="34"><path d="m8 5-4 4 4 4m6-8 4 4-4 4"/></svg></div>
+            <input id="reveal" type="range" min="0" max="100" step="1" value="50" aria-label="How much of the first picture to show">
+          </div>
+        </div>
+      </details>
+    </section>
+    <section id="catalog" aria-labelledby="library">
+      <div class="cataloghead">
+        <h2 id="library">All reels</h2>
+        <div class="finder"><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18"><circle cx="10" cy="10" r="6.8"/><path d="m15 15 5 5"/></svg>
+          <input type="search" id="find" autocomplete="off" aria-label="Find a chapter, subject or score" placeholder="Find a chapter">
+        </div>
+      </div>
+      <p class="note"><span id="context"></span> <a class="link" id="rotation" href="shuffle.mp4" hidden>Watch a natural handoff ↗</a></p>
+      <p class="note" id="offline" hidden><a class="link" download href="Psykadelia-First-Light.zip">Save the offline gallery (ZIP)</a> · Extract and open First Light.html</p>
+      <div id="reels"></div>
+      <p id="empty" hidden role="status">No results. Try a title, a subject, or a score.</p>
+    </section>
+  </main>
+  <footer><span>First Light &nbsp;·&nbsp; Psykadelia</span><a class="link" id="spread" href="all-specials.jpg" hidden>See every Special in two poses</a><span>Original scores &nbsp;·&nbsp; Stereo &nbsp;·&nbsp; 60 fps</span></footer>
+  <noscript><p><a href="01.mp4">Watch the first reel</a></p></noscript>
+</div>
+<script src="index.js"></script>
+<script src="show.js"></script>
+</body>
+</html>

@@ -13,7 +13,7 @@ Record the start using a reliable clock and calculate a deadline if a duration w
 
 When a quota floor applies, read `mcp__codex_app__get_usage_limits({})` before starting, between cycles, before expensive work and at wrap-up. Prefer `rateLimitsByLimitId.codex`, falling back to the legacy Codex `rateLimits` view. For each available window compute `clamp(100 - usedPercent, 0, 100)`. Use the requested window or otherwise the lowest valid remaining percentage. Never infer quota from tokens, time or credits. A missing reading or named window is unavailable. Retry a missing reading once. If still unavailable, stop, report why and ask whether to use a different measurable window or a time-only limit. Never silently drop a quota floor.
 
-Check elapsed time throughout. Shorten cycles and check more frequently near either limit. Reserve enough for a final build, visual review, tests and preview based on measured costs. Keep a verified result ready as you go. Spend spare capacity on the next useful comparison, improvement or validation. Never end after the first win, run out the clock with busywork, or start work that cannot safely finish. Stop at the deadline or at/below the quota floor, including at entry. If genuinely blocked, explain why.
+Check elapsed time throughout. Shorten cycles and check more frequently near either limit. Reserve enough for a final build, visual review, tests and the First Light player based on measured costs. Budget for one chapter per retained visual change. Render in batches as the catalog grows. Keep a verified result ready as you go. Spend spare capacity on the next useful comparison, improvement or validation. Never end after the first win, run out the clock with busywork, or start work that cannot safely finish. Stop at the deadline or at/below the quota floor, including at entry. If genuinely blocked, explain why.
 
 ## Choose the focus for this session
 
@@ -68,21 +68,30 @@ For controlled comparisons, replay the same frame range with one variable change
 - Compare before/after frame times including slow frames, missed frames, input drops and onset-to-frame latency. Use `--cost` or `--pairs` for expensive scenes and transitions and `./script/soak.sh 60` for a timed Metal run, adjusting seconds to fit. Measure separately from movie readback. Repeat close results in alternating order to distinguish a persistent slowdown from run-to-run noise. Distinguish offline timing from live device latency.
 - After visual changes follow `AGENTS.md` to regenerate and inspect the README montage, gallery and musical comparisons. Keep gallery coverage and labels current when scenes or spectroscope designs change. Check the pairings in `gallery_instrument` in `engine/src/studio.rs`. Respect local audio privacy and licensing rules.
 
-Export a fresh movie from the final retained code. Choose a passage that shows the improvements in the selected categories. Show scene and spectroscope changes together when both changed. Include a Special if one changed. Add a second clip if needed and label any forced comparisons. `SCORE=1` is Afterimage, `2` Heliotrope and `3` Glasshouse. The default movie lacks audio. This example renders 20 seconds at 60 fps. Adjust the range or omit frame bounds for a full piece.
+Export fresh movies from the final retained code for the First Light player. Choose passages that show the changes across the selected categories. Show scene and spectroscope changes together when both changed. Include every new or revised Special. Label forced lineups and comparisons separately from ordinary playback. `SCORE=1` is Afterimage, `2` Heliotrope and `3` Glasshouse. The default movie lacks audio. This example renders 20 seconds at 60 fps. Adjust the range or omit frame bounds for a full piece.
 
 ```sh
 set -e
 name="psykadelia-$(date -u +%Y%m%dT%H%M%SZ)"
 preview="$PWD/Verification/Loom/$name.mp4"
-SCORE=2 START_FRAME=0 END_FRAME=1200 WIDTH=1280 HEIGHT=720 ./script/replay.sh "$name" movie
+SCORE=2 START_FRAME=0 END_FRAME=1200 WIDTH=1280 HEIGHT=800 ./script/replay.sh "$name" movie
 python3 script/check_preview.py "$preview"
 echo "$preview"
 ```
 
-Check the file exists, decodes with audible stereo content, has aligned tracks and regular frame timing, and visually inspect it across the passage. For full Afterimage add `--afterimage` to the checker. Re-export after any further changes. Keep the verified local file available.
+Check the file exists, decodes with audible stereo content, has aligned tracks and regular frame timing, and visually inspect it across the passage. For full Afterimage add `--afterimage` to the checker. Re-export any affected clips after further changes. Keep the verified local files available.
+
+## Build the First Light player
+
+Use the bundled First Light player for the end-of-run review, even for a single reel. Keep it private. It works without an internet connection and has a searchable grid, two thumbnail poses, chapter links, listening cues, optional A/B comparisons, playback controls and MP4 downloads. Use the same format for scenes, spectroscopes, Specials and performance work.
+
+- Group one to four related chapters per reel. Give each piece time to develop, typically 24–25 seconds for a Special. For example, use `SPECIAL=Anura,Meridian,Longwu SPECIAL_SPAN=1440 SCORE=1 START_FRAME=0 END_FRAME=4320 WIDTH=960 HEIGHT=600 ./script/replay.sh study movie`. Check each export with `python3 script/check_preview.py`. Use current names and timings. Exclude discarded work from movies, posters, search and downloads.
+- Write a private manifest beside the movies using the [player guide](references/first-light.md). Give each chapter a short subject and a specific musical cue. Add a jump to a clear accent and matched musical comparisons when available. Include an unforced playback sample for rotation or transition changes. Offer the offline ZIP when storage permits.
+- Run `python3 .agents/skills/kbb-psykadelia/scripts/first_light.py Verification/Loom/review.json Verification/Loom/player` from the project root. Choose a fresh output folder for each review. Serve only that folder through a personal HTTP Preview in Cloud or localhost on a local machine. Keep renders, inputs and archives out of Git.
+- Check the served player, deep links, chapter boundaries, search, seeking, sound controls and downloads with audio muted. Confirm the current change list matches the player and that any ZIP opens offline. Verify the preview URL and byte-range requests for movie playback.
 
 ## Report
 
-Always include a clickable Markdown link labeled `Preview` pointing to the actual absolute path of the verified final movie. If a movie is infeasible, link a verified current render or tested app and label the limitation. If blocked before any result can be verified, state that plainly. Never invent a link or present an older build as current.
+Lead with a clickable `Preview` link to the verified First Light player for this run. Link directly to a standout chapter when useful. Include separate links for normal playback and the offline gallery when built. If hosting is unavailable, link the local player or its verified ZIP. If the player cannot be built, link the verified current movie, render or tested app and explain the limitation. If nothing could be verified, say so. Never reuse an earlier review as the current result.
 
 Report results by category, including Specials and performance where relevant. Use one short, plain-English bullet per significant improvement. Mention any planned area that was unchanged or went untested. Report actual elapsed time, last measured remaining percentage and window when applicable, and any validation limitations or blockers. Omit implementation detail and activity logs.

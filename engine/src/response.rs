@@ -347,6 +347,29 @@ fn response_center(before: &[u8], after: &[u8], width: u32) -> (f32, f32) {
     (x as f32 / mass as f32, y as f32 / mass as f32)
 }
 
+// Follow the same two pitches through a change of subject or projection.
+// Signed distances are in screen fractions, right and up positive.
+fn pitch_separation(
+    music: &Music,
+    age: f32,
+    width: u32,
+    height: u32,
+    mut draw: impl FnMut(&Music) -> Vec<u8>,
+) -> (f32, f32) {
+    let mut pose = music.clone();
+    pose.journey.special.as_mut().unwrap().age = age;
+    let dark = draw(&pose);
+    let [bass, treble] = [17, 109].map(|key| {
+        let mut chord = pose.clone();
+        chord.edge[key - 4..=key + 4].fill(0.81);
+        response_center(&dark, &draw(&chord), width)
+    });
+    (
+        (treble.0 - bass.0) / width as f32,
+        (bass.1 - treble.1) / height as f32,
+    )
+}
+
 // Isolate the spectrum from global beat, energy, voice, harmony and camera
 // cues. The same loudness at a different frequency should move a *different
 // part* of a Special. A full-screen brightness pulse cannot pass this test.
@@ -415,6 +438,579 @@ fn equal_energy_special_bands() {
         };
         match kind {
             Special::Ligature => unreachable!(),
+            Special::Augury => {
+                // A different register lifts a different span of wire.
+                let [low, mid, high] = [17, 63, 109].map(|band| locate(band, 0..0).0);
+                assert!(low + 0.12 < mid && mid + 0.12 < high);
+                locate(33, 18..79);
+
+                // The same two voices should play opposite wings of the
+                // large silhouette after the stave has left the picture.
+                assert!(pitch_separation(&music, 19., width, height, &mut draw).0 > 0.29);
+            }
+            Special::Coronet => {
+                // Follow the sounding rim, then a pitch travelling down the skirt.
+                let [low, mid, high] = [19, 62, 105].map(|band| locate(band, 0..0).0);
+                assert!(low + 0.106 < mid && mid + 0.106 < high);
+                locate(86, 22..73);
+            }
+            Special::Lupine => {
+                // The two profiles have the same courses. Low notes at
+                // the shoulders and high ones at the ears never swap places.
+                let [low, mid, high] = [19, 67, 111].map(|band| locate(band, 0..0).1);
+                assert!(low > mid + 0.105 && mid > high + 0.105);
+                locate(61, 24..91);
+                assert!(pitch_separation(&music, 19., width, height, &mut draw).1 > 0.21);
+            }
+            Special::Terminus => {
+                // The landscape changes in each successive impression,
+                // but pitches must still run from left to right.
+                let [low, mid, high] = [18, 64, 107].map(|band| locate(band, 0..0).0);
+                assert!(low + 0.131 < mid && mid + 0.131 < high);
+                locate(38, 21..97);
+                assert!(pitch_separation(&music, 19., width, height, &mut draw).0 > 0.29);
+            }
+            Special::Equilibrium => {
+                // The contacts travel in opposite directions. Each column
+                // keeps its own pitch after the camera rises above the board.
+                let [low, mid, high] = [17, 61, 107].map(|band| locate(band, 0..0).0);
+                assert!(low + 0.079 < mid && mid + 0.079 < high);
+                locate(53, 19..93);
+                assert!(pitch_separation(&music, 19., width, height, &mut draw).0 > 0.19);
+            }
+            Special::Radiograph => {
+                // Follow a note from the cephalofoil through the fin rays.
+                // Even when the second exposure is open, higher pitches
+                // should still play closer to the tail.
+                let [head, body, tail] = [17, 63, 109].map(|k| locate(k, 0..0).0);
+                assert!(head + 0.13 < body && body + 0.13 < tail);
+                locate(57, 19..110);
+                assert!(pitch_separation(&music, 19., width, height, &mut draw).1 > 0.16);
+            }
+            Special::Vitreous => {
+                // The two images play in the same coordinates on the glass.
+                // A low chord and a high one open different seams, even in flight.
+                let [west, center, east] = [17, 63, 109].map(|k| locate(k, 0..0).0);
+                assert!(west + 0.099 < center && center + 0.099 < east);
+                locate(73, 13..119);
+                assert!(pitch_separation(&music, 19., width, height, &mut draw).0 > 0.27);
+            }
+            Special::Sisyphus => {
+                // The two glazes face opposite ways but keep a common
+                // low-to-high register through the inversion. Echoes ring
+                // along the meander and in the radial ornament.
+                let [low, mid, high] = [17, 61, 109].map(|k| locate(k, 0..0).0);
+                assert!(low + 0.14 < mid && mid + 0.14 < high);
+                locate(47, 11..97);
+                assert!(pitch_separation(&music, 17., width, height, &mut draw).0 > 0.39);
+            }
+            Special::Conduit => {
+                // Low valves sit at the bottom, high valves at the top.
+                // A retained pulse traverses the plumbing from left to right.
+                let [low, mid, high] = [17, 61, 109].map(|k| locate(k, 0..0).1);
+                assert!(low > mid + 0.19 && mid > high + 0.19);
+                let early = locate(48, 14..38);
+                let late = locate(48, 103..127);
+                assert!(late.0 > early.0 + 0.37);
+                assert!(pitch_separation(&music, 19., width, height, &mut draw).1 > 0.49);
+            }
+            Special::Mortise => {
+                // Seen along the diagonal of the joint, the key (+X) leaves
+                // to the right and the last member (+Z) leaves to the left.
+                let key = locate(13, 0..0);
+                let latch = locate(113, 0..0);
+                assert!(key.0 > latch.0 + 0.21);
+                let below = locate(33, 0..0);
+                let above = locate(93, 0..0);
+                assert!(below.1 > above.1 + 0.21);
+                locate(51, 11..101);
+            }
+            Special::Spindrift => {
+                // The low swells break at the stern and higher ones at the bow.
+                // The rain keeps the same register even without any sailcloth.
+                let [left, mid, right] = [13, 61, 113].map(|k| locate(k, 0..0).0);
+                assert!(left + 0.14 < mid && mid + 0.14 < right);
+                locate(47, 19..111);
+                assert!(pitch_separation(&music, 22.9, width, height, &mut draw).0 > 0.39);
+            }
+            Special::Serpentine => {
+                // The register opens outwards from the dancer's wrists. Follow
+                // a low note into the cloth after the baton has already moved.
+                let low = locate(17, 0..0);
+                let high = locate(109, 0..0);
+                assert!(low.0 + 0.21 < high.0);
+                let trailing = locate(17, 21..117);
+                assert!(trailing.0 < 0.47);
+                locate(97, 21..117);
+                assert!(pitch_separation(&music, 18.5, width, height, &mut draw).0 > 0.19);
+            }
+            Special::Scalata => {
+                // The grooves of the print and the ripples share a register.
+                // Check each picture alone and the divided sheet at the end.
+                let [low, mid, high] = [17, 63, 109].map(|k| locate(k, 0..0).0);
+                assert!(low + 0.19 < mid && mid + 0.19 < high);
+                locate(73, 9..81);
+                for age in [3.7, 14.7, 23.9] {
+                    assert!(pitch_separation(&music, age, width, height, &mut draw).0 > 0.47);
+                }
+            }
+            Special::Cyclide => {
+                // The two pigments have separate histories from the lit edge.
+                // The horizontal register stays in place even through the pole.
+                let [low, mid, high] = [17, 61, 109].map(|k| locate(k, 0..0).0);
+                assert!(low + 0.13 < mid && mid + 0.13 < high);
+                locate(37, 7..91);
+                locate(103, 7..81);
+                assert!(pitch_separation(&music, 13., width, height, &mut draw).0 > 0.31);
+            }
+            Special::Nightfall => {
+                // Pitch climbs the zipper and spreads out across the cloth.
+                // Even the fully open section must keep its register.
+                let [low, mid, high] = [17, 61, 109].map(|k| locate(k, 0..0).1);
+                assert!(high + 0.15 < mid && mid + 0.15 < low);
+                locate(45, 7..81);
+                locate(105, 51..121);
+                for age in [1.7, 13.1, 23.9] {
+                    assert!(pitch_separation(&music, age, width, height, &mut draw).1 > 0.46);
+                }
+            }
+            Special::Maat => {
+                // Keep the immediate glints separate from the slower swing
+                // and from the old notes returning along the wing feathers.
+                let [low, mid, high] = [17, 61, 109].map(|k| locate(k, 0..0).0);
+                assert!(low + 0.13 < mid && mid + 0.13 < high);
+                locate(29, 5..108);
+                locate(106, 5..108);
+                for age in [4., 20.] {
+                    assert!(pitch_separation(&music, age, width, height, &mut draw).0 > 0.41);
+                }
+            }
+            Special::Brewster => {
+                // Pressure remains localized as the carrier turns, including
+                // the earlier notes moving behind the live contact.
+                let [low, mid, high] = [17, 61, 109].map(|n| locate(n, 0..0).0);
+                assert!(low + 0.119 < mid && mid + 0.119 < high);
+                let [left, right] = [23, 103].map(|n| locate(n, 4..127).0);
+                assert!(right > left + 0.19);
+                for age in [6.5, 19.] {
+                    assert!(pitch_separation(&music, age, width, height, &mut draw).0 > 0.199);
+                }
+            }
+            Special::Repartee => {
+                // The low voice and its memory live under the alto.
+                let [sax, call, trumpet] = [17, 58, 109].map(|k| locate(k, 0..0).0);
+                assert!(sax + 0.16 < call && call + 0.16 < trumpet);
+                let [a, b] = [22, 106].map(|k| locate(k, 7..122).0);
+                assert!(b > a + 0.29);
+                for age in [2.1, 12.3, 22.7] {
+                    assert!(pitch_separation(&music, age, width, height, &mut draw).0 > 0.29);
+                }
+            }
+            Special::Oculus => {
+                // Low notes land in the lower ranks of stone. The notes
+                // ascend in the same order after the shutter slides open.
+                let [low, mid, high] = [17, 64, 109].map(|band| locate(band, 0..0).1);
+                assert!(high + 0.159 < mid && mid + 0.159 < low);
+                let [a, b] = [22, 103].map(|k| locate(k, 7..113).1);
+                assert!(a > b + 0.231);
+                for age in [4.1, 16., 22.5] {
+                    assert!(pitch_separation(&music, age, width, height, &mut draw).1 > 0.239);
+                }
+            }
+            Special::Shigure => {
+                // The canopy carrying a note changes as the two streams
+                // cross. The street remembers it as a pool of colour.
+                let [l, m, h] = [17, 62, 109].map(|k| locate(k, 0..0).0);
+                assert!(l + 0.195 < m && m + 0.195 < h);
+                let [a, b] = [24, 99].map(|k| locate(k, 10..101).0);
+                assert!(a + 0.32 < b);
+                for t in [2.7, 12., 18., 23.1] {
+                    assert!(pitch_separation(&music, t, width, height, &mut draw).0 > 0.27);
+                }
+            }
+            Special::Chladni => {
+                // Low to high across the powder, even when the camera dips
+                // below the crest of an airborne wave.
+                let [bass, mid, high] = [17, 63, 109].map(|k| locate(k, 0..0).0);
+                assert!(bass + 0.123 < mid && mid + 0.123 < high);
+                let [a, b] = [22, 101].map(|k| locate(k, 9..116).0);
+                assert!(a + 0.241 < b);
+                for age in [4., 13.1, 19., 23.3] {
+                    assert!(pitch_separation(&music, age, width, height, &mut draw).0 > 0.271);
+                }
+            }
+            Special::Chronos => {
+                // Pitch selects a row of film, even where the hands
+                // pass over the edge of the plate.
+                let [low, middle, high] = [17, 63, 109].map(|k| locate(k, 0..0).1);
+                assert!(middle + 0.187 < low && high + 0.187 < middle);
+                let [a, b] = [27, 97].map(|k| locate(k, 11..123).1);
+                assert!(a > b + 0.23);
+                for t in [2.5, 13., 21.5] {
+                    assert!(pitch_separation(&music, t, width, height, &mut draw).1 > 0.359);
+                }
+            }
+            Special::Plecotus => {
+                // Across the cavern, and along each finger of the wing, a
+                // returning note picks out the same range as the live one.
+                let [a, b, c] = [17, 64, 109].map(|k| locate(k, 0..0).0);
+                assert!(a + 0.24 < b && b + 0.24 < c);
+                let [low, high] = [23, 100].map(|k| locate(k, 8..111).0);
+                assert!(high > low + 0.425);
+                for t in [2., 15., 23.5] {
+                    assert!(pitch_separation(&music, t, width, height, &mut draw).0 > 0.387);
+                }
+            }
+            Special::Dodecaplex => {
+                // On the necklace, ascending pitches go round the clock.
+                // The resonance stays with the same ring after the attack.
+                let [a, b, c, d] = [16, 48, 79, 111].map(|k| locate(k, 0..0));
+                assert!(a.0 > 0.55 && b.0 > 0.55 && c.0 < 0.45 && d.0 < 0.45);
+                assert!(a.1 < 0.41 && b.1 > 0.59 && c.1 > 0.59 && d.1 < 0.41);
+                for (k, point) in [(16, a), (48, b), (79, c), (111, d)] {
+                    let held = locate(k, 8..123);
+                    assert!((held.0 - point.0).hypot(held.1 - point.1) < 0.147);
+                }
+            }
+            Special::Knossos => {
+                // Pitch runs from the brush of the tail to the tips of the
+                // horns. The painted border keeps the same order mid-vault.
+                let [low, mid, high] = [17, 64, 109].map(|k| locate(k, 0..0).0);
+                assert!(low + 0.17 < mid && mid + 0.17 < high);
+                let [a, b] = [23, 100].map(|k| locate(k, 7..114).0);
+                assert!(b > a + 0.331);
+                for t in [2.5, 13., 19., 23.17] {
+                    assert!(pitch_separation(&music, t, width, height, &mut draw).0 > 0.333);
+                }
+            }
+            Special::Meridian => {
+                // The puzzle receives notes in horizontal strips. Its southern
+                // coast keeps the bass even after the plates bow out into a globe.
+                let [south, mid, north] = [17, 64, 109].map(|k| locate(k, 0..0).1);
+                assert!(south > mid + 0.17 && mid > north + 0.17);
+                let a = locate(22, 11..117).1;
+                let b = locate(96, 11..117).1;
+                assert!(a > b + 0.31);
+                for age in [2., 15., 20., 23.59] {
+                    assert!(pitch_separation(&music, age, width, height, &mut draw).1 > 0.397);
+                }
+            }
+            Special::Lale => {
+                // Each group changes the shape of its own bloom. Both the
+                // floating drops and the transferred print keep their pitch order.
+                let [rose, tulip, pinks, spike] = [15, 46, 82, 111].map(|k| locate(k, 0..0).0);
+                assert!(rose + 0.087 < tulip && tulip + 0.087 < pinks && pinks + 0.087 < spike);
+                assert!(locate(109, 9..101).0 > locate(17, 9..101).0 + 0.367);
+                for age in [3.0, 15.13, 20., 23.71] {
+                    assert!(pitch_separation(&music, age, width, height, &mut draw).0 > 0.381);
+                }
+            }
+            Special::Longwu => {
+                // During the climb, the first bass notes reach the raised
+                // head and the highest notes reach the lower loops of silk.
+                let [head, tail] = [15, 111].map(|band| locate(band, 0..0));
+                assert!(tail.1 > head.1 + 0.087);
+                let [a, b] = [17, 108].map(|band| locate(band, 9..107));
+                assert!(b.1 > a.1 + 0.087);
+                for age in [13., 16., 18.] {
+                    assert!(pitch_separation(&music, age, width, height, &mut draw).1 < -0.121);
+                }
+            }
+            Special::Isobar => {
+                // The storm stays centred. Measure the distance from the
+                // eye to the ring that picked up the note.
+                let mut radius = |age: f32, held: bool| {
+                    let mut pose = music.clone();
+                    pose.journey.special.as_mut().unwrap().age = age;
+                    let dark = draw(&pose);
+                    let range = [17, 63, 109].map(|key| {
+                        let mut note = pose.clone();
+                        let keys = key - 4..=key + 4;
+                        if held {
+                            let end = note.history.len();
+                            for row in &mut note.history[end - 101..end - 11] {
+                                row[keys.clone()].fill(0.81);
+                            }
+                        } else {
+                            note.edge[keys].fill(0.81);
+                        }
+                        let lit = draw(&note);
+                        let mut total = 0;
+                        let mut sum = 0.;
+                        for (i, (a, b)) in lit.chunks_exact(4).zip(dark.chunks_exact(4)).enumerate()
+                        {
+                            if (0..3).any(|k| a[k].abs_diff(b[k]) > 8) {
+                                let x = (i as u32 % width) as f32 - 0.5 * width as f32;
+                                let y = (i as u32 / width) as f32 - 0.5 * height as f32;
+                                sum += x.hypot(y);
+                                total += 1;
+                            }
+                        }
+                        assert!(
+                            total > 200,
+                            "{kind:?} at {age}s band {key} held={held} changed {total} pixels"
+                        );
+                        sum / (total * height) as f32
+                    });
+                    println!("Isobar at {age}s held={held} radii={range:?}");
+                    assert!(range[0] + 0.073 < range[1] && range[1] + 0.073 < range[2]);
+                };
+                for age in [3., 12., 22.] {
+                    radius(age, false);
+                    radius(age, true);
+                }
+            }
+            Special::Frustule => {
+                // Once the colony assembles, the curled tail, thorax and
+                // eyes respond to successive notes along its length.
+                let [tail, back, face] = [16, 61, 109].map(|k| locate(k, 0..0).0);
+                assert!(tail + 0.131 < back && back + 0.131 < face);
+                let [a, b] = [19, 107].map(|k| locate(k, 9..103).0);
+                assert!(a + 0.271 < b);
+                for t in [14., 17.71, 22.] {
+                    assert!(pitch_separation(&music, t, width, height, &mut draw).0 > 0.319);
+                }
+            }
+            Special::Schlieren => {
+                // The pressure pulses are ordered by pitch, from bottom
+                // to top, even when the two wakes overlap.
+                let [a, b, c] = [17, 62, 109].map(|k| locate(k, 0..0).1);
+                assert!(a > b + 0.131 && b > c + 0.131);
+                let [lo, hi] = [19, 108].map(|k| locate(k, 9..101).1);
+                assert!(lo > hi + 0.359);
+                for t in [2., 7., 15., 19., 22.7] {
+                    assert!(pitch_separation(&music, t, width, height, &mut draw).1 > 0.351);
+                }
+            }
+            Special::Caracole => {
+                // The files of the chessboard and the midway lights play
+                // the same ascending scale, even after the floor opens.
+                let [lo, mid, hi] = [17, 63, 109].map(|k| locate(k, 0..0).0);
+                assert!(mid > lo + 0.12 && hi > mid + 0.12);
+                let l = locate(14, 9..103);
+                let h = locate(110, 9..103);
+                assert!(h.0 > l.0 + 0.27);
+                for t in [4., 13., 22.5] {
+                    assert!(pitch_separation(&music, t, width, height, &mut draw).0 > 0.241);
+                }
+            }
+            Special::Marquetry => {
+                // Every file of the inlay and each wing of the last
+                // butterfly keeps its place in the stereo spectrum.
+                let [a, b, c] = [17, 63, 109].map(|k| locate(k, 0..0).0);
+                assert!(b > a + 0.151 && c > b + 0.151);
+                let old = locate(31, 19..111);
+                let top = locate(91, 19..111);
+                assert!(top.0 > old.0 + 0.219);
+                for t in [2.5, 14.9, 20.4, 24.] {
+                    assert!(pitch_separation(&music, t, width, height, &mut draw).0 > 0.29);
+                }
+            }
+            Special::Tangram => {
+                // In the seated cat the head and ears really are distinct
+                // registers, even when the only light is a sustaining chord.
+                for rows in [0..0, 13..95] {
+                    let [hip, head, tail, left, right] =
+                        [26, 62, 81, 100, 119].map(|k| locate(k, rows.clone()));
+                    assert!(hip.1 > head.1 + 0.25 && tail.0 > head.0 + 0.19);
+                    assert!(left.0 + 0.067 < right.0 && left.1 < head.1 && right.1 < head.1);
+                }
+            }
+            Special::Arcology => {
+                // The sky closes overhead. Low and high streets face each
+                // other across the city. The mids run beneath the camera.
+                for rows in [0..0, 11..98] {
+                    let [bass, mid, high] = [21, 63, 106].map(|k| locate(k, rows.clone()));
+                    assert!(bass.0 + 0.091 < mid.0 && mid.0 + 0.091 < high.0);
+                    assert!(mid.1 > bass.1 + 0.131 && mid.1 > high.1 + 0.131);
+                }
+            }
+            Special::Confocal => {
+                // At the broadside view a deep note crosses the upper
+                // reflectors, while a treble note takes the lower return.
+                for rows in [0..0, 7..79] {
+                    let [low, mid, high] = [23, 62, 103].map(|k| locate(k, rows.clone()));
+                    assert!(low.1 + 0.091 < mid.1 && mid.1 + 0.091 < high.1);
+                    assert!(mid.0 + 0.113 < low.0 && mid.0 + 0.113 < high.0);
+                }
+                // Starting a pulse at either focus must light that side first,
+                // then the opposite pickup after the reflected flight.
+                for side in [-1., 1.] {
+                    let [out, back] = [0.047, 1.161].map(|age| {
+                        let mut strike = music.clone();
+                        let m = &mut strike.journey.movement;
+                        m.marks[2][0] = age;
+                        m.marks[3][0] = 1.;
+                        m.side[1][0] = side;
+                        let mut halves = [0u64; 2];
+                        for (i, (a, b)) in draw(&strike)
+                            .chunks_exact(4)
+                            .zip(quiet.chunks_exact(4))
+                            .enumerate()
+                        {
+                            let right = (i as u32 % width >= width / 2) as usize;
+                            halves[right] +=
+                                (0..3).map(|i| a[i].abs_diff(b[i]) as u64).sum::<u64>();
+                        }
+                        halves
+                    });
+                    let from = (side > 0.) as usize;
+                    println!("Confocal from {side} launch={out:?} return={back:?}");
+                    assert!(out[from] > 2 * out[1 - from] && back[1 - from] > 2 * back[from]);
+                }
+            }
+            Special::Glissade => {
+                // As the camera rises the under-ice lights still read in
+                // pitch order, even without the latest live row.
+                for rows in [0..0, 8..102] {
+                    let [left, middle, right] = [21, 62, 106].map(|k| locate(k, rows.clone()).0);
+                    assert!(left + 0.171 < middle && middle + 0.171 < right);
+                }
+                for age in [3., 14., 21.] {
+                    assert!(pitch_separation(&music, age, width, height, &mut draw).0 > 0.41);
+                }
+            }
+            Special::Klein => {
+                // As the grid folds, keep both the first flash and the colony
+                // spawned by a held note in the corresponding part of the sheet.
+                for rows in [0..0, 8..102] {
+                    let [l, m, r] = [17, 63, 109].map(|k| locate(k, rows.clone()).0);
+                    assert!(l + 0.183 < m && m + 0.183 < r);
+                }
+                for age in [3., 15.5, 19., 23.] {
+                    assert!(pitch_separation(&music, age, width, height, &mut draw).0 > 0.35);
+                }
+            }
+            Special::Matryoshka => {
+                // Isolate pitched strokes across each apron and the curtain
+                // visible between the two halves of an opening doll.
+                for rows in [0..0, 12..109] {
+                    let [bass, mid, hat] = [17, 63, 109].map(|k| locate(k, rows.clone()).0);
+                    assert!(bass + 0.16 < mid && mid + 0.16 < hat);
+                }
+                for age in [1.7, 5.6, 12., 18., 23.7] {
+                    assert!(pitch_separation(&music, age, width, height, &mut draw).0 > 0.31);
+                }
+            }
+            Special::Leonis => {
+                // The analyser runs from left to right along the burners.
+                // Check the same registers after the pipe has closed into a ring.
+                for rows in [0..0, 7..111] {
+                    let [bass, mid, hat] = [17, 63, 109].map(|k| locate(k, rows.clone()).0);
+                    assert!(bass + 0.151 < mid && mid + 0.151 < hat);
+                }
+                for age in [2.9, 6., 16., 22.] {
+                    assert!(pitch_separation(&music, age, width, height, &mut draw).0 > 0.211);
+                }
+            }
+            Special::Arachne => {
+                // Hold the incoming notes in the silk. The spider answers
+                // from the hub, with the high strings still on its right.
+                for rows in [0..0, 9..97] {
+                    let [low, mid, high] = [17, 63, 109].map(|k| locate(k, rows.clone()).0);
+                    assert!(low + 0.137 < mid && mid + 0.137 < high);
+                }
+                for age in [6.3, 15.3, 19., 23.9] {
+                    assert!(pitch_separation(&music, age, width, height, &mut draw).0 > 0.215);
+                }
+            }
+            Special::Miura => {
+                // The two horizontal sheets are played low to high, with
+                // the outermost cells holding the longest trace of each note.
+                for rows in [0..0, 11..93] {
+                    let [low, center, high] = [17, 63, 109].map(|k| locate(k, rows.clone()).0);
+                    assert!(low + 0.139 < center && center + 0.139 < high);
+                }
+                for age in [3.6, 7.5, 14.8, 18., 23.] {
+                    assert!(pitch_separation(&music, age, width, height, &mut draw).0 > 0.251);
+                }
+            }
+            Special::Kineograph => {
+                // Isolate the bass end of the ruled paper, the centre and
+                // the treble margin. Check again below the ink line.
+                for rows in [0..0, 7..81] {
+                    let [a, b, c] = [17, 63, 109].map(|k| locate(k, rows.clone()).0);
+                    assert!(a + 0.163 < b && b + 0.163 < c);
+                }
+                for time in [1., 4.9, 11., 16.3, 19., 23.9] {
+                    assert!(pitch_separation(&music, time, width, height, &mut draw).0 > 0.367);
+                }
+            }
+            Special::Faro => {
+                // Check the cut, interleaving, bridge, and the house. A
+                // delayed note must still light a distinct band of the pack.
+                for rows in [0..0, 11..97] {
+                    let [a, b, c] = [17, 63, 109].map(|k| locate(k, rows.clone()).0);
+                    assert!(a + 0.143 < b && b + 0.143 < c);
+                }
+                for age in [3., 6.3, 13.7, 18.1, 23.9] {
+                    assert!(pitch_separation(&music, age, width, height, &mut draw).0 > 0.287);
+                }
+            }
+            Special::Anura => {
+                // First the tail, then the open arms and the two landings.
+                for rows in [0..0, 7..103] {
+                    let [lo, mid, hi] = [17, 63, 109].map(|k| locate(k, rows.clone()).0);
+                    assert!(lo + 0.127 < mid && mid + 0.127 < hi);
+                }
+                for age in [2.7, 7., 14., 19.5, 24.1] {
+                    assert!(pitch_separation(&music, age, width, height, &mut draw).0 > 0.197);
+                }
+            }
+            Special::Sounding => {
+                // Neighboring surf originates from adjacent frequency bands.
+                let [low, mid, high] = [18, 63, 109].map(|band| locate(band, 0..0).0);
+                assert!(low + 0.13 < mid && mid + 0.13 < high);
+                locate(63, 29..83);
+
+                // A kick must not move the flukes by a whole stroke
+                // on its first hop. Leave the live surf out of this
+                // comparison by keeping every frequency band silent.
+                let [onset, stroke] = [0.005, 0.15].map(|age| {
+                    let mut hit = music.clone();
+                    hit.rhythm.kick = 1.;
+                    hit.journey.movement.marks[0][0] = age;
+                    hit.journey.movement.marks[1][0] = 1.;
+                    draw(&hit)
+                        .chunks_exact(4)
+                        .zip(quiet.chunks_exact(4))
+                        .filter(|(a, b)| (0..3).any(|k| a[k].abs_diff(b[k]) > 16))
+                        .count()
+                });
+                println!("Sounding first hop {onset}, full stroke {stroke}");
+                assert!(stroke > 1000 && onset * 2 < stroke);
+            }
+            Special::Tether => {
+                // Each end of the aurora is played by its own register.
+                let [low, mid, high] = [17, 62, 109].map(|band| locate(band, 0..0).0);
+                assert!(low + 0.061 < mid && mid + 0.061 < high);
+                let bass = locate(24, 24..89);
+                let treble = locate(103, 24..89);
+                assert!(bass.0 + 0.21 < treble.0);
+            }
+            Special::Khipu => {
+                // Four neighboring bands make one cord. Suspended notes
+                // should descend away from the newest impression.
+                let [low, mid, high] = [18, 63, 108].map(|band| locate(band, 0..0).0);
+                assert!(low + 0.091 < mid && mid + 0.091 < high);
+                let early = locate(63, 19..58);
+                let late = locate(63, 144..193);
+                assert!(early.1 + 0.11 < late.1);
+            }
+            Special::Dubplate => {
+                // A new note can strike the innermost and outermost
+                // grooves. Its impression must then move around the disc.
+                locate(13, 0..0);
+                locate(113, 0..0);
+                // Over equal fractions of a turn, a groove at the
+                // rim describes a longer chord than one near the label.
+                let [inner, outer] = [13, 113].map(|band| {
+                    let a = locate(band, 13..51);
+                    let b = locate(band, 77..119);
+                    (a.0 - b.0).hypot(a.1 - b.1)
+                });
+                assert!(inner > 0.091 && outer > inner + 0.111);
+            }
             Special::Whorl => {
                 // A new impression travels up the music scale
                 // from left to right. The bass stays left as

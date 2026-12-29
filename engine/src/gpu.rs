@@ -2,14 +2,22 @@
 use crate::analysis::{HistoryStamp, Music, BANDS, ROWS, SCOPE};
 use crate::choreography::special::Special;
 use crate::choreography::spectroscope::Design;
+#[path = "specials/chladni.rs"]
+mod chladni;
 #[path = "currents.rs"]
 mod currents;
+#[path = "specials/cyclide.rs"]
+mod cyclide;
 #[path = "geodesics.rs"]
 mod geodesics;
 #[path = "instruments.rs"]
 mod instruments;
+#[path = "specials/klein.rs"]
+mod klein;
 #[path = "ligature.rs"]
 mod ligature;
+#[path = "specials/maat.rs"]
+mod maat;
 #[path = "models.rs"]
 mod models;
 #[path = "specials/pascal.rs"]
@@ -298,7 +306,12 @@ const ROW_BYTES: usize = BANDS * 8 + 16;
 const WAVE_OFFSET: u64 = ((ROWS + 1) * ROW_BYTES) as u64;
 const CLOTH_OFFSET: u64 = WAVE_OFFSET + (SCOPE * 8) as u64;
 const BOARD_OFFSET: u64 = CLOTH_OFFSET + std::mem::size_of::<pascal::Cloth>() as u64;
-const GAIT_OFFSET: u64 = BOARD_OFFSET + std::mem::size_of::<ricochet::Board>() as u64;
+// A single Special owns the relief slot in any frame. All
+// encodings have the same size and share the existing storage.
+const _: () = assert!(chladni::GRAINS == cyclide::WORDS);
+const _: () = assert!(klein::WORDS == cyclide::WORDS);
+const RELIEF_OFFSET: u64 = BOARD_OFFSET + std::mem::size_of::<ricochet::Board>() as u64;
+const GAIT_OFFSET: u64 = RELIEF_OFFSET + (cyclide::WORDS * 4) as u64;
 const GAIT: &[u8; 32 * 128 * 8] = include_bytes!("sculptures/pursuit.stride");
 const ATLAS_BYTES: u64 = GAIT_OFFSET + GAIT.len() as u64;
 
@@ -427,6 +440,55 @@ fn shader_source() -> String {
         "specials/formant.wgsl",
         "specials/collider.wgsl",
         "specials/whorl.wgsl",
+        "specials/sounding.wgsl",
+        "specials/tether.wgsl",
+        "specials/khipu.wgsl",
+        "specials/augury.wgsl",
+        "specials/coronet.wgsl",
+        "specials/lupine.wgsl",
+        "specials/terminus.wgsl",
+        "specials/equilibrium.wgsl",
+        "specials/radiograph.wgsl",
+        "specials/vitreous.wgsl",
+        "specials/sisyphus.wgsl",
+        "specials/conduit.wgsl",
+        "specials/mortise.wgsl",
+        "specials/spindrift.wgsl",
+        "specials/serpentine.wgsl",
+        "specials/scalata.wgsl",
+        "specials/cyclide.wgsl",
+        "specials/nightfall.wgsl",
+        "specials/maat.wgsl",
+        "specials/brewster.wgsl",
+        "specials/repartee.wgsl",
+        "specials/oculus.wgsl",
+        "specials/shigure.wgsl",
+        "specials/chladni.wgsl",
+        "specials/chronos.wgsl",
+        "specials/plecotus.wgsl",
+        "specials/dodecaplex.wgsl",
+        "specials/knossos.wgsl",
+        "specials/meridian.wgsl",
+        "specials/lale.wgsl",
+        "specials/longwu.wgsl",
+        "specials/isobar.wgsl",
+        "specials/frustule.wgsl",
+        "specials/schlieren.wgsl",
+        "specials/caracole.wgsl",
+        "specials/marquetry.wgsl",
+        "specials/tangram.wgsl",
+        "specials/arcology.wgsl",
+        "specials/confocal.wgsl",
+        "specials/glissade.wgsl",
+        "specials/klein.wgsl",
+        "specials/matryoshka.wgsl",
+        "specials/leonis.wgsl",
+        "specials/arachne.wgsl",
+        "specials/miura.wgsl",
+        "specials/kineograph.wgsl",
+        "specials/faro.wgsl",
+        "specials/anura.wgsl",
+        "specials/dubplate.wgsl",
         "sculpture.wgsl",
         "traces.wgsl",
         "worlds/skyward.wgsl",
@@ -750,6 +812,7 @@ struct Scene {
     solo: [f32; 4],
     framing: [f32; 4],
     special: [f32; 4],
+    rig: [f32; 4],
     clouds: [u32; 4],
     strikes: [u32; 4],
     // Also consumed as DrawIndirectArgs. Keep it in the same queue write
@@ -1040,6 +1103,7 @@ fn material_layout(d: &Device) -> (BindGroupLayout, PipelineLayout) {
             resource(18, map(false)),
             resource(19, map(true)),
             resource(20, map(true)),
+            resource(21, map(true)),
         ],
     });
     let layout = d.create_pipeline_layout(&PipelineLayoutDescriptor {
@@ -1089,6 +1153,8 @@ fn material_inputs(
     );
     const ROCK: &[u8; 384 * 192 * 4] = include_bytes!("sculptures/regolith.rgba");
     let rock = table("Regolith", 384, 192, TextureFormat::Rgba8Unorm, ROCK);
+    const COAST: &[u8; 768 * 384] = include_bytes!("sculptures/coast.r8");
+    let coast = table("Meridian", 768, 384, TextureFormat::R8Unorm, COAST);
     let orbits = table(
         "Schwarzschild light paths",
         geodesics::WIDTH,
@@ -1140,6 +1206,10 @@ fn material_inputs(
             BindGroupEntry {
                 binding: 20,
                 resource: BindingResource::TextureView(&rock),
+            },
+            BindGroupEntry {
+                binding: 21,
+                resource: BindingResource::TextureView(&coast),
             },
         ],
     })
@@ -1828,6 +1898,10 @@ impl Visual for SpectralTide {
             strikes,
             plumes,
             particles,
+            rig: match j.special {
+                Some(cue) if cue.kind == Special::Maat && cue.visible(motion) => maat::weigh(m),
+                _ => [0.; 4],
+            },
             special: j.special.map_or([0.; 4], |cue| {
                 [
                     cue.amount,
@@ -1944,6 +2018,17 @@ impl Visual for SpectralTide {
                 BOARD_OFFSET,
                 bytemuck::cast_slice(&self.throws.strike(m)),
             );
+        }
+        if let Some(cue) = j.special.filter(|cue| cue.visible(motion)) {
+            let relief = match cue.kind {
+                Special::Cyclide => Some(cyclide::develop(m, cue.variation)),
+                Special::Klein => Some(klein::colony(m, cue.variation)),
+                Special::Chladni => Some(chladni::scatter(m, cue.age, cue.variation)),
+                _ => None,
+            };
+            if let Some(words) = relief {
+                q.write_buffer(&self.music, RELIEF_OFFSET, bytemuck::cast_slice(&words));
+            }
         }
         let [tail, head] = m.stamp.changes_since(*uploaded);
         // Row zero always changes. Coalesce the beginning of the ring
@@ -2477,6 +2562,20 @@ mod tests {
                 n += 1;
                 a.push(&block, (n * HOP) as f64 / 48000.);
             }
+            // Reuse the relief for a different Special immediately
+            // after the history replacement. Preserve the stride table.
+            if matches!(hops, 800 | 12 | 4) {
+                a.music.journey.special = Some(crate::choreography::special::Cue {
+                    kind: match hops {
+                        800 => Special::Cyclide,
+                        12 => Special::Chladni,
+                        _ => Special::Klein,
+                    },
+                    amount: 1.,
+                    age: 7.,
+                    variation: 17,
+                });
+            }
             let m = &a.music;
             input.shared.music.lock().unwrap().update_live_from(m);
             r.draw_latest(&input, 0., style, &target, width, height);
@@ -2491,6 +2590,17 @@ mod tests {
                 &bytes[WAVE_OFFSET as usize..CLOTH_OFFSET as usize],
                 bytemuck::bytes_of(&m.waveform)
             );
+            if matches!(hops, 800 | 12 | 4) {
+                let relief = match hops {
+                    800 => cyclide::develop(m, 17),
+                    12 => chladni::scatter(m, 7., 17),
+                    _ => klein::colony(m, 17),
+                };
+                assert_eq!(
+                    &bytes[RELIEF_OFFSET as usize..GAIT_OFFSET as usize],
+                    bytemuck::cast_slice::<_, u8>(&relief)
+                );
+            }
             assert_eq!(&bytes[GAIT_OFFSET as usize..], GAIT);
             let levels = std::iter::once(&m.edge).chain(m.history.iter());
             let details = std::iter::once(&m.detail).chain(m.retained.iter());

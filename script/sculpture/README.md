@@ -30,3 +30,9 @@ python3 script/sculpture/specials/regolith.py --verify
 - **Ziggurat** stores a center, section, glaze, band, course and width in each 16-byte record of `ziggurat.cells`. Six face masks carry two bits of occlusion per corner. The last two bytes are padding.
 - **Intaglio** stores the coordinates, surface normal, relief and three masks for each sliding pin in `intaglio.pins`. The pins are finer in the center of the face.
 - **Regolith** bakes the moon’s surface normals and reflectance into a 384 × 192 equirectangular map in `regolith.rgba`.
+
+### Meridian
+
+The normal Blender builder makes the puzzle and bakes its twelve turns. The plates use a separate signed distance map of the shore. Made with [Natural Earth](https://www.naturalearthdata.com/about/terms-of-use/) public domain data. The map ships in `engine/src/sculptures/coast.r8`, so playback and builds work offline.
+
+To check the map, save the [1:110m land polygons](https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_110m_land.geojson) under `.tools/`. Run `python3 script/sculpture/specials/coast.py .tools/ne_110m_land.geojson` from the project root. The script checks the source digest before baking. Pass `--export` to replace the map.

@@ -52,6 +52,10 @@ fn specialCoverage(uv:vec2f)->f32 {
         let wick=sin(a.x+1.57*sin(a.y))+0.61*sin(3.27*a.y+2.9*sin(2.*a.x));
         let tear=seedAt(floor(uv*vec2f(444.,270.)));
         order=0.59+0.197*wick+0.27*q.y+0.119*(tear-0.5)-0.11*abs(q.x);
+    } else if code==10u {
+        // The balance rises above its reflection. Keep both trays
+        // visible through the middle of the handoff.
+        order=0.61*abs(q.y)+0.49*abs(q.x)+0.071*sin(4.73*q.x+phase);
     } else if code==7u {
         // Fan the feathers out of the lower binding.
         let fold=length(vec2f(0.719*q.x,uv.y-1.));
@@ -72,7 +76,11 @@ fn specialCoverage(uv:vec2f)->f32 {
     if s.special.w==1. {
         light=textureLoad(ink,vec2i(p.uv*vec2f(textureDimensions(ink))),0).rgb;
     } else {
-        light=specialGather(p.uv,px*0.28);
+        let radius=select(0.28,0.491,s.special.w==10.);
+        light=specialGather(p.uv,px*radius);
+    }
+    if s.special.w==10. {
+        light=maRiver(p.uv,light);
     }
     let near=textureSample(glow,linearClamp,p.uv).rgb;
     let far=textureSample(mist,linearClamp,p.uv).rgb;

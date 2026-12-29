@@ -2270,6 +2270,9 @@ fn reach(subjects: &[(usize, Option<Cue>)], isolate: bool) {
         for &(id, instrument) in subjects {
             assert!(id < WORLDS);
             for m in [&mut live, &mut mute] {
+                // A Special from the source performance would measure the
+                // same full-screen picture for every subject in this pair.
+                m.journey.special = None;
                 if let Some(cue) = instrument {
                     m.journey.instrument = cue;
                 }
@@ -2343,6 +2346,9 @@ fn instrument_geometry_duets() {
                 |m| {
                     m.update_from(&a.music);
                     let j = &mut m.journey;
+                    // Glasshouse can be in a Special at the Carillon pose.
+                    // Measure the selected instrument against the empty stage.
+                    j.special = None;
                     j.current = 14;
                     j.next = j.current;
                     j.descent = Default::default();
