@@ -2,7 +2,7 @@
 
 A psychedelic music visualizer for Mac and Windows. Each stereo channel draws its own trail of light. During continuous playback, you’ll see all 234 scenes before one repeats.
 
-**Download** · [Windows v2.10.0](https://github.com/psykadel/Psykadelia/releases/tag/v2.10.0) · [macOS v2.12.0](https://github.com/psykadel/Psykadelia/releases/tag/v2.12.0)
+**Download** · [Windows & macOS v2.12.0](https://github.com/psykadel/Psykadelia/releases/tag/v2.12.0)
 
 [![A singer shaping a ribbon of light, silver discs on a mountain lake, glowing loops between planets and a track cyclist](docs/screenshots.jpg)](docs/gallery.jpg)
 
