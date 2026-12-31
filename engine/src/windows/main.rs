@@ -797,6 +797,12 @@ impl App {
                     self.vr.set_look_for_headset(false);
                     return;
                 }
+                VK_N if !ctrl && self.vr.active() => {
+                    if msg.lParam.0 & (1 << 30) == 0 {
+                        self.vr.next_scene();
+                    }
+                    return;
+                }
                 VK_R if ctrl && self.vr.active() => {
                     self.vr.recenter();
                     return;

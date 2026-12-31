@@ -2,13 +2,11 @@
 // Music animates the instruments, never the view or horizon.
 struct Score {
     eye:vec4f, rotation:vec4f, fov:vec4f, pulse:vec4f, song:vec4f,
-    current:vec4f, following:vec4f, instrument:vec4f, special:vec4f,
-    bands:array<vec4f,128>,
+    world:vec4f, field:Resonance,
+    listener:vec4f, phrase:vec4f,
+    bands:array<vec4f,128>, history:array<vec4f,512>,
 }
 @group(0) @binding(0) var<uniform> s:Score;
-@group(0) @binding(1) var paint:texture_2d<f32>;
-@group(0) @binding(2) var silk:sampler;
-
 const tau = 6.2831853;
 struct V {
     @builtin(position) clip:vec4f,
@@ -25,67 +23,21 @@ fn hash(x:f32)->f32 {
     let k=fract(x*.1031);
     return fract(k*(k+33.33)*(k+k));
 }
-fn pigment(uv:vec2f)->vec3f {
-    return textureSampleLevel(paint,silk,uv,0.).rgb;
-}
-fn prism(h:f32)->vec3f {
-    let tint=.52+.48*cos(vec3f(.08,.42,.73)*tau+h*tau);
-    return tint*tint;
-}
-// Local coordinates along the tangent, vertical axis and inward normal.
-// Common endpoints keep the ribs attached through a phrase handoff.
-fn shape(a:vec4f, t:f32, phase:f32, amp:f32)->vec3f {
-    let arch=sin(t*3.141593);
-    let k=t*tau;
-    let r=phase*a.z+tau*a.y;
-    let p=k+r;
-    switch u32(a.x) {
-        case 0u: { return vec3f(.53*sin(p), .55*cos(k),1.3*arch+.35*cos(r)); }
-        case 1u: { return vec3f(1.4*sin(k),.76*cos(k)+.38*sin(r),.46*cos(p)); }
-        case 2u: { return vec3f(.11*sin(p*3.),2.*t-.72+.54*cos(r),.42*arch); }
-        case 3u: { return vec3f(.57*sin(2.*k+r),.65*cos(2.*k+r),.91*sin(p)); }
-        case 4u: { return vec3f(t-.5,.7*sin(p)+.4*cos(k),.9*cos(p)); }
-        case 5u: { return vec3f(2.3*(t-.5),.33*sin(r)+.27*sin(k),.4*cos(p)); }
-        case 6u: { return vec3f(.53*(2.*t-1.),1.-abs(2.*t-1.)+.32*sin(r),.33*sin(3.*k)); }
-        case 7u: { return vec3f(.36*sin(4.*k+r),arch*cos(r),.48*cos(3.*k+r)); }
-        case 8u: { return vec3f(.17*sin(p),.3*sin(r)+amp*.36*sin(k*3.),1.75*(t-.5)); }
-        case 9u: { return vec3f(.32*sin(p),1.4*t-.6+.4*sin(r),.48*sin(3.*k+r)); }
-        case 10u:{ return vec3f(.68*abs(2.*t-1.),.82*sin(k)+.4*cos(r),.7*arch); }
-        default: { return vec3f(sin(k)*arch,.68*cos(p),.58*sin(2.*p)); }
-    }
-}
-// A closed surface with the same poles through every handoff. Longitude
-// counts are integral so the back of the sculpture has no seam.
-fn shell(form:vec4f, az:f32, lat:f32, phase:f32)->f32 {
-    let petals=cos(az*form.z+phase);
-    let lace=sin(lat*form.z+phase);
-    let folds=sin(az*3.+lat*5.+phase);
-    switch u32(form.x) {
-        case 0u: { return .28*petals-.26*cos(lat*4.); }
-        case 1u: { return .22*sin(lat*7.)+.12*folds; }
-        case 2u: { return .31*abs(petals)-.24*cos(lat*6.); }
-        case 3u: { return .27*folds+.19*lace; }
-        case 4u: { return .23*lace+.15*petals; }
-        case 5u: { return .29*abs(lace)+.12*cos(az*4.); }
-        case 6u: { return .25*abs(petals)+.24*abs(lace); }
-        case 7u: { return .32*petals*lace; }
-        case 8u: { return .31*petals+.09*folds; }
-        case 9u: { return .22*folds+.18*lace; }
-        case 10u:{ return .34*abs(folds)+.15*abs(petals); }
-        default: { return .32*cos(az*2.)-.24*cos(lat*5.); }
-    }
-}
 fn grid(id:u32,cols:u32,rows:u32)->vec2f {
-    let n=id%6u;
-    let x=select(0u,1u,n==1u || n==4u || n==5u);
-    let y=select(0u,1u,n==2u || n==3u || n==5u);
-    return vec2f(f32((id/6u)%cols+x)/f32(cols),f32(id/(cols*6u)+y)/f32(rows));
+    let stride=cols+1u;
+    return vec2f(f32(id%stride)/f32(cols),f32(id/stride)/f32(rows));
+}
+
+
+fn radial(a:f32)->vec3f {return vec3f(sin(a),0.,-cos(a));}
+const up=vec3f(0.,1.,0.);
+fn ink(t:f32)->vec3f {
+    return concertColour(s.field,t);
 }
 
 @vertex fn vertex(@builtin(vertex_index) id:u32,@builtin(instance_index) instance:u32)->V {
     var o:V;
     let time=s.pulse.x;
-    let motion=s.pulse.w;
     let f=s.fov;
     if instance==0u {
         let q=vec2f(f32((id<<1u)&2u),f32(id&2u));
@@ -93,175 +45,254 @@ fn grid(id:u32,cols:u32,rows:u32)->vec2f {
         o.point=rotate(s.rotation,vec3f(mix(f.xz,f.yw,q),-1.));
         return o;
     }
+    let world=u32(s.world.x);
     var p:vec3f;
-    if instance==1u {
-        // The live pigment becomes a scalloped, concave relief. Fine
-        // changes in luminance affect light more than physical depth.
-        let uv=grid(id,144u,88u);
-        let q=uv*2.-1.;
-        let c=pigment(uv);
-        let lift=dot(c,vec3f(.22,.65,.13));
-        let theta=q.x*1.15;
-        let d=4.58-.59*lift+.36*q.y*q.y+.16*cos(5.*theta)*cos(q.y*4.);
-        p=vec3f(d*sin(theta),-q.y*3.05,-d*cos(theta));
-        o.uv=uv;
+    if instance<=24u {
+        // Structural layers are anchored in the room. Only their surface
+        // patterns, narrow fringes and reflected notes move with the music.
         o.role=1u;
-    } else if instance<146u {
-        let solo=instance>=130u;
-        let n=select(instance-2u,instance-130u,solo);
-        let uv=grid(id,select(28u,80u,solo),6u);
+        let uv=grid(id,96u,6u);
+        let k=f32(instance-1u);
         let u=uv.x;
-        let span=select(f32(n)/128.,u,solo);
-        let band=s.bands[min(u32(128.*span),127u)];
-        let amp=min(band.x+.22*band.w,1.);
-        let wave=band.y*.25*motion;
-        let corner=select(1.,-1.,(n&1u)==1u);
-        let stripe=f32(n%8u);
-        let phase=select(tau*span,(u-.5)*2.52+select(0.,3.141593,n>=8u),solo);
-        let radial=vec3f(sin(phase),0.,-cos(phase));
-        let side=vec3f(cos(phase),0.,sin(phase));
-        let bend=phase+time*.078;
-        var point=mix(shape(s.current,u,bend,amp),shape(s.following,u,bend,amp),s.following.w);
-        if solo {
-            let fresh=shape(vec4f(4.,.2,4.,0.),u,phase+.14*stripe+time*.08,amp);
-            let lead=shape(s.instrument,u,bend+.14*stripe,amp);
-            point=mix(fresh,lead,s.instrument.w);
+        let v=uv.y*2.-1.;
+        let a=fract(u)*tau;
+        let arc=radial(a);
+        let side=select(-1.,1.,instance%2u==0u);
+        let band=s.bands[tunnelBin(u32(round(256.*u)))];
+        let level=band.x+.33*band.z;
+        var tint=k*.086+u;
+        var gain=1.;
+        switch world {
+            case 0u: {
+                // Undulating mantle fins. A pair of tidal shelves on each
+                // side of the water column, striated like the cuttlefish.
+                let i=floor(k*.5);
+                let w=sin(3.*a+i*.61+.18*time)+.38*sin(8.*a+i*.77-.29*time);
+                let r=4.8+.86*i+.51*w+v*.29;
+                let y=side*(2.84+.22*i+.37*w+.24*cos(5.*a)+.075*level);
+                p=arc*r+up*(y+.047*v);
+                tint=.38+.33*cos(2.*a+i*.31);
+                gain=.8;
+            }
+            case 1u: {
+                // Gilded bands continue the nested wheels around the listener.
+                let axis=radial(k*.2617994);
+                let bank=1.11*cos(k*2.13);
+                let pole=up*cos(bank)+cross(axis,up)*sin(bank);
+                let theta=a+.19*k;
+                let ring=axis*cos(theta)+pole*sin(theta);
+                let width=select(.064,.25,instance%3u==0u);
+                p=ring*(6.+.137*k+.05*cos(theta*12.))+cross(axis,pole)*v*width;
+                p+=up*(.68*sin(k*3.7))+cross(axis,pole)*1.8;
+                tint=.09+.041*sin(theta*9.)+.47*floor(fract(k*.5)*2.);
+                gain=.65;
+            }
+            case 2u: {
+                // Long fluted cloud banks ringing the valley at different depths.
+                let w=sin(3.*a+k*.38)+.48*cos(7.*a+.27*k)+.15*sin(11.*a-k);
+                let r=4.+k*.67+v*.42;
+                p=arc*r+up*(-2.4+.082*k+.72*w+.11*v+.07*sin(a*16.+.37*time));
+                tint=.061*k;
+                gain=.51;
+            }
+            case 3u: {
+                // Cloisonné feathers radiate from the solar disk and sweep
+                // over the viewer. The longitudinal rib remains still.
+                let b=k*tau/24.;
+                let wing=vec3f(cos(b),sin(b),0.);
+                let radius=1.55+5.7*sin(u*3.141593);
+                let barb=sin(3.141593*u)*(.49+.26*cos(b*6.));
+                p=wing*radius+cross(wing,vec3f(0.,0.,1.))*v*barb;
+                p.z=-7.+14.*u+.13*v*v;
+                tint=.33+.18*cos(6.*b)+.12*sin(15.*u);
+            }
+            default: {
+                // Banked oval rails below, repeated stadium ribs above.
+                if instance<=14u {
+                    let lane=(k-5.+v*.5)*.237;
+                    p=arc*(4.18+lane)*vec3f(1.6,1.,1.)+up*(-1.015+.075*lane*lane+.04*lane);
+                    gain=1.34;
+                } else {
+                    let angle=(u-.5)*3.94;
+                    p=vec3f(6.5*sin(angle),5.*cos(angle),1.9*(k-18.5)+v*.098);
+                }
+                tint=.47+.44*cos(k*.76);
+            }
         }
-        point=mix(point,shape(s.special,u,bend+.12*stripe,amp),s.special.w);
-        let sweep=sin(u*3.141593);
-        let edge=uv.y*tau;
-        var width=(.022+.062*sweep+.03*amp*motion)*(.68+.58*hash(f32(n)));
-        var dist=6.65+1.1*cos(phase*7.)-point.z;
-        var height=corner*(1.64+1.7*u+point.y+.18*amp*motion);
-        var lateral=point.x+wave;
-        if solo {
-            dist=2.64+.115*stripe-.23*point.z;
-            height=-1.15-.085*stripe+.29*point.y+(.08+.47*motion)*amp+.15*wave;
-            lateral=.16*point.x;
-            width=(.009+.012*amp)*sweep;
+        o.uv=uv;
+        let light=concertLight(s.field,p);
+        o.aura=vec4f(ink(tint)+light*.53,gain*(.62+.48*level));
+    } else if instance==25u {
+        o=tunnelVertex(id);
+        p=o.point;
+    } else if instance<=27u {
+        o=spectrumLip(id,instance==27u);
+        p=o.point;
+    } else if instance>=4300u && instance<5000u {
+        if instance<4400u {
+            o=canopy(id,instance-4300u);
+        } else {
+            o=nearNotes(id,instance-4400u);
         }
-        p=radial*(dist+width*cos(edge))+side*lateral;
-        p.y=height+width*sin(edge);
-        let tint=pigment(vec2f(.08+.84*span,.3+.4*hash(f32(n))));
-        let colour=prism(.64+stripe*.038+span*.19+.077*cos(time*.1)+.12*band.y);
-        o.aura=vec4f(.47*tint+.59*colour,amp+.25*band.z);
-        o.uv=uv;
-        o.role=select(2u,3u,solo);
-    } else if instance>=2194u {
-        let n=instance-2194u;
-        let uv=grid(id,72u,40u);
-        let az=uv.x*tau;
-        let lat=(uv.y-.5)*3.141593;
-        let phase=f32(n)*1.7+.11*time;
-        let a=1.36+f32(n)*.89;
-        let radial=vec3f(sin(a),0.,-cos(a));
-        let tangent=vec3f(cos(a),0.,sin(a));
-        let up=vec3f(0.,1.,0.);
-        let pole=n>=5u;
-        let fixed=select(5.55*radial+up*(.32+.38*sin(3.*a)),select(6.7,-6.7,n==6u)*up,pole);
-        let band=s.bands[(n*19u+9u)%128u];
-        var form=mix(shell(s.current,az,lat,phase),shell(s.following,az,lat,phase),s.following.w);
-        form=mix(form,shell(s.instrument,az,lat,phase),s.instrument.w);
-        form=mix(form,shell(s.special,az,lat,phase),s.special.w);
-        let size=select(1.23,2.52,pole)*(1.+.055*band.x*motion+cos(lat)*form);
-        let normal=cos(lat)*(cos(az)*tangent+sin(az)*up)-sin(lat)*radial;
-        let flower=cos(lat)*(cos(az)*tangent+sin(az)*radial)+sin(lat)*up;
-        p=fixed+select(normal,flower,pole)*size;
-        let spectrum=prism(.53+.04*f32(n)+.14*sin(lat*2.+phase)+.05*s.song.x);
-        let dye=pigment(vec2f(.5+.44*cos(az)*cos(lat),.5+.44*sin(az)*cos(lat)));
-        o.aura=vec4f(.41*dye+.71*spectrum,band.x+.28*band.z);
-        o.uv=uv;
-        o.role=select(5u,6u,n==2u);
+        p=o.point;
+    } else if instance>=1600u {
+        o=spaceVertex(id,instance);
+        p=o.point;
     } else {
-        let n=f32(instance-146u);
-        let uv=grid(id,1u,1u)*2.-1.;
-        let a=hash(n)*tau;
-        let height=hash(n+37.)*2.-1.;
-        let band=s.bands[instance%128u];
-        let lift=sin(.19*time+n)*.035+band.x*.028*motion;
-        let r=3.+10.*hash(n+11.);
-        let dir=vec3f(cos(a)*sqrt(1.-height*height),height,sin(a)*sqrt(1.-height*height));
-        p=dir*r+vec3f(0.,lift,0.);
-        p+=rotate(s.rotation,vec3f(uv*(.025+.039*hash(3.*n)),0.));
-        o.aura=vec4f(prism(.56+.45*hash(4.*n)),band.w);
+        // Optional slow local flow. Wrap in the dark, leave the middle
+        // clear and never move the frame of reference with the particles.
+        o.role=3u;
+        let uv=2.*grid(id,1u,1u)-1.;
+        let k=f32(instance);
+        let l=hash(k+19.);
+        let travel=s.world.w*(.065+.082*l);
+        let x=(hash(k+7.)-.5)*18.;
+        let y=fract(hash(k+41.)+travel*.049)*12.-6.;
+        let z=fract(hash(k+83.)+travel*.054)*18.-9.;
+        let center=vec3f(x,y,z);
+        let radius=length(center);
+        let window=smoothstep(1.65,3.4,radius)*(1.-smoothstep(5.9,9.,radius))*(1.-smoothstep(5.,6.,abs(y)));
+        let level=s.bands[instance%128u].x;
+        let wave=concertWave(s.field,center);
+        let size=(.025+.062*l*l)*(.91+.35*level+.49*wave);
+        // Orient each sprite to the centre of the room, identical for both eyes.
+        let axis=normalize(vec3f(z+.00001,0.,-x));
+        let vertical=normalize(cross(center,axis));
+        p=center+size*(uv.x*axis+uv.y*vertical);
+        o.aura=vec4f(ink(l)+.13+.58*concertLight(s.field,center),
+            window*(.36+.38*l+.38*level+.42*wave));
         o.uv=uv;
-        o.role=4u;
     }
-    o.point=p;
-    let v=rotate(vec4f(-s.rotation.xyz,s.rotation.w),p-s.eye.xyz);
+    o.point=p-s.eye.xyz;
+    let q=s.rotation;
+    let v=rotate(vec4f(-q.xyz,q.w),o.point);
     let z=-v.z;
-    let ndc=(2.*v.xy-z*(f.yw+f.xz))/(f.yw-f.xz);
-    o.clip=vec4f(ndc,(z-.08)*1.002,z);
+    let xy=(2.*v.xy-z*(f.yw+f.xz))/(f.yw-f.xz);
+    o.clip=vec4f(xy,concertDepth(z),z);
     return o;
 }
 
-// Seamless celestial curtains and a stationary, level pool underfoot.
-fn sky(ray:vec3f)->vec3f {
-    let d=normalize(ray);
-    let t=s.pulse.x*.08;
-    let knots=sin(d.x*8.+sin(d.z*7.+t)+t);
-    let haze=sin(d.z*6.+knots*2.-t);
-    let arc=d.y-.27-.095*knots-.13*haze;
-    let aurora=.24/(1.+arc*arc*23.)+.12/(1.+arc*arc*550.);
-    let thread=.52+.48*cos(65.*d.x+71.*d.z+6.*knots+4.*haze);
-    let spray=sin(11.*knots+13.*haze+28.*d.y);
-    let veil=cos(21.*d.y+5.*knots+3.*haze+1.3*spray);
-    let crown=pow(max(0.,1.-abs(veil)),4.);
-    let ink=pigment(vec2f(.5+.45*d.x,.52-.41*d.y));
-    let nebula=mix(vec3f(.09,.38,.88),vec3f(.84,.13,.54),.5+.5*haze);
-    var col=vec3f(.014,.008,.047)+(.44*ink+nebula)*(.04+aurora*(.43+.34*thread+.53*crown));
-    if d.y < -.02 && s.eye.y > -1.55 {
-        let hit=s.eye.xz+d.xz*((-1.65-s.eye.y)/d.y);
-        let r=length(hit);
-        let rings=abs(fract(r*.62)-.5);
-        let water=.06+.17/(1.+rings*rings*870.)+.12/(1.+abs(r-2.6)*12.);
-        let ripples=sin(14.*r+knots*2.+haze);
-        col+=(water+.031*ripples+.03)*nebula*smoothstep(.025,.3,-d.y);
+// Evaluate clouds on a unit direction. No longitude seam, poles or
+// eye-relative screen coordinates, including directly overhead.
+fn cloud(p:vec3f)->f32{
+    var q=p;
+    var sum=0.;
+    var amp=.28;
+    for(var i=0;i<4;i++){
+        let g=sin(q)*cos(q.zxy);
+        sum+=amp*(g.x+g.y+g.z);
+        q=q.yzx*2.11+g.zxy*.73+vec3f(3.5,1.9,4.3);
+        amp*=.54;
     }
-    return col;
+    return sum*.64+.5;
+}
+fn streak(x:f32,width:f32)->f32{
+    let a=x/width;
+    return 1./(1.+a*a);
+}
+fn sky(d:vec3f)->vec3f{
+    let t=s.pulse.x*.043;
+    let bass=s.pulse.y;
+    let noise=cloud(d*3.8+vec3f(.1,t,0.));
+    let mist=cloud(d*vec3f(5.,13.,5.)+noise*2.3);
+    let halo=length(d.xy);
+    let edge=streak(mist+noise*.26-.71,.036);
+    let az=atan2(d.x+.00001,-d.z);
+    let a=atan2(d.y+.00001,d.x);
+    let veil=.34+.8*noise*noise;
+    var c=vec3f(.018,.024,.082);
+    switch u32(s.world.x) {
+        case 0u: {
+            let caustic=streak(noise+.18*mist-.63,.026);
+            let shaft=streak(sin(12.*az+3.*noise),.35)*smoothstep(-.67,.91,d.y);
+            let cell=.17+.21*d.y+.21*mist+.23*shaft*length(d.xz);
+            c+=vec3f(.017,.58,.69)*cell*veil;
+            c+=vec3f(.27,.92,.92)*caustic*max(0.,d.y)*(.23+.09*bass);
+            c+=vec3f(.43,.058,.37)*edge*mist*.42;
+        }
+        case 1u: {
+            let ray=sin(12.*a+2.6*mist+t);
+            let fire=streak(halo-.66-.11*ray,.19);
+            c+=mix(vec3f(.17,.08,.58),vec3f(.95,.21,.06),noise)*(.17+.7*fire+.32*edge)*veil;
+            c+=vec3f(.82,.47,.13)*streak(ray,.19)*fire*(.26+.17*bass)*halo;
+        }
+        case 2u: {
+            let haze=streak(d.y+.09,.43);
+            let sun=streak(length(d-vec3f(.58,.14,-.8)),.22);
+            let bank=smoothstep(-.19,.21,mist-.41+.46*d.y);
+            c+=mix(vec3f(.14,.28,.6),vec3f(.96,.22,.39),haze)*(.07+.68*bank)*veil;
+            c+=vec3f(1.,.69,.33)*(.73*sun+.15*edge+.3*mist*haze);
+        }
+        case 3u: {
+            let flare=streak(halo-.41,.17);
+            let disc=streak(halo-.41,.009)+.54*streak(halo-.45,.004);
+            let rays=.51+.49*cos(48.*a+noise*1.7);
+            c+=vec3f(.02,.53,.55)*(.22+.36*edge)*veil;
+            c+=vec3f(.97,.52,.09)*(.59*disc+flare*(.13+.57*rays*halo)+.24*mist*mist);
+        }
+        case 5u: {
+            let line=streak(mist+.17*noise-.67,.04);
+            c=vec3f(.008,.006,.029)+vec3f(.12,.037,.31)*(.16+edge*.34+mist*noise*.71);
+            c+=vec3f(.08,.32,.44)*line*veil*.29;
+        }
+        default: {
+            let bank=d.y+.13*sin(az*2.);
+            let lamp=streak(sin(az*8.),.16)*streak(bank-.46,.054);
+            let tiers=streak(sin(bank*48.),.21)*streak(bank,.13);
+            c+=ink(bank+.33)*(.28*tiers+.46*streak(bank+.11,.018)+.15*mist*mist);
+            c+=vec3f(.34,.71,1.)*(lamp+.21*edge*veil+.19*streak(bank-.46,.17));
+        }
+    }
+    return c/(.86+.46*c);
 }
 
 @fragment fn light(o:V)->@location(0) vec4f {
-    var colour:vec3f;
-    var opacity=1.;
-    let dist=length(o.point-s.eye.xyz);
-    let edge=smoothstep(.85,1.65,dist);
-    if o.role==0u {
-        colour=sky(o.point);
-    } else if o.role==1u {
-        let q=o.uv*2.-1.;
-        let a=q*q;
-        let iris=dot(a,a)+.09*sin(q.x*8.)*cos(q.y*7.);
-        opacity=(1.-smoothstep(.39,1.,iris))*edge;
-        colour=pigment(o.uv)*.94;
-    } else if o.role>=5u {
-        let n=normalize(cross(dpdx(o.point),dpdy(o.point)));
-        let angle=abs(dot(n,normalize(o.point-s.eye.xyz)));
-        let glaze=pow(1.-angle,2.);
-        let uv=o.uv*tau;
-        let filigree=sin(9.*uv.x+2.*sin(6.*uv.y+s.pulse.x*.21));
-        let cells=abs(cos(8.*uv.y+filigree)*sin(9.*uv.x));
-        let wire=.018/(.018+cells*cells);
-        let hot=pow(max(0.,1.-cells),8.);
-        let glint=pow(abs(dot(n,normalize(vec3f(.59,.68,.74)))),14.);
-        colour=o.aura.rgb*(.16+.32*angle+.68*glaze+.42*wire+.31*o.aura.w);
-        let glimmer=.39*glint+.24*hot+.29*glaze;
-        colour+=glimmer*vec3f(.89,.92,1.);
-        // The rear lantern dissolves when a rigged mesh takes its place.
-        opacity=edge*select(1.,1.-smoothstep(0.,.72,s.song.w),o.role==6u);
-    } else if o.role==4u {
-        let r=dot(o.uv,o.uv);
-        opacity=(1.-smoothstep(.02,1.,r))*edge;
-        colour=(.46+o.aura.rgb)*(.72+.45*o.aura.w)/(1.+10.*r);
-    } else {
-        let rim=abs(cos(o.uv.y*tau));
-        let filament=pow(rim,10.);
-        let shine=pow(.5+.5*cos(12.57*o.uv.y+o.uv.x*8.+s.pulse.x*.35),9.);
-        colour=o.aura.rgb*(.27+.48*rim+.36*o.aura.w)+(.43*filament+.24*shine)*(.48+o.aura.rgb);
-        opacity=edge*select(.87,.96,o.role==3u);
+    let fade=s.eye.w;
+    if o.role==0u {return vec4f(sky(normalize(o.point))*fade,1.);}
+    let distance=length(o.point);
+    let gain=o.aura.w*smoothstep(.97,1.8,distance);
+    let uv=o.uv;
+    let v=abs(uv.y*2.-1.);
+    if o.role==9u {return canopyLight(o,gain);}
+    if o.role>=5u {return spaceLight(o,gain);}
+    if o.role==1u {
+        let phase=uv.x*tau*24.;
+        let detail=1.-smoothstep(.13,.6,fwidth(phase));
+        let enamel=streak(v-.83,.067)+.54*streak(v,.086);
+        let glint=streak(abs(cos(phase))-v,.13)*detail;
+        let thread=.27+.27*cos(phase*2.+s.pulse.x*.46);
+        let sheen=.13+.19*enamel+.35*glint+.31*thread*detail;
+        if s.world.x==0. {
+            let wake=streak(v-.57-.22*sin(phase*.5+s.pulse.x*.67),.08);
+            let scales=.5+.5*cos(phase*2.+v*4.);
+            let c=o.aura.rgb*gain*(.17+.51*wake+.21*scales*detail);
+            return vec4f(fade*c,.37+.28*wake);
+        }
+        if s.world.x==2. {
+            let gold=streak(v-.22,.14);
+            let c=o.aura.rgb*gain*(.51+.29*gold+.18*cos(phase*.25+v));
+            return vec4f(fade*c,.35+.23*gold);
+        }
+        if s.world.x==4. {
+            let stripe=streak(v-.79,.14);
+            let light=streak(sin(phase),.21)*detail;
+            let c=o.aura.rgb*gain*(.12+.61*stripe+.23*light);
+            return vec4f(fade*c,.88);
+        }
+        let c=o.aura.rgb*sheen*gain+vec3f(.12*glint*enamel);
+        return vec4f(fade*c,clamp(.38+enamel*.32+glint*.39,0.,1.));
     }
-    if opacity<.005 { discard; }
-    // Soft highlight shoulder, including on sudden percussion attacks.
-    colour=colour/(1.+.26*colour*colour);
-    return vec4f(colour*s.eye.w,opacity);
+    if o.role==2u {
+        return tunnelLight(o,gain);
+    }
+    if o.role==4u {
+        let core=streak(uv.y-.24,.104);
+        let silk=streak(uv.y-.38,.28);
+        let threads=filament(uv.x*128.,.095)*smoothstep(.28,.67,uv.y);
+        let trace=.67*core+.23*silk+.23*threads;
+        return vec4f(fade*(o.aura.rgb+vec3f(.35*core)),gain*trace);
+    }
+    let r=length(uv);
+    let pin=(1.-smoothstep(.03,1.,r))*(.18+.82*streak(r,.19));
+    return vec4f(fade*o.aura.rgb,pin*gain);
 }

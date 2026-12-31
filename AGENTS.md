@@ -7,6 +7,7 @@
 
 ## Development
 
+- Get explicit user approval before adding keyboard shortcuts or menu options.
 - Work on main. Commit or push only when explicitly requested. Invoking `$kbb-go` to ship includes committing and pushing the reviewed release changes to main.
 - Keep the README short. Whenever the visuals change, refresh the screenshots with the current renderer and synthetic audio. Check the gallery and musical comparisons too. Keep links relative and verify them against files included in Git.
 - Run builds and verification locally. Do not add GitHub Actions workflows for these checks.

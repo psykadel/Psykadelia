@@ -1,29 +1,21 @@
 {
-  "context": "Windows Immersion · Silent simulation with forced cues and head turns. Switch eyes to inspect parallax. Actual playback follows your head and the music.",
+  "context": "Windows Immersion · First pass through the VR demo. Silent six-second excerpts with simulated head turns and seated leans. Synthetic audio drives the visuals. In the headset, each scene lasts about half a minute and the spectroscopes change partners on each pass.",
   "stereo": true,
   "reels": [
     {
-      "file": "0.mp4", "title": "Scenes in orbit", "song": "Silent stereo study",
+      "file": "0.mp4", "title": "Sea, orbits and sky", "song": "Gentle Drift off",
       "tracks": [
-        {"name": "Theia", "subject": "Planetary light", "start": 0, "cover": 0.32, "cue": "Compare the nearby spectrum with the distant planet as you switch eyes"},
-        {"name": "Karst", "subject": "A mountain lake", "start": 4, "cover": 0.32, "cue": "Follow the tree toward the rim as the simulated gaze turns"},
-        {"name": "Velodrome", "subject": "A cyclist under blue lights", "start": 8, "cover": 0.32, "cue": "Look past the cyclist for the illuminated sculpture at the side"}
+        {"name":"Sepia","subject":"Ocean · 32 spectral wave fronts","start":0,"cue":"Follow the wave crests past the cuttlefish to the distant breakers"},
+        {"name":"Ophanim","subject":"Orrery · Seven planes of luminous beads","start":6,"cue":"Watch the dots swell along separate tilted orbits around the gilded wheels"},
+        {"name":"Aerostat","subject":"Aurora · Suspended curtains of light","start":12,"cue":"Look above the balloons as notes draw the edge of the aurora down toward the valley"}
       ]
     },
     {
-      "file": "1.mp4", "title": "The spectrum", "song": "Silent stereo study",
+      "file": "1.mp4", "title": "Architecture and sand", "song": "Gentle Drift on",
       "tracks": [
-        {"name": "Tide", "subject": "Spectral waves", "start": 0, "cover": 0.32, "cue": "Follow the low notes lifting the foreground strands"},
-        {"name": "Quicksilver", "subject": "Liquid metal", "start": 4, "cover": 0.32, "cue": "Watch the silver discs respond to each bass pulse"},
-        {"name": "Oscillon", "subject": "Electric contours", "start": 8, "cover": 0.32, "cue": "Compare the bright traces with the curved filaments below"}
-      ]
-    },
-    {
-      "file": "2.mp4", "title": "Specials", "song": "Silent stereo study",
-      "tracks": [
-        {"name": "Augury", "start": 0, "cover": 0.32},
-        {"name": "Chladni", "start": 4, "cover": 0.32},
-        {"name": "Ligature", "start": 8, "cover": 0.32}
+        {"name":"Khepri","subject":"Vault · A hall of spectral pipes","start":0,"cue":"Trace the rising columns toward their gilded tips as the scarab opens its wings"},
+        {"name":"Velodrome","subject":"Tunnel · A 360° spectrum","start":6,"cue":"Watch light travel along individual fibres while the tunnel stays steady around you"},
+        {"name":"Chladni","subject":"Special · Resonating sand in space","start":12,"cue":"Look for clusters of sand separating in the foreground as the viewer leans toward them"}
       ]
     }
   ]

@@ -950,7 +950,6 @@ pub struct SpectralTide {
     reliefs: TextureView,
     targets: Option<Targets>,
     effects_ready: bool,
-    pub(crate) immersive: bool,
     #[cfg(test)]
     points: Buffer,
     #[cfg(test)]
@@ -1223,9 +1222,12 @@ impl SpectralTide {
         Self::build(d, queue, || true).unwrap()
     }
 
-    // VR can put the compiler workers to sleep between jobs without
-    // interrupting an in-flight driver call. Desktop builds always proceed.
-    pub(crate) fn build(d: &Device, queue: &Queue, ready: impl Fn() -> bool + Sync) -> Option<Self> {
+    // Check for cancellation between jobs without interrupting an in-flight driver call.
+    pub(crate) fn build(
+        d: &Device,
+        queue: &Queue,
+        ready: impl Fn() -> bool + Sync,
+    ) -> Option<Self> {
         let hdr = if d.features().contains(Features::RG11B10UFLOAT_RENDERABLE) {
             TextureFormat::Rg11b10Ufloat
         } else {
@@ -1260,24 +1262,7 @@ impl SpectralTide {
             None,
         );
         let compose = pipeline(d, &stages, "lensPlane", "finish", FORMAT, false, None);
-        let scene = d.create_buffer(&BufferDescriptor {
-            label: Some("Scene"),
-            size: std::mem::size_of::<Scene>() as u64,
-            usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST | BufferUsages::INDIRECT,
-            mapped_at_creation: false,
-        });
-        let music = d.create_buffer(&BufferDescriptor {
-            label: Some("Spectra"),
-            size: ATLAS_BYTES,
-            usage: if cfg!(test) {
-                BufferUsages::STORAGE | BufferUsages::COPY_DST | BufferUsages::COPY_SRC
-            } else {
-                BufferUsages::STORAGE | BufferUsages::COPY_DST
-            },
-            mapped_at_creation: false,
-        });
-        // Bind the stride once. Only the clock and the music change per frame.
-        queue.write_buffer(&music, GAIT_OFFSET, GAIT);
+        let (scene, music) = score_buffers(d, queue);
         let sampler = d.create_sampler(&SamplerDescriptor {
             mag_filter: FilterMode::Linear,
             min_filter: FilterMode::Linear,
@@ -1540,7 +1525,6 @@ impl SpectralTide {
             reliefs,
             targets: None,
             effects_ready: false,
-            immersive: false,
             #[cfg(test)]
             points,
             #[cfg(test)]
@@ -1551,28 +1535,6 @@ impl SpectralTide {
             isolate_instrument: false,
         })
     }
-    // Pack the live edge and each historical row in the same format as
-    // AtlasRow. A single mapped transfer covers any contiguous range.
-    fn upload_rows(&self, q: &Queue, m: &Music, rows: std::ops::Range<usize>) {
-        let offset = (rows.start * ROW_BYTES) as u64;
-        let size = BufferSize::new((rows.len() * ROW_BYTES) as u64).unwrap();
-        let mut transfer = q
-            .write_buffer_with(&self.music, offset, size)
-            .expect("music atlas upload");
-        for (i, dst) in rows.zip(transfer.chunks_exact_mut(ROW_BYTES)) {
-            let (level, detail) = if i == 0 {
-                (&m.edge, &m.detail)
-            } else {
-                (&m.history[i - 1], &m.retained[i - 1])
-            };
-            let (values, rest) = dst.split_at_mut(BANDS * 4);
-            let (packed, pitch) = rest.split_at_mut(BANDS * 4);
-            values.copy_from_slice(bytemuck::cast_slice(level));
-            packed.copy_from_slice(bytemuck::cast_slice(detail));
-            pitch.copy_from_slice(bytemuck::cast_slice(&m.pitch_track[i]));
-        }
-    }
-
     /// Test-only probe of the exact vertices consumed by the final native
     /// triangle strip. Production never copies geometry back to the CPU.
     #[cfg(test)]
@@ -1853,6 +1815,193 @@ impl Plan {
     }
 }
 
+fn score_buffers(d: &Device, queue: &Queue) -> (Buffer, Buffer) {
+    let scene = d.create_buffer(&BufferDescriptor {
+        label: Some("Scene"),
+        size: std::mem::size_of::<Scene>() as u64,
+        usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST | BufferUsages::INDIRECT,
+        mapped_at_creation: false,
+    });
+    let music = d.create_buffer(&BufferDescriptor {
+        label: Some("Spectra"),
+        size: ATLAS_BYTES,
+        usage: if cfg!(test) {
+            BufferUsages::STORAGE | BufferUsages::COPY_DST | BufferUsages::COPY_SRC
+        } else {
+            BufferUsages::STORAGE | BufferUsages::COPY_DST
+        },
+        mapped_at_creation: false,
+    });
+    // Bind the stride once. Only the clock and the music change per frame.
+    queue.write_buffer(&music, GAIT_OFFSET, GAIT);
+    (scene, music)
+}
+// Pack the live edge and each historical row in the same format as
+// AtlasRow. A single mapped transfer covers any contiguous range.
+fn upload_rows(music: &Buffer, q: &Queue, m: &Music, rows: std::ops::Range<usize>) {
+    let offset = (rows.start * ROW_BYTES) as u64;
+    let size = BufferSize::new((rows.len() * ROW_BYTES) as u64).unwrap();
+    let mut transfer = q
+        .write_buffer_with(music, offset, size)
+        .expect("music atlas upload");
+    for (i, dst) in rows.zip(transfer.chunks_exact_mut(ROW_BYTES)) {
+        let (level, detail) = if i == 0 {
+            (&m.edge, &m.detail)
+        } else {
+            (&m.history[i - 1], &m.retained[i - 1])
+        };
+        let (values, rest) = dst.split_at_mut(BANDS * 4);
+        let (packed, pitch) = rest.split_at_mut(BANDS * 4);
+        values.copy_from_slice(bytemuck::cast_slice(level));
+        packed.copy_from_slice(bytemuck::cast_slice(detail));
+        pitch.copy_from_slice(bytemuck::cast_slice(&m.pitch_track[i]));
+    }
+}
+
+fn upload_history(music: &Buffer, q: &Queue, m: &Music, uploaded: &mut HistoryStamp) {
+    let [tail, head] = m.stamp.changes_since(*uploaded);
+    // Row zero always changes. Coalesce the beginning of the ring
+    // with it, including full uploads for arbitrary offline snapshots.
+    if tail.start == 0 {
+        upload_rows(music, q, m, 0..tail.end + 1);
+    } else {
+        upload_rows(music, q, m, 0..head.end + 1);
+        if !tail.is_empty() {
+            upload_rows(music, q, m, tail.start + 1..tail.end + 1);
+        }
+    }
+    *uploaded = m.stamp;
+}
+
+fn scene_snapshot(m: &Music, f: &Frame, room: RoomLight, targets: Option<&Targets>) -> Scene {
+    let (w, h) = (f.width, f.height);
+    let a = m.meter;
+    let s = f.style;
+    let activity = activity(m, f.time, s.motion);
+    let r = m.rhythm;
+    let j = m.journey;
+    let v = m.voice;
+    let h0 = m.harmony;
+    let motion = s.motion;
+    let form = active_form(m, s);
+    let (flight, mut camera) = if form[0] == form[1] {
+        ([0.; 4], [0.; 4])
+    } else {
+        j.flight.view(form[2], j.bridge[1])
+    };
+    let (clouds, particles) = cloud_draw(form);
+    let (strikes, plumes) = plume_draw(&j.movement.marks, motion);
+    let waves = waves::cues(m, s);
+    let solo = j.instrument.visible(motion, j.mix);
+    Scene {
+        framing: solo.frame(&j, w.max(1) as f32 / h.max(1) as f32, &mut camera),
+        solo: solo.uniform(targets.map_or(0., |t| t.clock.trace_step)),
+        clouds,
+        strikes,
+        plumes,
+        particles,
+        rig: match j.special {
+            Some(cue) if cue.kind == Special::Maat && cue.visible(motion) => maat::weigh(m),
+            _ => [0.; 4],
+        },
+        special: j.special.map_or([0.; 4], |cue| {
+            [
+                cue.amount,
+                cue.age,
+                cue.variation as f32,
+                specials::exposure(cue.kind),
+            ]
+        }),
+        view: [w as f32, h as f32, f.time, activity.drive],
+        spectrum: [a.bass, a.mid, a.treble, a.onset],
+        transport: [m.next as f32, m.fraction, a.energy, s.motion],
+        style: [s.curl, s.hue, s.bloom, s.trails],
+        balance: activity.balance,
+        path: activity.path,
+        timbre: activity.timbre,
+        passage: activity.passage,
+        rhythm: [r.sub, r.body, r.kick, r.snap],
+        rhythm2: [r.air, r.glitter, r.phase, r.lock],
+        stereo: [r.pan, r.width, r.pattern, r.turn],
+        orbit: [r.travel * motion, r.phrase * motion, r.life, r.bpm / 120.],
+        chapter: [backdrop(form[0]), backdrop(form[1]), form[2], form[3]],
+        form: [form[0], form[1], form[2], frame_fit(form, w, h)],
+        feeling: [j.pitch, j.warmth, j.arousal, j.bow],
+        rings: j.ripples,
+        weights: j.weights,
+        lead: [v.register, v.lead, v.presence, v.opening],
+        diction: [v.brilliance, v.articulation, v.breath, v.pan],
+        gesture: [v.vibrato, v.bend, v.phrase, m.pitch_track[0][0]],
+        poise: j.poise,
+        chord: [h0.quality, h0.tension, h0.change, h0.release],
+        tonality: [h0.tint[0], h0.tint[1], h0.tonal, j.unison * motion],
+        notes: bytemuck::cast(h0.chroma),
+        upper: bytemuck::cast(m.upper),
+        inks: crate::color::palette(m, motion >= 0.5),
+        silks: crate::color::spectrum(m, motion >= 0.5),
+        marks: j.movement.marks,
+        pressure: bass_pressure(m, motion, w, h),
+        side: j.movement.side,
+        glint: j.movement.glint,
+        pose: j.movement.pose,
+        tone: j.movement.tone,
+        dream: dream_cues(m, motion),
+        sheet: sheet_cues(m, motion),
+        wrap: wrap_cues(m, motion),
+        flight,
+        camera,
+        descent: j.descent.view(motion, r.life),
+        currents: targets.map_or([[0.; 4]; 3], |t| t.clock.cues),
+        waves,
+        memories: targets.map_or([0; 4], |t| t.memories),
+        room: if motion < 0.5 {
+            RoomLight::default()
+        } else {
+            room
+        },
+        wheel: if motion < 0.5 {
+            [0.; 4]
+        } else {
+            j.movement.wheel
+        },
+        kit: [
+            r.percussion[0],
+            r.percussion[1],
+            r.percussion[2],
+            r.groove.fill,
+        ],
+        sync: [
+            r.groove.certainty,
+            r.groove.beats as f32,
+            r.groove.swing,
+            r.groove.syncopation,
+        ],
+        dynamics: [
+            r.dynamics.level,
+            r.dynamics.swell,
+            r.dynamics.drop,
+            r.dynamics.confidence,
+        ],
+        climate: if motion < 0.5 { [0.; 4] } else { j.climate },
+        variant: if motion < 0.5 {
+            [0.; 4]
+        } else {
+            [
+                ((j.appearance[0] + u32::from(j.first_shape[0])) % 96) as f32,
+                ((j.appearance[1] + u32::from(j.first_shape[1])) % 96) as f32,
+                j.bridge[0],
+                j.bridge[1],
+            ]
+        },
+        melody: [
+            v.inflection.register,
+            v.inflection.direction,
+            v.inflection.emphasis,
+            v.inflection.release,
+        ],
+    }
+}
+
 impl Visual for SpectralTide {
     type Plan = Plan;
 
@@ -1886,148 +2035,19 @@ impl Visual for SpectralTide {
     }
 
     fn upload(&self, q: &Queue, m: &Music, f: &Frame, room: RoomLight) {
-        let (w, h) = (f.width, f.height);
-        let a = m.meter;
-        let s = f.style;
-        let activity = activity(m, f.time, s.motion);
-        let r = m.rhythm;
         let j = m.journey;
-        let v = m.voice;
-        let h0 = m.harmony;
-        let motion = s.motion;
-        let form = active_form(m, s);
-        let (flight, mut camera) = if form[0] == form[1] {
-            ([0.; 4], [0.; 4])
-        } else {
-            j.flight.view(form[2], j.bridge[1])
-        };
-        let (clouds, particles) = cloud_draw(form);
-        let (strikes, plumes) = plume_draw(&j.movement.marks, motion);
-        let waves = waves::cues(m, s);
+        let motion = f.style.motion;
+        let scene = scene_snapshot(m, f, room, self.targets.as_ref());
         #[cfg(test)]
-        let waves = if self.suppress_wave_overlay {
-            [0.; 4]
+        let scene = if self.suppress_wave_overlay {
+            Scene {
+                waves: [0.; 4],
+                ..scene
+            }
         } else {
-            waves
-        };
-        let solo = j.instrument.visible(motion, j.mix);
-        let scene = Scene {
-            framing: solo.frame(&j, w.max(1) as f32 / h.max(1) as f32, &mut camera),
-            solo: solo.uniform(self.targets.as_ref().map_or(0., |t| t.clock.trace_step)),
-            clouds,
-            strikes,
-            plumes,
-            particles,
-            rig: match j.special {
-                Some(cue) if cue.kind == Special::Maat && cue.visible(motion) => maat::weigh(m),
-                _ => [0.; 4],
-            },
-            special: j.special.map_or([0.; 4], |cue| {
-                [
-                    cue.amount,
-                    cue.age,
-                    cue.variation as f32,
-                    specials::exposure(cue.kind),
-                ]
-            }),
-            view: [w as f32, h as f32, f.time, activity.drive],
-            spectrum: [a.bass, a.mid, a.treble, a.onset],
-            transport: [m.next as f32, m.fraction, a.energy, s.motion],
-            style: [s.curl, s.hue, s.bloom, s.trails],
-            balance: activity.balance,
-            path: activity.path,
-            timbre: activity.timbre,
-            passage: activity.passage,
-            rhythm: [r.sub, r.body, r.kick, r.snap],
-            rhythm2: [r.air, r.glitter, r.phase, r.lock],
-            stereo: [r.pan, r.width, r.pattern, r.turn],
-            orbit: [r.travel * motion, r.phrase * motion, r.life, r.bpm / 120.],
-            chapter: [backdrop(form[0]), backdrop(form[1]), form[2], form[3]],
-            form: [form[0], form[1], form[2], frame_fit(form, w, h)],
-            feeling: [j.pitch, j.warmth, j.arousal, j.bow],
-            rings: j.ripples,
-            weights: j.weights,
-            lead: [v.register, v.lead, v.presence, v.opening],
-            diction: [v.brilliance, v.articulation, v.breath, v.pan],
-            gesture: [v.vibrato, v.bend, v.phrase, m.pitch_track[0][0]],
-            poise: j.poise,
-            chord: [h0.quality, h0.tension, h0.change, h0.release],
-            tonality: [h0.tint[0], h0.tint[1], h0.tonal, j.unison * motion],
-            notes: bytemuck::cast(h0.chroma),
-            upper: bytemuck::cast(m.upper),
-            inks: crate::color::palette(m, motion >= 0.5),
-            silks: crate::color::spectrum(m, motion >= 0.5),
-            marks: j.movement.marks,
-            pressure: bass_pressure(m, motion, w, h),
-            side: j.movement.side,
-            glint: j.movement.glint,
-            pose: j.movement.pose,
-            tone: j.movement.tone,
-            dream: dream_cues(m, motion),
-            sheet: sheet_cues(m, motion),
-            wrap: wrap_cues(m, motion),
-            flight,
-            camera,
-            descent: j.descent.view(motion, r.life),
-            currents: self.targets.as_ref().map_or([[0.; 4]; 3], |t| t.clock.cues),
-            waves,
-            memories: self.targets.as_ref().map_or([0; 4], |t| t.memories),
-            room: if motion < 0.5 {
-                RoomLight::default()
-            } else {
-                room
-            },
-            wheel: if motion < 0.5 {
-                [0.; 4]
-            } else {
-                j.movement.wheel
-            },
-            kit: [
-                r.percussion[0],
-                r.percussion[1],
-                r.percussion[2],
-                r.groove.fill,
-            ],
-            sync: [
-                r.groove.certainty,
-                r.groove.beats as f32,
-                r.groove.swing,
-                r.groove.syncopation,
-            ],
-            dynamics: [
-                r.dynamics.level,
-                r.dynamics.swell,
-                r.dynamics.drop,
-                r.dynamics.confidence,
-            ],
-            climate: if motion < 0.5 { [0.; 4] } else { j.climate },
-            variant: if motion < 0.5 {
-                [0.; 4]
-            } else {
-                [
-                    ((j.appearance[0] + u32::from(j.first_shape[0])) % 96) as f32,
-                    ((j.appearance[1] + u32::from(j.first_shape[1])) % 96) as f32,
-                    j.bridge[0],
-                    j.bridge[1],
-                ]
-            },
-            melody: [
-                v.inflection.register,
-                v.inflection.direction,
-                v.inflection.emphasis,
-                v.inflection.release,
-            ],
+            scene
         };
         let mut uploaded = self.uploaded.lock().unwrap();
-        // The installation stays fixed in LOCAL space. Keep desktop fly-throughs,
-        // camera kicks and bass lens distortion out of its pigment pass.
-        let mut scene = scene;
-        if self.immersive {
-            scene.camera = [0.; 4];
-            scene.flight = [0.; 4];
-            scene.descent = [0.; 4];
-            scene.pressure = [[0.; 4]; 3];
-        }
         q.write_buffer(&self.scene, 0, bytemuck::bytes_of(&scene));
         q.write_buffer(&self.music, WAVE_OFFSET, bytemuck::cast_slice(&m.waveform));
         if j.special
@@ -2059,18 +2079,7 @@ impl Visual for SpectralTide {
                 q.write_buffer(&self.music, RELIEF_OFFSET, bytemuck::cast_slice(&words));
             }
         }
-        let [tail, head] = m.stamp.changes_since(*uploaded);
-        // Row zero always changes. Coalesce the beginning of the ring
-        // with it, including full uploads for arbitrary offline snapshots.
-        if tail.start == 0 {
-            self.upload_rows(q, m, 0..tail.end + 1);
-        } else {
-            self.upload_rows(q, m, 0..head.end + 1);
-            if !tail.is_empty() {
-                self.upload_rows(q, m, tail.start + 1..tail.end + 1);
-            }
-        }
-        *uploaded = m.stamp;
+        upload_history(&self.music, q, m, &mut uploaded);
     }
 
     fn encode(&mut self, d: &Device, encoder: &mut CommandEncoder, f: &Frame, plan: Self::Plan) {

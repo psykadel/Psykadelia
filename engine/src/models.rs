@@ -77,8 +77,8 @@ pub(super) const ART: &[(u32, &[u8])] = &[
     (233, include_bytes!("sculptures/anabasis.mesh")),
 ];
 
-struct Mesh {
-    backdrop: u32,
+pub(super) struct Mesh {
+    pub(super) backdrop: u32,
     instances: u32,
     vertices: Buffer,
     indices: Buffer,
@@ -87,11 +87,14 @@ struct Mesh {
 
 impl Mesh {
     fn draw(&self, pass: &mut RenderPass<'_>) {
+        self.draw_copies(pass, 1);
+    }
+    pub(super) fn draw_copies(&self, pass: &mut RenderPass<'_>, copies: u32) {
         pass.set_vertex_buffer(0, self.vertices.slice(..));
         pass.set_index_buffer(self.indices.slice(..), IndexFormat::Uint16);
-        debug_assert!(self.instances <= super::MODEL_INSTANCES);
+        debug_assert!(self.instances * copies <= super::MODEL_INSTANCES);
         let base = self.backdrop * super::MODEL_INSTANCES;
-        pass.draw_indexed(0..self.count, 0, base..base + self.instances);
+        pass.draw_indexed(0..self.count, 0, base..base + self.instances * copies);
     }
 }
 
@@ -117,6 +120,41 @@ pub(super) fn decode(data: &[u8]) -> (&[u8], &[u8]) {
     (points, faces)
 }
 
+pub(super) fn meshes(d: &Device, include: impl Fn(u32) -> bool) -> Vec<Mesh> {
+    let buffer = |contents: &[u8], usage| {
+        d.create_buffer_init(&util::BufferInitDescriptor {
+            label: Some("Carving"),
+            usage,
+            contents,
+        })
+    };
+    ART.iter()
+        .filter(|&&(world, _)| include(world))
+        .map(|&(world, data)| {
+            let (points, faces) = decode(data);
+            Mesh {
+                backdrop: super::backdrop(world as f32) as u32,
+                instances: match world {
+                    55 => 8,
+                    71 => 12,
+                    94 => 672,
+                    103 => 12,
+                    121 => 23,
+                    128 => 2,
+                    135 => 3,
+                    220 => 4,
+                    223 => 8,
+                    226 => 3,
+                    _ => 1,
+                },
+                vertices: buffer(points, BufferUsages::VERTEX),
+                indices: buffer(faces, BufferUsages::INDEX),
+                count: (faces.len() / 2) as u32,
+            }
+        })
+        .collect()
+}
+
 impl Models {
     pub(super) fn new(
         d: &Device,
@@ -124,39 +162,7 @@ impl Models {
         scene: &Buffer,
         music: &Buffer,
     ) -> Self {
-        let buffer = |contents: &[u8], usage| {
-            d.create_buffer_init(&util::BufferInitDescriptor {
-                label: Some("Carving"),
-                usage,
-                contents,
-            })
-        };
-        let meshes = ART
-            .iter()
-            .map(|&(world, data)| {
-                let (points, faces) = decode(data);
-                Mesh {
-                    backdrop: super::backdrop(world as f32) as u32,
-                    instances: match world {
-                        55 => 8,
-                        71 => 12,
-                        94 => 672,
-                        103 => 12,
-                        121 => 23,
-                        128 => 2,
-                        135 => 3,
-                        220 => 4,
-                        223 => 8,
-                        226 => 3,
-                        _ => 1,
-                    },
-                    vertices: buffer(points, BufferUsages::VERTEX),
-                    indices: buffer(faces, BufferUsages::INDEX),
-                    count: (faces.len() / 2) as u32,
-                }
-            })
-            .collect();
-
+        let meshes = meshes(d, |_| true);
         let pipeline = d.create_render_pipeline(&RenderPipelineDescriptor {
             label: Some("Carved surfaces"),
             layout: None,
@@ -226,10 +232,11 @@ impl Models {
             target(COLOR, 1, 4, TextureUsages::empty()).create_view(&Default::default());
         let depth = target(DEPTH, 1, 4, TextureUsages::empty()).create_view(&Default::default());
         let pens = super::pipeline(d, stages, "drawSound", "silverInk", COLOR, true, None);
-        let path = buffer(
-            bytemuck::cast_slice(&attractor::trajectory()),
-            BufferUsages::STORAGE,
-        );
+        let path = d.create_buffer_init(&util::BufferInitDescriptor {
+            label: Some("Attractor"),
+            contents: bytemuck::cast_slice(&attractor::trajectory()),
+            usage: BufferUsages::STORAGE,
+        });
         let history = group(
             d,
             &pens,
@@ -249,13 +256,6 @@ impl Models {
             layers,
             depth,
             multisampled,
-        }
-    }
-
-    #[cfg(any(test, all(windows, feature = "windows-app")))]
-    pub(super) fn exhibit(&self, pass: &mut RenderPass<'_>, id: u32) {
-        if let Some(mesh) = self.meshes.iter().find(|mesh| mesh.backdrop == id) {
-            mesh.draw(pass);
         }
     }
 

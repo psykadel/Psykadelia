@@ -10,7 +10,7 @@ pub struct Renderer {
     pub device: Device,
     pub queue: Queue,
     pub visual: SpectralTide,
-    pub(crate) latest: Music,
+    latest: Music,
 }
 struct Target {
     surface: Option<Surface<'static>>,
@@ -133,22 +133,10 @@ impl Target {
 }
 
 impl Renderer {
-    #[cfg(all(windows, feature = "windows-app"))]
-    pub(crate) fn from_device(
-        device: Device,
-        queue: Queue,
-        ready: impl Fn() -> bool + Sync,
-    ) -> Option<Self> {
-        let visual = SpectralTide::build(&device, &queue, ready)?;
-        Some(
-            Target {
-                surface: None,
-                config: None,
-                device,
-                queue,
-            }
-            .attach(visual),
-        )
+    #[cfg(test)]
+    pub(crate) fn offscreen_device() -> (Device, Queue) {
+        let target = unsafe { Target::open(std::ptr::null_mut()).unwrap() };
+        (target.device, target.queue)
     }
     #[cfg(test)]
     pub unsafe fn new(layer: *mut c_void) -> Result<Self, String> {

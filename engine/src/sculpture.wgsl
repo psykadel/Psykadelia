@@ -168,8 +168,12 @@ fn enamel(color:vec3f)->vec4f{
 }
 
 fn carvedLight(x:CarvedCorner)->vec4f{
+    return carvedLightFrom(x,vec3f(0.,0.,4.));
+}
+
+fn carvedLightFrom(x:CarvedCorner,observer:vec3f)->vec4f{
     let n=normalize(x.normal);
-    let v=normalize(vec3f(0.,0.,4.)-x.pos);
+    let v=normalize(observer-x.pos);
     let r=reflect(-v,n);
     let rim=sq(1.-satur(dot(n,v)));
     // Some worlds light the entire surface themselves. Skip the shared

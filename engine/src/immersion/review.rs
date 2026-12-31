@@ -1,9 +1,5 @@
 use super::*;
-use crate::choreography::{
-    special::{self, Special},
-    spectroscope::{self, Design},
-    Journey,
-};
+use crate::renderer::Renderer;
 use std::{
     io::Write,
     process::{Command, Stdio},
@@ -31,14 +27,9 @@ fn dx12_first_frame() {
     ))
     .unwrap();
     let extent = [384, 336];
-    let mut stage = Stage::opening(
-        &device,
-        &queue,
-        TextureFormat::Rgba8Unorm,
-        extent,
-        [960, 600],
-    );
+    let mut stage = Stage::opening(&device, &queue, TextureFormat::Rgba8Unorm, extent);
     assert!(stage.artwork.is_none());
+    stage.sequence.arrival = 1.;
     let origin = Origin::centered(pair(0.));
     stage.stereo(pair(0.).map(|e| origin.relative(e)), 1., 1., 1., extent);
     let [left, right] = stage.eyes.each_ref().map(|t| stage.readback(t));
@@ -76,9 +67,7 @@ fn dx12_first_frame() {
         "{frames} opening frames while loading artwork in {:?}",
         start.elapsed()
     );
-    stage.paint(1., Style::default(), |r, f| {
-        r.draw(f, |_| {});
-    });
+    stage.arrival = 1.;
     stage.stereo(pair(0.).map(|e| origin.relative(e)), 1., 1., 1., extent);
     assert!(stage.readback(&stage.eyes[0]) != stage.readback(&stage.eyes[1]));
 }
@@ -110,11 +99,10 @@ fn recenter_is_level_and_preserves_ipd() {
 
 #[test]
 fn catalogue_and_shader() {
-    assert_eq!(
-        SCENES.len() + 1 + Design::ALTERNATES.len() + Special::ALL.len(),
-        345
-    );
-    let src = include_str!("garden.wgsl");
+    for w in &WORLDS {
+        assert!(gpu::gallery::has_sculpture(w.id));
+    }
+    let src = ROOM_SHADER;
     let module =
         naga::front::wgsl::parse_str(src).unwrap_or_else(|e| panic!("{}", e.emit_to_string(src)));
     naga::valid::Validator::new(
@@ -125,23 +113,51 @@ fn catalogue_and_shader() {
     .unwrap();
 }
 
+fn directions(origin: Origin) -> [[Eye; 2]; 6] {
+    use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI};
+    std::array::from_fn(|i| {
+        let yaw = [0., FRAC_PI_2, PI, -FRAC_PI_2, 0., 0.][i];
+        let mut eyes = pair(yaw).map(|e| origin.relative(e));
+        for (side, eye) in eyes.iter_mut().enumerate() {
+            // Exercise asymmetric frusta as well as the centred movie eyes.
+            let shift = if side == 0 { -0.084 } else { 0.084 };
+            eye.tangents = [-1.14 + shift, 1.14 + shift, -0.91, 1.04];
+            if i >= 4 {
+                let a = if i == 4 { FRAC_PI_4 } else { -FRAC_PI_4 };
+                eye.orientation = [a.sin(), 0., 0., a.cos()];
+            }
+        }
+        eyes
+    })
+}
+
 // Headless binocular inspection. No capture, live clock or output devices.
 #[test]
 #[ignore]
 fn stereo() {
     let root = std::env::var_os("STEREO_DIR").map(std::path::PathBuf::from);
     let extent = [384, 336];
-    let mut stage = Stage::new(
-        unsafe { Renderer::new(std::ptr::null_mut()).unwrap() },
-        gpu::FORMAT,
-        extent,
-        [512, 320],
-    );
+    let (device, queue) = Renderer::offscreen_device();
+    let mut stage = Stage::opening(&device, &queue, gpu::FORMAT, extent);
+    stage.artwork = Some(Box::new(
+        Artwork::new(
+            &device,
+            &queue,
+            &stage.uniforms,
+            gpu::FORMAT,
+            featured,
+            || true,
+        )
+        .unwrap(),
+    ));
     let mut analyzer = crate::Analyzer::new(48000.);
     let origin = Origin::centered(pair(0.));
-    let frames = if root.is_some() { 240 } else { 1 };
+    let frames = if root.is_some() { 360 } else { 1 };
+    stage.arrival = 1.;
+    stage.sequence.arrival = 1.;
     let mut sample = 0;
-    for reel in 0..3 {
+    let mut misses = Vec::new();
+    for reel in 0..2 {
         let mut movie = root.as_ref().map(|p| {
             std::fs::create_dir_all(p).unwrap();
             Command::new("ffmpeg")
@@ -182,8 +198,9 @@ fn stereo() {
                 .spawn()
                 .unwrap()
         });
-        for shot in 0..3 {
-            let scene = [207, 162, 232][shot];
+        for shot in if reel == 0 { 0..3 } else { 3..CHAPTERS } {
+            stage.sequence.index = shot;
+            stage.sequence.age = 0.;
             for frame in 0..frames {
                 let wave: [_; 800] = std::array::from_fn(|_| {
                     sample += 1;
@@ -191,78 +208,142 @@ fn stereo() {
                 });
                 analyzer.push(&wave, sample as f64 / 48000.);
                 let time = frame as f32 / 60.;
-                let mut j = Journey::opening(scene);
-                if reel == 1 {
-                    j.instrument = spectroscope::Cue {
-                        design: [Design::Tide, Design::Quicksilver, Design::Oscillon][shot],
-                        amount: 1.,
-                        variation: 0,
-                        progress: 0.4,
-                    };
-                } else if reel == 2 {
-                    j.special = Some(special::Cue {
-                        kind: [Special::Augury, Special::Chladni, Special::Ligature][shot],
-                        amount: 1.,
-                        age: time + 3.,
-                        variation: 0,
-                    });
-                }
-                stage.paint(time + 8., Style::default(), |r, f| {
-                    r.draw(f, |m| {
-                        m.update_from(&analyzer.music);
-                        m.journey = j;
-                    });
+                stage.music.update_from(&analyzer.music);
+                let pan = 0.5 * (1. - (time * std::f32::consts::TAU / 6.).cos());
+                let angle = pan * [0.45, -0.61, 0.58, -0.49, 0.68, -0.56][shot];
+                let pitch = pan * [-0.35, 0.24, 0.61, 0.69, 0.16, -0.23][shot];
+                let gaze = pair(angle).map(|e| {
+                    let mut eye = origin.relative(e);
+                    // Simulated seated lean for the review only.
+                    eye.position[0] -= pan * 0.16 * angle.signum();
+                    eye.position[2] -= pan * 0.12;
+                    let [_, y, _, w] = eye.orientation;
+                    let (a, b) = (pitch * 0.5).sin_cos();
+                    eye.orientation = [w * a, y * b, -y * a, w * b];
+                    eye
                 });
-                let angle = if frames == 1 {
-                    0.
-                } else {
-                    (0.5 - 0.5 * (time * 1.5707964).cos()) * [0.68, -0.96, 1.46][shot]
-                };
-                stage.stereo(
-                    pair(angle).map(|e| origin.relative(e)),
-                    time + 8.,
-                    1.,
-                    1.,
-                    extent,
-                );
+                stage.advance(1. / 60., true, reel == 1, false);
+                stage.stereo(gaze, time + 8., 1., 1., extent);
                 let [l, r] = stage.eyes.each_ref().map(|t| stage.readback(t));
                 if frame == 0 {
                     assert!(l != r, "identical eye buffers");
                     assert!(l.chunks_exact(4).any(|c| c[1] > 65));
-                    eprintln!("stereo {reel} / {shot}");
-                }
-                if frames == 1 && reel == 0 && scene == 232 {
-                    // Turn all the way around. Look at the original articulated
-                    // mesh from two positions while freezing its performance.
-                    let back = pair(std::f32::consts::PI).map(|e| origin.relative(e));
-                    stage.stereo(back, time + 8., 1., 1., extent);
-                    let rear = stage.readback(&stage.eyes[0]);
-                    assert!(rear != l);
-                    let suit = rear
-                        .chunks_exact(384 * 4)
-                        .skip(118)
-                        .take(42)
-                        .flat_map(|row| row[162 * 4..222 * 4].chunks_exact(4))
-                        .filter(|px| px[2] > 105 && px[2] > px[0])
-                        .count();
-                    assert!(
-                        suit > 120,
-                        "the rear rider's amber jersey disappeared ({suit} pixels)"
-                    );
-                    let offset = back.map(|mut e| {
-                        e.position[0] += 0.25;
-                        e
-                    });
-                    stage.stereo(offset, time + 8., 1., 1., extent);
-                    let leaned = stage.readback(&stage.eyes[0]);
-                    let changed = rear
-                        .iter()
-                        .zip(&leaned)
-                        .filter(|(a, b)| a.abs_diff(**b) > 12)
-                        .count();
-                    assert!(changed > 10000, "expected positional parallax");
-                    if let Some(path) = std::env::var_os("STEREO_REAR_BGRA") {
-                        std::fs::write(path, rear).unwrap();
+                    if frames == 1 {
+                        // A change of desktop edition must never flip a VR rig.
+                        stage.music.journey.appearance = [31, 73];
+                        stage.music.journey.first_shape = [2, 9];
+                        stage.stereo(pair(0.).map(|e| origin.relative(e)), 8., 1., 1., extent);
+                        assert!(l == stage.readback(&stage.eyes[0]));
+                        // Keep the left camera fixed while moving only the
+                        // midpoint. Isolate the particle response from parallax.
+                        let mut probe = gaze;
+                        probe[1].position[2] -= 0.5;
+                        stage.stereo(probe, 8., 1., 1., extent);
+                        let parted = stage.readback(&stage.eyes[0]);
+                        assert!(
+                            l.iter()
+                                .zip(&parted)
+                                .filter(|(a, b)| a.abs_diff(**b) > 3)
+                                .count()
+                                > 50,
+                            "no response to proximity in chapter {shot}"
+                        );
+                        stage.stereo(probe, 8., 0., 1., extent);
+                        let still = stage.readback(&stage.eyes[0]);
+                        stage.stereo(gaze, 8., 0., 1., extent);
+                        assert!(
+                            still == stage.readback(&stage.eyes[0]),
+                            "reduced motion moved notes"
+                        );
+                        if stage.sequence.design() != Design::Chladni {
+                            // Check that the original mesh contributes to the forward image.
+                            stage.arrival = 0.;
+                            stage.stereo(pair(0.).map(|e| origin.relative(e)), 8., 1., 1., extent);
+                            let empty = stage.readback(&stage.eyes[0]);
+                            assert!(
+                                empty
+                                    .iter()
+                                    .zip(&l)
+                                    .filter(|(a, b)| a.abs_diff(**b) > 10)
+                                    .count()
+                                    > 1000
+                            );
+                            stage.arrival = 1.;
+                        }
+                        for (view, mut eyes) in directions(origin).into_iter().enumerate() {
+                            stage.stereo(eyes, 8., 1., 1., extent);
+                            let pixels = stage.readback(&stage.eyes[0]);
+                            assert!(pixels
+                                .chunks_exact(4)
+                                .any(|c| c[..3].iter().any(|&x| x > 48)));
+                            if let Some(path) = std::env::var_os("STEREO_STILLS") {
+                                std::fs::write(
+                                    std::path::PathBuf::from(path)
+                                        .join(format!("{shot}-{view}.bgra")),
+                                    &pixels,
+                                )
+                                .unwrap();
+                            }
+                            // Require the instrument in all six directions,
+                            // independent of the sky and scene artwork.
+                            stage.hide_spectrum = true;
+                            stage.stereo(eyes, 8., 1., 1., extent);
+                            let bare = stage.readback(&stage.eyes[0]);
+                            stage.hide_spectrum = false;
+                            let lit = bare
+                                .chunks_exact(4)
+                                .zip(pixels.chunks_exact(4))
+                                .filter(|(a, b)| (0..3).any(|i| a[i].abs_diff(b[i]) > 8))
+                                .count();
+                            let threshold = match stage.sequence.design() {
+                                Design::Tunnel => pixels.len() / 40,
+                                _ => 150,
+                            };
+                            if lit < threshold {
+                                misses.push((shot, view, lit));
+                            }
+                            if stage.sequence.design() == Design::Ocean && view == 4 {
+                                // The ceiling has no main actor. At constant
+                                // level and pitch, pan alone must relight it.
+                                let original = stage.music.voice;
+                                stage.music.voice.lead = 1.;
+                                stage.music.voice.register = 0.4;
+                                let [west, east] = [-1., 1.].map(|pan| {
+                                    stage.music.voice.pan = pan;
+                                    stage.stereo(eyes, 8., 1., 1., extent);
+                                    stage.readback(&stage.eyes[0])
+                                });
+                                stage.music.voice = original;
+                                let mut change = [0_i64; 2];
+                                for (i, (w, e)) in
+                                    west.chunks_exact(4).zip(east.chunks_exact(4)).enumerate()
+                                {
+                                    let width = extent[0] as usize;
+                                    let side = usize::from(i % width >= width / 2);
+                                    for c in 0..3 {
+                                        change[side] += i64::from(e[c]) - i64::from(w[c]);
+                                    }
+                                }
+                                assert!(
+                                    change[0] < -1000 && change[1] > 1000,
+                                    "lead pan {change:?}"
+                                );
+                            }
+                            for eye in &mut eyes {
+                                eye.position[0] += 0.26;
+                            }
+                            stage.stereo(eyes, 8., 1., 1., extent);
+                            let lean = stage.readback(&stage.eyes[0]);
+                            assert!(
+                                pixels
+                                    .iter()
+                                    .zip(lean)
+                                    .filter(|(a, b)| a.abs_diff(*b) > 10)
+                                    .count()
+                                    > 300,
+                                "missing parallax {shot} {view}"
+                            );
+                        }
                     }
                 }
                 if let Some(m) = &mut movie {
@@ -278,6 +359,47 @@ fn stereo() {
             assert!(m.wait().unwrap().success());
         }
     }
+    if root.is_none() {
+        // Walk through the other four rotations with the same held note.
+        // Every pairing must render distinct eyes and a visible spectroscope.
+        let gaze = pair(0.).map(|e| origin.relative(e));
+        for chapter in 0..4 * CHAPTERS {
+            stage.advance(0.1, true, false, true);
+            for _ in 0..30 {
+                stage.advance(0.1, true, false, false);
+            }
+            if stage.sequence.design() == Design::Chladni {
+                continue;
+            }
+            stage.music.update_from(&analyzer.music);
+            stage.stereo(gaze, 8., 1., 1., extent);
+            let left = stage.readback(&stage.eyes[0]);
+            assert!(left != stage.readback(&stage.eyes[1]));
+            if let Some(path) = std::env::var_os("STEREO_STILLS") {
+                std::fs::write(
+                    std::path::PathBuf::from(path).join(format!("mix-{chapter:02}.bgra")),
+                    &left,
+                )
+                .unwrap();
+            }
+            stage.hide_spectrum = true;
+            stage.stereo(gaze, 8., 1., 1., extent);
+            stage.hide_spectrum = false;
+            let bare = stage.readback(&stage.eyes[0]);
+            assert!(
+                left.iter()
+                    .zip(bare)
+                    .filter(|(a, b)| a.abs_diff(*b) > 8)
+                    .count()
+                    > 300,
+                "missing spectrum in pairing {chapter}"
+            );
+        }
+    }
+    assert!(
+        misses.is_empty(),
+        "missing spectrum (chapter, direction, pixels) {misses:?}"
+    );
 }
 
 #[test]
@@ -301,91 +423,118 @@ fn quality_responds_to_misses_at_both_refresh_rates() {
 }
 
 #[test]
-fn reduced_motion_keeps_the_stage_while_the_music_changes() {
-    let mut m = Music::default();
-    let uniforms = |m: &Music| Uniform::new(m, 12., 0., pair(0.)[0], 1.);
-    let start = uniforms(&m);
-    m.journey = Journey::opening(162);
-    m.journey.special = Some(special::Cue {
-        kind: Special::Augury,
-        amount: 1.,
-        age: 4.,
-        variation: 0,
-    });
-    m.spectrum[47] = 0.85;
-    let next = uniforms(&m);
-    assert_eq!(start.current, next.current);
-    assert_eq!(start.special, next.special);
-    assert_eq!(start.eye, next.eye);
-    assert_ne!(start.bands[47], next.bands[47]);
-}
-
-// Exercise the real GPU paths, including the inactive desktop's first
-// transition, rather than just counting catalogue rows.
-#[test]
-#[ignore]
-fn all_designs() {
-    let extent = [176, 160];
-    let mut stage = Stage::new(
-        unsafe { Renderer::new(std::ptr::null_mut()).unwrap() },
-        gpu::FORMAT,
-        extent,
-        [320, 200],
-    );
-    let mut analyzer = crate::Analyzer::new(48000.);
-    let audio: Vec<_> = (0..48000).map(crate::fixture::signal).collect();
-    analyzer.push(&audio, 1.);
-    let origin = Origin::centered(pair(0.));
-    let worlds = (0..SCENES.len()).map(|i| Journey::opening(i as u32));
-    let scopes = std::iter::once(Design::Tide)
-        .chain(Design::ALTERNATES)
-        .map(|design| {
-            let mut j = Journey::opening(162);
-            j.instrument = spectroscope::Cue {
-                design,
-                amount: 1.,
-                variation: 0,
-                progress: 0.5,
-            };
-            j
-        });
-    let specials = Special::ALL.map(|kind| {
-        let mut j = Journey::opening(207);
-        j.special = Some(special::Cue {
-            kind,
-            amount: 1.,
-            age: 8.,
-            variation: 0,
-        });
-        j
-    });
-    for (i, j) in worlds.chain(scopes).chain(specials).enumerate() {
-        let t = 10. + (i as f32) / 60.;
-        stage.paint(t, Style::default(), |r, f| {
-            r.draw(f, |m| {
-                m.update_from(&analyzer.music);
-                m.journey = j;
-            });
-        });
-        stage.stereo(pair(0.).map(|e| origin.relative(e)), t, 1., 1., extent);
-        let [l, r] = stage.eyes.each_ref().map(|eye| stage.readback(eye));
-        assert!(
-            l != r && l.chunks_exact(4).any(|c| c[0].max(c[1]).max(c[2]) > 60),
-            "design {i}"
-        );
-        if i % 25 == 0 {
-            eprintln!("checked stereo design {i}");
+fn comfort_controls_and_transition() {
+    let mut seq = Sequence::default();
+    for _ in 0..600 {
+        seq.tick(0.1, true, false, true, false);
+    }
+    assert_eq!((seq.index, seq.drift), (0, 0.));
+    for _ in 0..600 {
+        seq.tick(0.1, true, true, false, false);
+    }
+    assert_eq!((seq.index, seq.drift), (1, 0.));
+    seq.tick(0.1, true, true, true, true);
+    assert!(seq.drift > 0.);
+    for _ in 0..20 {
+        seq.tick(0.1, true, false, false, false);
+        if seq.index == 2 {
+            assert_eq!(seq.arrival, 0.);
+            return;
         }
     }
-    for angle in [1.57, 3.14, -1.57] {
-        stage.stereo(pair(angle).map(|e| origin.relative(e)), 16., 1., 1., extent);
-        let pixels = stage.readback(&stage.eyes[0]);
-        assert!(
-            pixels
-                .chunks_exact(4)
-                .filter(|c| c[0].max(c[1]).max(c[2]) > 60)
-                .count()
-                > 1000
-        );
+    panic!("manual advance failed");
+}
+
+#[test]
+fn history_wraps_and_separates_attack_from_decay() {
+    let mut m = Music::default();
+    m.next = 0;
+    let n = m.history.len();
+    m.history[n - 1][127] = 0.3;
+    m.history[n - 46][0] = 0.6;
+    m.edge[127] = 0.9;
+    let u = Uniform::new(&m, &Sequence::default(), 0., 1., pair(0.), 1., 1.);
+    assert_eq!(u.bands[127][3], 0.9);
+    assert_eq!(u.history[31][3], 0.3);
+    assert_eq!(u.history[15 * 32][0], 0.6);
+}
+
+#[test]
+fn tunnel_is_closed_and_keeps_clearance() {
+    let indices = grid_indices(COLUMNS, SPANS);
+    assert_eq!(indices.len(), 6 * usize::from(SPANS) * usize::from(COLUMNS));
+    assert_eq!(
+        indices.iter().copied().max(),
+        Some((COLUMNS + 1) * (SPANS + 1) - 1)
+    );
+    for w in &WORLDS {
+        let [rx, ry, lobes, flute] = w.palette.section;
+        // Integer lobes and the repeated endpoint keep the seam closed.
+        assert_eq!(lobes.fract(), 0.);
+        assert!(rx.min(ry) - flute.abs() - 0.12 - 0.24 > 2.3);
+    }
+}
+
+#[test]
+fn rotations_change_pairings_only_in_black() {
+    let mut seq = Sequence::default();
+    let mut seen = [const { Vec::new() }; WORLDS.len()];
+    for _ in 0..WORLDS.len() {
+        for chapter in 0..CHAPTERS {
+            assert_eq!(seq.index, chapter);
+            let design = seq.design();
+            if let Some(list) = seen.get_mut(chapter) {
+                assert!(!list.contains(&design));
+                list.push(design);
+            } else {
+                assert_eq!(design, Design::Chladni);
+            }
+            for _ in 0..20 {
+                seq.tick(0.1, true, true, false, false);
+            }
+            for step in 0..20 {
+                seq.tick(0.1, true, true, false, step == 0);
+                if seq.index != chapter {
+                    assert_eq!(seq.arrival, 0.);
+                    break;
+                }
+                assert_eq!(seq.design(), design);
+            }
+        }
+    }
+}
+
+#[test]
+fn listener_and_phrase_are_shared_and_history_wraps() {
+    let mut music = Music::default();
+    music.next = 5;
+    for i in 1..=24 {
+        let row = (music.next + music.history.len() - i) % music.history.len();
+        music.history[row][..16].fill(1.);
+    }
+    music.history[music.next].fill(1.); // outside the window
+    let seq = Sequence::default();
+    let mut eyes = pair(1.);
+    for eye in &mut eyes {
+        eye.position[0] += 0.25;
+    }
+    for gaze in [eyes, [eyes[1], eyes[0]]] {
+        let u = Uniform::new(&music, &seq, 0., 1., gaze, 1., 1.);
+        assert_eq!(&u.listener[..3], &[0.25, 1.6, 0.]);
+        assert_eq!(u.phrase[0], 1.);
+        assert_eq!(u.phrase[1], (16_f32 / 128.).sqrt());
+    }
+}
+
+#[test]
+fn indexed_grids_keep_the_original_uvs() {
+    for (cols, rows) in [(1, 1), (12, 10), (96, 6), (COLUMNS, SPANS)] {
+        let indices = grid_indices(cols, rows);
+        for (i, &vertex) in indices.iter().enumerate() {
+            let cell = (i / 6) as u16;
+            let col = cell % cols + u16::from(matches!(i % 6, 1 | 4 | 5));
+            let row = cell / cols + u16::from(matches!(i % 6, 2 | 3 | 5));
+            assert_eq!((vertex % (cols + 1), vertex / (cols + 1)), (col, row));
+        }
     }
 }

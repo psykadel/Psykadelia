@@ -1,7 +1,7 @@
 //! The Win32 thread publishes intent. Only this worker touches OpenXR, so
 //! waiting on a frame cannot block audio, Hue, menus or the message pump.
 use super::{transfer::Transfer, Artwork, Eye, Origin, Quality, Stage};
-use crate::{gpu::Style, renderer::Renderer, Input};
+use crate::Input;
 use openxr as xr;
 use std::{
     sync::{
@@ -31,6 +31,8 @@ struct State {
     active: AtomicBool,
     recenter: AtomicBool,
     mirror: AtomicBool,
+    next_scene: AtomicBool,
+    drift: AtomicBool,
     mirror_aspect: AtomicU32,
     reduced: AtomicBool,
     failure: AtomicBool,
@@ -169,7 +171,11 @@ impl Headset {
     pub fn mirror_aspect(&self) -> f32 {
         f32::from_bits(self.state.mirror_aspect.load(SeqCst))
     }
-    pub fn settings(&self, mirror: bool, reduced: bool) {
+    pub fn next_scene(&self) {
+        self.state.next_scene.store(true, SeqCst);
+    }
+    pub fn settings(&self, mirror: bool, reduced: bool, drift: bool) {
+        self.state.drift.store(drift, SeqCst);
         if self.requested() && !self.active() {
             self.state.check_startup(Instant::now());
         }
@@ -476,11 +482,13 @@ pub(super) fn compile_artwork(stage: &Stage) -> Result<ArtworkJob> {
         .name("VR artwork".into())
         .stack_size(8 << 20)
         .spawn(move || {
-            let Some(renderer) = Renderer::from_device(device, queue, || worker.ready()) else {
-                return;
-            };
-            let art = Artwork::new(renderer, &uniforms, format);
-            let _ = send.send(Box::new(art));
+            if let Some(art) =
+                Artwork::new(&device, &queue, &uniforms, format, super::featured, || {
+                    worker.ready()
+                })
+            {
+                let _ = send.send(Box::new(art));
+            }
         })?;
     Ok(ArtworkJob { receiver, control })
 }
@@ -696,13 +704,7 @@ fn run(
         [eye.width(), eye.height()] == size && eye.format() == output
     }) {
         *pending = None;
-        *stage = Some(Box::new(Stage::opening(
-            device,
-            queue,
-            output,
-            size,
-            [960, 600],
-        )));
+        *stage = Some(Box::new(Stage::opening(device, queue, output, size)));
     }
     if !s.requested.load(SeqCst) {
         return Ok(());
@@ -855,22 +857,15 @@ fn run(
                 }
             }
         }
-        if stage.artwork.is_none() {
-            stage
-                .opening
-                .update_live_from(&input.shared.music.lock().unwrap());
-        } else {
-            stage.paint(
-                time,
-                Style {
-                    motion,
-                    ..Style::default()
-                },
-                |r, f| {
-                    r.draw_live(input, f, |_| {});
-                },
-            );
-        }
+        stage
+            .music
+            .update_live_from(&input.shared.music.lock().unwrap());
+        stage.advance(
+            dt,
+            motion > 0.,
+            s.drift.load(SeqCst),
+            s.next_scene.swap(false, SeqCst),
+        );
         stage.stereo(eyes.map(|e| origin.relative(e)), time, motion, fade, extent);
         let a = left.acquire(s)?;
         let b = right.acquire(s)?;

@@ -1,4 +1,4 @@
-//! A single live pigment pass lights a world in metres. Both eyes see the
+//! A metre-scale stage for the original animated sculptures. Both eyes see the
 //! same music sample and geometry, even across a scene or instrument change.
 mod catalogue;
 #[cfg(test)]
@@ -9,12 +9,49 @@ mod runtime;
 pub use runtime::Headset;
 
 use crate::{
-    gpu::{self, Frame, Style},
-    renderer::Renderer,
+    gpu::{self, gallery::Gallery as Artwork, Frame, Style},
     Music,
 };
 use catalogue::*;
-use wgpu::*;
+use wgpu::{util::DeviceExt, *};
+const ROOM_SHADER: &str = concat!(
+    include_str!("resonance.wgsl"),
+    include_str!("garden.wgsl"),
+    include_str!("tunnel.wgsl"),
+    include_str!("spaces.wgsl"),
+    include_str!("depth.wgsl")
+);
+
+// Two mirrored 128-band semicircles. Duplicate the last column so the
+// geometry closes exactly while the woven surface's UVs stay continuous.
+const COLUMNS: u16 = 256;
+const SPANS: u16 = 64;
+// One static grid per stride. Reuse its first rows for thinner ribbons.
+// Adjacent cells now share the expensive band and world-space calculations.
+fn grid_indices(columns: u16, rows: u16) -> Vec<u16> {
+    let mut indices = Vec::with_capacity(6 * columns as usize * rows as usize);
+    let stride = columns + 1;
+    for z in 0..rows {
+        for x in 0..columns {
+            let a = z * stride + x;
+            let b = a + stride;
+            indices.extend_from_slice(&[a, a + 1, b, b, a + 1, b + 1]);
+        }
+    }
+    indices
+}
+
+fn grid_buffer(d: &Device, columns: u16, rows: u16) -> Buffer {
+    d.create_buffer_init(&util::BufferInitDescriptor {
+        label: Some("Immersion grid"),
+        contents: bytemuck::cast_slice(&grid_indices(columns, rows)),
+        usage: BufferUsages::INDEX,
+    })
+}
+
+fn midpoint(eyes: [Eye; 2]) -> [f32; 3] {
+    std::array::from_fn(|i| (eyes[0].position[i] + eyes[1].position[i]) * 0.5)
+}
 
 #[derive(Clone, Copy)]
 struct Eye {
@@ -36,7 +73,7 @@ impl Origin {
         let [a, b, c, d] = eyes[1].orientation;
         let yaw = (x * z + w * y + a * c + d * b).atan2(1. - x * x - y * y - a * a - b * b);
         Self {
-            position: std::array::from_fn(|i| (eyes[0].position[i] + eyes[1].position[i]) * 0.5),
+            position: midpoint(eyes),
             yaw,
         }
     }
@@ -63,77 +100,85 @@ struct Uniform {
     fov: [f32; 4],
     pulse: [f32; 4],
     song: [f32; 4],
-    current: [f32; 4],
-    next: [f32; 4],
-    instrument: [f32; 4],
-    special: [f32; 4],
+    world: [f32; 4],
+    section: [f32; 4],
+    low: [f32; 4],
+    high: [f32; 4],
+    ages: [f32; 4],
+    weights: [f32; 4],
+    sound: [f32; 4],
+    listener: [f32; 4],
+    phrase: [f32; 4],
     bands: [[f32; 4]; 128],
-}
-
-fn motif(form: Form, id: usize, weight: f32) -> [f32; 4] {
-    [
-        form as u8 as f32,
-        (id * 31 % 97) as f32 / 97.,
-        3. + (id * 13 % 9) as f32,
-        weight,
-    ]
+    history: [[f32; 4]; 16 * 32],
 }
 
 impl Uniform {
-    fn new(m: &Music, time: f32, motion: f32, eye: Eye, fade: f32) -> Self {
-        let mut j = m.journey;
-        if motion < 0.5 {
-            j = crate::choreography::Journey::opening(0);
-        }
-        let instrument = j.instrument.visible(motion, j.mix);
+    fn new(
+        m: &Music,
+        seq: &Sequence,
+        time: f32,
+        motion: f32,
+        eyes: [Eye; 2],
+        fade: f32,
+        arrival: f32,
+    ) -> Self {
+        let eye = eyes[0];
         let [x, y, z] = eye.position;
-        let current = j.current as usize;
-        let next = j.next as usize;
-        let special = j
-            .special
-            .filter(|s| s.visible(motion))
-            .map_or([0.; 4], |s| {
-                motif(performance(s.kind), s.kind as usize, s.amount)
-            });
-        let subject = if j.mix < 0.5 { j.current } else { j.next };
-        let exhibit = if gpu::gallery::has_sculpture(subject) {
-            (1. - 2. * j.mix).abs() * (1. - special[3])
-        } else {
-            0.
-        };
-        let active = motif(
-            scope(instrument.design),
-            instrument.design as usize,
-            instrument.amount,
-        );
+        let [hx, hy, hz] = midpoint(eyes);
+        // Integrate the lowest octave and broadband level over the last
+        // 400 ms. Large, distant forms should breathe rather than flicker.
+        let mut bass = 0.;
+        let mut body = 0.;
+        for lag in 1..=24 {
+            let row = &m.history[(m.next + m.history.len() - lag) % m.history.len()];
+            bass += row[..16].iter().sum::<f32>();
+            body += row.iter().sum::<f32>();
+        }
+        let world = WORLDS.get(seq.index);
+        let palette = world.map_or(&SAND, |w| &w.palette);
+        let a = seq.arrival;
         Self {
-            eye: [x, y, z, fade],
+            eye: [x, y, z, fade * a * a * (3. - 2. * a)],
             rotation: eye.orientation,
             fov: eye.tangents,
             pulse: [time, m.meter.bass, m.meter.treble, motion],
-            song: [m.harmony.tint[0], m.harmony.tint[1], m.voice.lead, exhibit],
-            current: motif(SCENES[current], current, 1. - j.mix),
-            next: motif(SCENES[next], next, j.mix),
-            instrument: active,
-            special,
+            song: [m.harmony.tint[0], m.harmony.tint[1], m.voice.lead, arrival],
+            world: [
+                seq.index as f32,
+                world.map_or(0., |w| w.scale),
+                world.map_or(0., |w| w.height),
+                seq.drift,
+            ],
+            section: palette.section,
+            low: palette.low,
+            high: palette.high,
+            ages: m.journey.ripples,
+            weights: m.journey.weights.map(|w| w.clamp(0., 1.) * motion),
+            sound: [
+                m.meter.bass,
+                m.meter.treble,
+                m.voice.lead,
+                m.harmony.tint[0],
+            ]
+            .map(|x| x.clamp(0., 1.)),
+            listener: [hx, hy, hz, seq.design() as u8 as f32],
+            phrase: [
+                (bass / (24. * 16.)).sqrt(),
+                (body / (24. * 128.)).sqrt(),
+                m.voice.register,
+                m.voice.pan.clamp(-1., 1.),
+            ],
             bands: std::array::from_fn(|i| {
                 [m.spectrum[i], m.bands[i].pan, m.bands[i].accent, m.edge[i]]
             }),
+            // Sample every third row of the analyser ring, newest first.
+            history: std::array::from_fn(|i| {
+                let n = m.history.len();
+                let row = &m.history[(m.next + n - 1 - i / 32 * 3) % n];
+                std::array::from_fn(|k| row[(i % 32) * 4 + k])
+            }),
         }
-    }
-}
-
-struct Artwork {
-    renderer: Renderer,
-    gallery: gpu::gallery::Gallery,
-}
-
-impl Artwork {
-    fn new(mut renderer: Renderer, uniforms: &[Buffer; 2], format: TextureFormat) -> Self {
-        renderer.visual.immersive = true;
-        let gallery =
-            gpu::gallery::Gallery::new(&renderer.device, &renderer.visual, uniforms, format);
-        Self { renderer, gallery }
     }
 }
 
@@ -141,35 +186,28 @@ struct Stage {
     device: Device,
     queue: Queue,
     artwork: Option<Box<Artwork>>,
-    opening: Music,
-    pigment: TextureView,
-    size: [u32; 2],
+    music: Music,
+    sequence: Sequence,
+    arrival: f32,
+    tube: Buffer,
+    structure: Buffer,
+    pipe: Buffer,
+    quad: Buffer,
+    sand: Buffer,
+    #[cfg(test)]
+    hide_spectrum: bool,
     pipeline: RenderPipeline,
     sparkle: RenderPipeline,
     uniforms: [Buffer; 2],
     groups: [BindGroup; 2],
     sparks: [BindGroup; 2],
     eyes: [Texture; 2],
+    views: [TextureView; 2],
     depth: TextureView,
 }
 
 impl Stage {
-    #[cfg(test)]
-    fn new(renderer: Renderer, format: TextureFormat, extent: [u32; 2], size: [u32; 2]) -> Self {
-        let mut stage = Self::opening(&renderer.device, &renderer.queue, format, extent, size);
-        stage.artwork = Some(Box::new(Artwork::new(renderer, &stage.uniforms, format)));
-        stage
-    }
-
-    fn opening(
-        d: &Device,
-        queue: &Queue,
-        format: TextureFormat,
-        [w, h]: [u32; 2],
-        size: [u32; 2],
-    ) -> Self {
-        let pigment =
-            gpu::texture(d, size[0], size[1], gpu::FORMAT).create_view(&Default::default());
+    fn opening(d: &Device, queue: &Queue, format: TextureFormat, [w, h]: [u32; 2]) -> Self {
         let eyes = std::array::from_fn(|_| gpu::texture(d, w, h, format));
         let depth = d
             .create_texture(&TextureDescriptor {
@@ -185,7 +223,7 @@ impl Stage {
             .create_view(&Default::default());
         let module = d.create_shader_module(ShaderModuleDescriptor {
             label: Some("Immersion"),
-            source: ShaderSource::Wgsl(include_str!("garden.wgsl").into()),
+            source: ShaderSource::Wgsl(ROOM_SHADER.into()),
         });
         let mut descriptor = RenderPipelineDescriptor {
             label: Some("Immersion"),
@@ -248,10 +286,11 @@ impl Stage {
                 mapped_at_creation: false,
             })
         });
-        let filter = d.create_sampler(&SamplerDescriptor {
-            min_filter: FilterMode::Linear,
-            mag_filter: FilterMode::Linear,
-            ..Default::default()
+        let sand = d.create_buffer(&BufferDescriptor {
+            label: Some("Chladni grain positions"),
+            size: u64::from(gpu::gallery::GRAINS) * 4,
+            usage: BufferUsages::STORAGE | BufferUsages::COPY_DST,
+            mapped_at_creation: false,
         });
         let bind = |pipeline: &RenderPipeline| {
             std::array::from_fn(|i| {
@@ -265,11 +304,7 @@ impl Stage {
                         },
                         BindGroupEntry {
                             binding: 1,
-                            resource: BindingResource::TextureView(&pigment),
-                        },
-                        BindGroupEntry {
-                            binding: 2,
-                            resource: BindingResource::Sampler(&filter),
+                            resource: sand.as_entire_binding(),
                         },
                     ],
                 })
@@ -281,51 +316,91 @@ impl Stage {
             device: d.clone(),
             queue: queue.clone(),
             artwork: None,
-            opening: Music::default(),
-            pigment,
-            size,
+            music: Music::default(),
+            sequence: Sequence::default(),
+            arrival: 0.,
+            #[cfg(test)]
+            hide_spectrum: false,
+            sand,
+            tube: grid_buffer(d, COLUMNS, SPANS),
+            structure: grid_buffer(d, 96, 6),
+            pipe: grid_buffer(d, 12, 10),
+            quad: grid_buffer(d, 1, 1),
             pipeline,
             sparkle,
             uniforms,
             groups,
             sparks,
+            views: eyes
+                .each_ref()
+                .map(|eye| eye.create_view(&Default::default())),
             eyes,
             depth,
         }
     }
 
-    fn paint(&mut self, time: f32, style: Style, snapshot: impl FnOnce(&mut Renderer, Frame)) {
-        let Some(art) = &mut self.artwork else { return };
-        snapshot(
-            &mut art.renderer,
-            Frame {
-                time,
-                style,
-                target: &self.pigment,
-                width: self.size[0],
-                height: self.size[1],
-            },
-        );
+    fn advance(&mut self, dt: f32, animate: bool, drift: bool, skip: bool) {
+        self.sequence
+            .tick(dt, self.artwork.is_some(), animate, drift, skip);
+        if self.artwork.is_some() {
+            self.arrival = (self.arrival + dt.min(0.1) * 0.7).min(1.);
+        }
     }
 
-    fn stereo(&self, eyes: [Eye; 2], time: f32, motion: f32, fade: f32, extent: [u32; 2]) {
+    fn stereo(&mut self, eyes: [Eye; 2], time: f32, motion: f32, fade: f32, extent: [u32; 2]) {
         let mut cmds = self.device.create_command_encoder(&Default::default());
-        let music = self
-            .artwork
-            .as_ref()
-            .map_or(&self.opening, |a| &a.renderer.latest);
+        // Only substitute the world in our private snapshot. Preserve the live
+        // movement, rhythm and expression shared with the desktop and Hue.
+        let world = WORLDS.get(self.sequence.index);
+        let music = &mut self.music;
+        if let (Some(world), Some(art)) = (world, &mut self.artwork) {
+            let id = world.id;
+            music.journey.current = id;
+            music.journey.next = id;
+            music.journey.mix = 0.;
+            // A desktop handoff can change the seed mid-shot. Keep the same
+            // handedness, pose and wind direction until the VR fade completes.
+            music.journey.appearance = [0; 2];
+            music.journey.first_shape = [0; 2];
+            music.journey.special = None;
+            music.journey.instrument = Default::default();
+
+            let frame = Frame {
+                time,
+                style: Style {
+                    motion,
+                    ..Default::default()
+                },
+                target: &self.views[0],
+                width: extent[0],
+                height: extent[1],
+            };
+            art.upload(&self.queue, music, &frame);
+        }
+        if self.sequence.design() == Design::Chladni {
+            let points = gpu::gallery::sand(music, self.sequence.age);
+            self.queue
+                .write_buffer(&self.sand, 0, bytemuck::cast_slice(&points));
+        }
+        let mut data = Uniform::new(
+            music,
+            &self.sequence,
+            time,
+            motion,
+            eyes,
+            fade,
+            self.arrival,
+        );
         for (i, eye) in eyes.into_iter().enumerate() {
-            let mut data = Uniform::new(music, time, motion, eye, fade);
-            if self.artwork.is_none() {
-                data.song[3] = 0.; // Keep the rear lantern until the gallery is ready.
-            }
+            data.eye[..3].copy_from_slice(&eye.position);
+            data.rotation = eye.orientation;
+            data.fov = eye.tangents;
             self.queue
                 .write_buffer(&self.uniforms[i], 0, bytemuck::bytes_of(&data));
-            let target = self.eyes[i].create_view(&Default::default());
             let mut pass = cmds.begin_render_pass(&RenderPassDescriptor {
                 label: Some("Immersion eye"),
                 color_attachments: &[Some(RenderPassColorAttachment {
-                    view: &target,
+                    view: &self.views[i],
                     resolve_target: None,
                     ops: Operations {
                         load: LoadOp::Clear(Color::BLACK),
@@ -353,33 +428,52 @@ impl Stage {
             );
             pass.set_pipeline(&self.pipeline);
             pass.set_bind_group(0, &self.groups[i], &[]);
-            pass.draw(0..3, 0..1); // firmament
-            pass.draw(0..6 * 72 * 40, 2194..2201); // orbital sculptures
-            if self.artwork.is_some() {
-                pass.draw(0..6 * 144 * 88, 1..2); // luminous relief
-            }
-            pass.draw(0..6 * 28 * 6, 2..130); // one resonator per FFT band
-            pass.draw(0..6 * 80 * 6, 130..146); // instrument
-
-            // Cull the rear exhibition when facing forward. Use the same
-            // eye for both decisions to avoid a one-eye pop at the edge.
-            let [x, y, _, _] = eyes[0].orientation;
-            if let Some(art) = self
-                .artwork
-                .as_ref()
-                .filter(|_| x * x + y * y > 0.025 && data.song[3] > 0.)
-            {
-                let j = music.journey;
-                art.gallery.draw(
-                    &mut pass,
-                    &art.renderer.visual,
-                    i,
-                    if j.mix < 0.5 { j.current } else { j.next },
-                );
+            pass.draw(0..3, 0..1); // atmosphere
+            if let Some(world) = world {
+                pass.set_index_buffer(self.structure.slice(..), IndexFormat::Uint16);
+                pass.draw_indexed(0..6 * 96 * 6, 0, 1..25); // surrounding architecture
+                if let Some(art) = &self.artwork {
+                    art.draw(&mut pass, i, world.id);
+                }
             }
             pass.set_pipeline(&self.sparkle);
             pass.set_bind_group(0, &self.sparks[i], &[]);
-            pass.draw(0..6, 146..2194); // sparks
+            #[cfg(test)]
+            let show_spectrum = !self.hide_spectrum;
+            #[cfg(not(test))]
+            let show_spectrum = true;
+            let design = self.sequence.design();
+            if show_spectrum {
+                pass.set_index_buffer(self.tube.slice(..), IndexFormat::Uint16);
+                // Distant extensions use the same closed 256-column grid.
+                pass.draw_indexed(0..6 * 256, 0, 4300..4316);
+                match design {
+                    Design::Tunnel => {
+                        pass.draw_indexed(0..6 * u32::from(COLUMNS) * u32::from(SPANS), 0, 25..26);
+                        pass.draw_indexed(0..6 * 256, 0, 26..28);
+                    }
+                    Design::Ocean => pass.draw_indexed(0..6 * 256, 0, 1600..1632),
+                    Design::Orrery => pass.draw_indexed(0..6 * 256, 0, 1700..1707),
+                    Design::Aurora => pass.draw_indexed(0..6 * 256 * 6, 0, 4000..4006),
+                    Design::Vault => {
+                        pass.set_index_buffer(self.pipe.slice(..), IndexFormat::Uint16);
+                        pass.draw_indexed(0..6 * 12 * 10, 0, 4100..4228);
+                    }
+                    Design::Chladni => {}
+                }
+            }
+            pass.set_index_buffer(self.quad.slice(..), IndexFormat::Uint16);
+            if show_spectrum {
+                match design {
+                    Design::Orrery => pass.draw_indexed(0..6, 0, 1800..1800 + 7 * 256),
+                    Design::Chladni => {
+                        pass.draw_indexed(0..6, 0, 5000..5000 + 3 * gpu::gallery::GRAINS)
+                    }
+                    _ => {}
+                }
+                pass.draw_indexed(0..6, 0, 4400..4400 + 16 * 24);
+            }
+            pass.draw_indexed(0..6, 0, 28..1564); // suspended particles
         }
         self.queue.submit([cmds.finish()]);
     }
