@@ -454,6 +454,7 @@ impl Compiler {
 
 pub(super) struct ArtworkJob {
     pub(super) receiver: mpsc::Receiver<Box<Artwork>>,
+    pub(super) library: mpsc::Receiver<Box<super::Collection>>,
     control: Arc<Compiler>,
 }
 
@@ -470,6 +471,7 @@ pub(super) fn compile_artwork(stage: &Stage) -> Result<ArtworkJob> {
     let uniforms = stage.uniforms.clone();
     let format = stage.eyes[0].format();
     let (send, receiver) = mpsc::channel();
+    let (publish, library) = mpsc::channel();
     let control = Arc::new(Compiler::default());
     let worker = control.clone();
     thread::Builder::new()
@@ -481,10 +483,21 @@ pub(super) fn compile_artwork(stage: &Stage) -> Result<ArtworkJob> {
                     worker.ready()
                 })
             {
-                let _ = send.send(Box::new(art));
+                if send.send(Box::new(art)).is_err() {
+                    return;
+                }
+                if let Some(collection) =
+                    super::Collection::new(&device, &queue, &uniforms, format, || worker.ready())
+                {
+                    let _ = publish.send(Box::new(collection));
+                }
             }
         })?;
-    Ok(ArtworkJob { receiver, control })
+    Ok(ArtworkJob {
+        receiver,
+        library,
+        control,
+    })
 }
 
 struct Swap {
@@ -839,15 +852,31 @@ fn run(
             s.progress("Drawing first VR frame…");
         }
         if let Some(job) = pending {
-            match job.receiver.try_recv() {
-                Ok(art) => {
-                    stage.artwork = Some(art);
-                    *pending = None;
+            if stage.artwork.is_none() {
+                match job.receiver.try_recv() {
+                    Ok(art) => stage.artwork = Some(art),
+                    Err(mpsc::TryRecvError::Empty) => (),
+                    Err(mpsc::TryRecvError::Disconnected) => {
+                        *pending = None;
+                        return Err("VR artwork compilation failed".into());
+                    }
                 }
-                Err(mpsc::TryRecvError::Empty) => (),
-                Err(mpsc::TryRecvError::Disconnected) => {
-                    *pending = None;
-                    return Err("VR artwork compilation failed".into());
+            } else {
+                match job.library.try_recv() {
+                    Ok(collection) => {
+                        use std::hash::{BuildHasher, RandomState};
+                        stage
+                            .sequence
+                            .start_catalogue(RandomState::new().hash_one("Psykadelia"));
+                        stage.collection = Some(collection);
+                        *pending = None;
+                    }
+                    Err(mpsc::TryRecvError::Empty) => (),
+                    Err(mpsc::TryRecvError::Disconnected) => {
+                        *pending = None;
+                        stage.artwork = None;
+                        return Err("VR catalogue compilation failed".into());
+                    }
                 }
             }
         }

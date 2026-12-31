@@ -6,6 +6,28 @@ use std::{
 };
 
 impl Stage {
+    fn load_catalogue(&mut self) {
+        self.collection = Some(Box::new(
+            Collection::new(
+                &self.device,
+                &self.queue,
+                &self.uniforms,
+                self.eyes[0].format(),
+                || true,
+            )
+            .unwrap(),
+        ));
+        self.sequence.start_catalogue(24);
+    }
+
+    fn cue(&mut self, act: Act) {
+        self.sequence.index = match act {
+            Act::Scene(id, _) => profile(id),
+            Act::Special(_) => WORLDS.len(),
+        };
+        self.sequence.tour.as_mut().unwrap().act = Some(act);
+    }
+
     fn readback(&self, eye: &Texture) -> Vec<u8> {
         Renderer::readback_on(&self.device, &self.queue, eye)
     }
@@ -74,14 +96,33 @@ fn dx12_first_frame() {
     stage.stereo(pair(0.).map(|e| origin.relative(e)), 1., 1., 1., extent);
     assert!(stage.readback(&stage.eyes[0]) != stage.readback(&stage.eyes[1]));
 
+    // Exercise the second delivery too. Some drivers only compile a
+    // particular surface program when the first paired image is submitted.
+    stage.collection = Some(
+        pending
+            .library
+            .recv_timeout(std::time::Duration::from_secs(600))
+            .expect("VR catalogue compilation"),
+    );
+    stage.sequence.start_catalogue(24);
     // Measure complete stereo pairs, excluding readback and OpenXR.
     let eyes = pair(0.).map(|e| origin.relative(e));
     let mut analyzer = crate::Analyzer::new(48000.);
     let signal: Vec<_> = (0..48000).map(crate::fixture::signal).collect();
     analyzer.push(&signal, 1.);
-    for chapter in 0..CHAPTERS {
+    use spectroscope::Design as Voice;
+    for act in [
+        Act::Scene(230, Voice::Tide),
+        Act::Scene(94, Voice::Pinion),
+        Act::Scene(17, Voice::Starlings),
+        Act::Scene(0, Voice::Hyperspace),
+        Act::Scene(28, Voice::Kresling),
+        Act::Scene(85, Voice::Quicksilver),
+        Act::Special(special::Special::Chladni),
+        Act::Special(special::Special::Longwu),
+    ] {
         stage.music.update_from(&analyzer.music);
-        stage.sequence.index = chapter;
+        stage.cue(act);
         stage.sequence.age = 12.;
         stage.stereo(eyes, 9., 1., 1., extent);
         device.poll(Maintain::Wait);
@@ -92,7 +133,7 @@ fn dx12_first_frame() {
         }
         device.poll(Maintain::Wait);
         eprintln!(
-            "DX12 {extent:?} chapter {chapter}: {:.2} ms/pair",
+            "DX12 {extent:?} {act:?}: {:.2} ms/pair",
             start.elapsed().as_secs_f64() * 1000. / 48.
         );
     }
@@ -259,6 +300,20 @@ fn stereo() {
     ));
     let mut analyzer = crate::Analyzer::new(48000.);
     let origin = Origin::centered(pair(0.));
+    use spectroscope::Design as Voice;
+    let excerpts = [
+        Act::Scene(28, Voice::Pinion),
+        Act::Special(special::Special::Cinnabar),
+        Act::Scene(0, Voice::Hyperspace),
+        Act::Scene(85, Voice::Gimbal),
+        Act::Special(special::Special::Longwu),
+        Act::Scene(224, Voice::Quicksilver),
+    ];
+    if root.is_some() {
+        stage.load_catalogue();
+        stage.sequence.excerpt = true;
+        stage.sequence.crossed = true;
+    }
     let frames = if root.is_some() { 360 } else { 1 };
     stage.arrival = 1.;
     stage.sequence.arrival = 1.;
@@ -307,15 +362,11 @@ fn stereo() {
         });
         for shot in if reel == 0 { 0..3 } else { 3..CHAPTERS } {
             stage.sequence.index = shot;
-            // Sample the middle of each route, with the first half of
-            // each excerpt facing straight ahead to isolate forward travel.
-            stage.sequence.age = if frames == 1 {
-                0.
-            } else if shot == WORLDS.len() {
-                8.
-            } else {
-                11.
-            };
+            stage.sequence.age = 0.;
+            if root.is_some() {
+                stage.cue(excerpts[shot]);
+                stage.sequence.arrival = 0.;
+            }
             for frame in 0..frames {
                 let wave: [_; 800] = std::array::from_fn(|_| {
                     sample += 1;
@@ -324,9 +375,9 @@ fn stereo() {
                 analyzer.push(&wave, sample as f64 / 48000.);
                 let time = frame as f32 / 60.;
                 stage.music.update_from(&analyzer.music);
-                let pan = 0.5 * (1. - ((time - 3.).max(0.) * std::f32::consts::PI / 3.).cos());
-                let angle = pan * [0.45, -0.61, 0.58, -0.49, 0.68, -0.56][shot];
-                let pitch = pan * [-0.35, 0.24, 0.61, 0.69, 0.16, -0.23][shot];
+                let pan = 0.5 * (1. - (time * std::f32::consts::PI / 3.).cos());
+                let angle = pan * [0.5, -0.19, -0.42, 0.38, 0.22, -0.36][shot];
+                let pitch = pan * [0.41, 0.08, 0.15, 0.31, 0.13, -0.06][shot];
                 let gaze = pair(angle).map(|e| {
                     let mut eye = origin.relative(e);
                     // Simulated seated lean for the review only.
@@ -338,7 +389,13 @@ fn stereo() {
                     eye
                 });
                 stage.advance(1. / 60., true);
-                stage.stereo(gaze, time + 8., 1., 1., extent);
+                stage.stereo(
+                    gaze,
+                    time + 8. + (shot * (frames - 1)) as f32 / 60.,
+                    1.,
+                    1.,
+                    extent,
+                );
                 let [l, r] = stage.eyes.each_ref().map(|t| stage.readback(t));
                 if frame == 0 {
                     assert!(l != r, "identical eye buffers");
@@ -591,6 +648,12 @@ fn travel_starts_before_artwork_and_respects_reduced_motion() {
             seq.tick(dt, true, false);
         }
         assert_eq!((seq.index, seq.distance()), (0, distance));
+        seq.age = seq.duration() + 0.4;
+        seq.arrival = 0.5;
+        for _ in 0..hz * 2 {
+            seq.tick(dt, true, false);
+        }
+        assert_eq!((seq.index, seq.arrival), (0, 0.5));
     }
 }
 
@@ -638,7 +701,7 @@ fn tunnel_is_closed_and_keeps_clearance() {
 }
 
 #[test]
-fn rotations_change_pairings_only_in_black() {
+fn opening_changes_pairings_only_at_full_fade() {
     let mut seq = Sequence::default();
     let mut seen = [const { Vec::new() }; WORLDS.len()];
     for _ in 0..WORLDS.len() {
@@ -699,4 +762,154 @@ fn indexed_grids_keep_the_original_uvs() {
             assert_eq!((vertex % (cols + 1), vertex / (cols + 1)), (col, row));
         }
     }
+}
+
+#[test]
+fn full_decks_are_independent_and_exhaustive() {
+    use crate::choreography::WORLDS as COUNT;
+    for seed in 0..8 {
+        let mut tour = tour::Tour::new(seed, &[230]);
+        let mut worlds = vec![230];
+        let mut scores = Vec::new();
+        let mut specials = Vec::new();
+        let mut played = 0;
+        let mut previous = None;
+        while specials.len() < special::Special::ALL.len() {
+            let act = tour.advance();
+            match act {
+                Act::Scene(id, instrument) => {
+                    assert!(!worlds.contains(&id));
+                    assert!(!scores.contains(&instrument));
+                    worlds.push(id);
+                    scores.push(instrument);
+                    if worlds.len() == COUNT {
+                        worlds.clear();
+                    }
+                    if scores.len() == spectroscope::Design::ALTERNATES.len() + 1 {
+                        scores.clear();
+                    }
+                    assert!(id < COUNT as u32);
+                    assert!(profile(id) < WORLDS.len());
+                    assert!(!matches!(act.space(), Design::Solo | Design::Chladni));
+                    played += 2;
+                }
+                Act::Special(kind) => {
+                    assert!(!matches!(previous, Some(Act::Special(_))));
+                    assert!(!specials.contains(&kind));
+                    assert!(act.relief() > 0.);
+                    specials.push(kind);
+                }
+            }
+            assert!(played < 1500);
+            previous = Some(act);
+        }
+        assert!((specials.len() as f32 / (specials.len() + played) as f32 - 0.0606).abs() < 0.002);
+    }
+}
+
+#[test]
+fn library_joins_at_a_boundary_and_keeps_head_motion_continuous() {
+    let mut sequence = Sequence::default();
+    for _ in 0..200 {
+        sequence.tick(0.1, true, true);
+    }
+    sequence.start_catalogue(42);
+    let mut changes = 0;
+    for _ in 0..20000 {
+        let last = sequence.age;
+        sequence.tick(0.1, true, true);
+        if sequence.age < last {
+            assert_eq!(sequence.arrival, 0.);
+            assert!(sequence.act().is_some());
+            assert!(sequence.crossed);
+            assert_eq!(sequence.special().is_some(), sequence.world().is_none());
+            changes += 1;
+        }
+    }
+    assert!(changes >= 60);
+}
+
+// Every world and performance must make it through the real GPU path.
+// Save private BGRA frames only on request, using synthetic audio.
+#[test]
+#[ignore = "Full VR catalogue requires a graphics adapter"]
+fn all_artwork() {
+    use crate::choreography::WORLDS as COUNT;
+    let dir = std::env::var_os("VR_STILLS").map(std::path::PathBuf::from);
+    let (d, q) = Renderer::offscreen_device();
+    let extent = [256, 224];
+    let mut stage = Stage::opening(&d, &q, gpu::FORMAT, extent);
+    stage.artwork = Some(Box::new(
+        Artwork::new(&d, &q, &stage.uniforms, gpu::FORMAT, featured, || true).unwrap(),
+    ));
+    stage.load_catalogue();
+    stage.sequence.arrival = 1.;
+    stage.arrival = 1.;
+    let eyes = pair(0.).map(|e| Origin::centered(pair(0.)).relative(e));
+    let mut analyzer = crate::Analyzer::new(48000.);
+    for j in 0..120 {
+        let signal: Vec<_> = (j * 800..j * 800 + 800)
+            .map(crate::fixture::signal)
+            .collect();
+        analyzer.push(&signal, (j + 1) as f64 / 60.);
+    }
+    let scores: Vec<_> = std::iter::once(spectroscope::Design::Tide)
+        .chain(spectroscope::Design::ALTERNATES)
+        .collect();
+    let acts = (0..COUNT)
+        .map(|i| Act::Scene(i as u32, scores[i % scores.len()]))
+        .chain(special::Special::ALL.map(Act::Special));
+    for (i, act) in acts.enumerate() {
+        stage.music.update_from(&analyzer.music);
+        stage.cue(act);
+        stage.sequence.age = 7.3;
+        stage.stereo(eyes, 12., 1., 1., extent);
+        let [l, r] = stage.eyes.each_ref().map(|eye| stage.readback(eye));
+        assert!(l != r, "identical eyes for {act:?}");
+        let lit = l
+            .chunks_exact(4)
+            .filter(|p| p[..3].iter().any(|x| *x > 52))
+            .count();
+        assert!(lit > 350, "dark frame {act:?}: {lit}");
+        if let Some(path) = &dir {
+            std::fs::write(path.join(format!("{i:03}.bgra")), &l).unwrap();
+        }
+        if i < scores.len() {
+            // Hide just the native notes, leaving all room lights in place.
+            stage.hide_voice = true;
+            stage.stereo(eyes, 12., 1., 1., extent);
+            stage.hide_voice = false;
+            let bare = stage.readback(&stage.eyes[0]);
+            let changed = l
+                .chunks_exact(4)
+                .zip(bare.chunks_exact(4))
+                .filter(|(a, b)| (0..3).any(|k| a[k].abs_diff(b[k]) > 8))
+                .count();
+            eprintln!("{act:?}: {changed} instrument pixels");
+            assert!(changed > 55, "missing native voice {act:?}");
+        }
+        if i % 10 == 0 {
+            eprintln!("VR {i} {act:?}");
+        }
+    }
+    // At the swap the route origin resets by over nine metres. Even a
+    // large change of scenery must leave exactly the same visible bridge.
+    stage.sequence.crossed = true;
+    stage.sequence.arrival = 0.;
+    stage.sequence.age = stage.sequence.duration() + 1.2;
+    stage.stereo(eyes, 12., 1., 1., extent);
+    let exit = stage.readback(&stage.eyes[0]);
+    stage.cue(Act::Scene(85, spectroscope::Design::Gimbal));
+    stage.sequence.age = 0.;
+    stage.stereo(eyes, 12., 1., 1., extent);
+    let entry = stage.readback(&stage.eyes[0]);
+    assert!(entry.chunks_exact(4).filter(|p| p[0] > 65).count() > 500);
+    assert!(
+        exit.iter()
+            .zip(entry)
+            .filter(|(a, b)| a.abs_diff(*b) > 4)
+            .count()
+            < 80,
+        "visible jump during transition"
+    );
 }

@@ -1,6 +1,6 @@
 # Immersion for Windows
 
-This experimental path lives in the Windows x64 executable. It uses the Khronos OpenXR loader bundled at build time and the headset vendor’s active runtime. No VR runtime or headset is required for desktop playback. The current release ZIP predates this feature.
+Immersion runs inside the Windows x64 executable. It uses the Khronos OpenXR loader bundled at build time and the headset vendor’s active runtime. No VR runtime or headset is required for desktop playback. The current release ZIP predates this feature.
 
 ## Try it with Quest 3
 
@@ -16,18 +16,18 @@ This experimental path lives in the Windows x64 executable. It uses the Khronos 
 
 ## Visuals and comfort
 
-Allow just over three minutes for the first pass. Each scene lasts about 32 seconds and the Chladni Special lasts 22 seconds. Scenes advance automatically and fade through black. The desktop programme continues on its own schedule while you are in VR.
+Immersion opens on the ocean. The headset can track your movement while the artwork compiles in the background. At the next scene boundary after loading, the opening sequence gives way to the full catalogue. Psykadelia shuffles the 234 scenes and 31 spectroscopes separately, so the same sculpture can meet a different instrument on its next appearance. The 80 [Specials](specials.md) have their own rotation and follow the desktop frequency rule, counting a scene and its instrument as two entrances.
 
-| First pass | Spectroscope or Special | Where to look |
-| --- | --- | --- |
-| Sepia | Ocean | Pass between cuttlefish and cross 32 crests of light. Look up for a rippled canopy. |
-| Ophanim | Orrery | Fly through seven inclined bead orbits beside the gilded wheels. |
-| Aerostat | Aurora | Pass between flights of balloons beneath folded curtains of light. |
-| Khepri | Vault | Follow the nave between two ranks of pipes, past winged scarabs and beneath a rose window. |
-| Velodrome | Tunnel | Ride past cyclists as the luminous lattice recedes behind you. |
-| Chladni | Special | Travel inside a folded flower of vibrating sand. Look through the petals to the outer shells. |
+Scenes hold for 32 seconds and Specials for 22 seconds. A passage of 32 luminous ribbons fades in over 1.2 seconds, then gives way to the next installation over 1.5 seconds. The ribbons follow the same 128 bands through the handoff. Tracking stays live. The desktop programme and Hue continue on their own schedule.
 
-On each pass the five spectroscopes move to different scenes. Over five passes you can see all 25 pairings. Chladni stands alone. It uses the desktop Special’s standing-wave simulation to distribute the sand and lifts the grains into depth with live notes.
+| Artwork | What surrounds you |
+| --- | --- |
+| Sculptures | All 55 original animated meshes occupy positions along the route. Turn to look back as they pass. |
+| Procedural scenes | The live scene colours two curved layers. The nearer layer lifts bright contours into depth and moves with individual bands. |
+| Spectroscopes | The original points, surfaces and strokes play in 3D. Five families extend them overhead, behind and below you through waves, orbits, auroras, vaults and tunnels. |
+| Specials | Each takes over the space, with a relief profile chosen for its subject. Landscapes stretch across the horizon, steps rise from block patterns and Chladni adds its own resonating grains in space. |
+
+The procedural scenes and Specials share their original painting between eyes. Each eye sees the displaced surfaces from a different position. Individual objects painted into those images remain part of the surface. The sculpted meshes, instrument geometry and Chladni particles have independent positions in the room.
 
 Eight braids of light curl in opposite directions above, below and beside you. Beads along the strands pass within arm’s reach, often about half a metre away. Lean toward the strands and they part, then settle back as you return. Both eyes share the tracked head centre so nearby strands fade together.
 
@@ -41,6 +41,20 @@ You travel straight ahead at 0.4 metres per second from the opening waves. If th
 
 Following the [W3C guidance on vestibular triggers](https://www.w3.org/TR/xaur/), the horizon stays level, near geometry fades and invalid tracking suppresses rendering. Music still produces moving patterns and bright highlights. Comfort varies by person and hardware. Start with a short seated session, keep the boundary enabled and stop immediately if you feel uncomfortable.
 
+## Tuning the response
+
+Edit [response.wgsl](../engine/src/immersion/response.wgsl) and rebuild. These constants affect only the headset and its mirror. Keep travel speed, tracked poses and clearance independent of musical gain.
+
+| Constant | Controls |
+| --- | --- |
+| `VR_BASS` | How far large forms and lower curls move |
+| `VR_NOTES` | Local movement of notes and crests |
+| `VR_ATTACK` | Spread of the threads on drum hits |
+| `VR_RIBBON` | Width of filaments and light strokes |
+| `VR_PARTICLE` | Size of beads and dust before proximity limits |
+| `VR_INSTRUMENT` | Scale of the 3D instruments |
+| `VR_RELIEF` | Depth of the surrounding artwork |
+
 ## Verification before release
 
 Headless tests check geometry and rendering. They cannot establish headset comfort, Link latency or native refresh performance. Run these checks on Windows before distributing the feature.
@@ -49,7 +63,8 @@ Headless tests check geometry and rendering. They cannot establish headset comfo
 - Play through scene and Special changes with Hue active. Toggle mirroring, minimize, resize and open a menu. Check that head tracking continues, the desktop returns at the current song position, and lighting stays in sync.
 - From a stationary seated position, turn through 360°, lean, look up and down and try both forms of recentering. Check for double vision, jumps, shimmer, peripheral motion and highlights. Compare a small lean with a turn in place. Nearby notes should give way on approach while distant landmarks stay anchored. Repeat with reduced motion.
 - On an RTX 3060-class system, target 72 Hz first. Launch with `--diagnostics` to see submitted stereo pairs per second, image scale and dropped audio samples on the desktop. Use the runtime’s timing overlay to check CPU and GPU times, dropped frames and reprojection over sustained playback, with and without mirroring. Try 90 Hz only with headroom. The runtime owns refresh. The renderer adjusts the submitted image area after missed periods and restores detail gradually.
-- For headless checks, run the ignored Rust library test `immersion::review::stereo` without `STEREO_DIR` to check the geometry, stereo views and positional parallax in six directions for every chapter with a working graphics backend. The [review skill](../.agents/skills/kbb-psykadelia/SKILL.md) describes the private stereo player.
+- For headless checks, run the ignored Rust library test `immersion::review::stereo` without `STEREO_DIR` to check the geometry, stereo views and positional parallax in six directions for the opening installations with a working graphics backend. The [review skill](../.agents/skills/kbb-psykadelia/SKILL.md) describes the private stereo player.
+- The ignored library test `immersion::review::all_artwork` renders every scene and Special through the stereo pipelines, isolates the contribution of each native instrument and checks the transition across a route reset.
 - The ignored library test `immersion::review::foreground_percussion` holds the viewpoint and spectrum fixed to check each drum response independently. It also checks reduced motion and verifies that the previous Special’s sand cannot appear in the next scene.
 - The ignored library test `immersion::review::continuous_braids` checks each chapter in six directions as the foreground crosses a section boundary.
-- On Windows, the ignored library test `immersion::review::dx12_first_frame` checks both eyes before and after the artwork loads and reports offscreen timings for each chapter at 1024 × 896 per eye. The ignored Windows binary test `immersion::headset_start_and_close` requires a connected, tracked headset. It uses synthetic input and checks shutdown during compilation.
+- On Windows, the ignored library test `immersion::review::dx12_first_frame` checks both eyes during startup, waits for the full catalogue and reports offscreen timings for six representative pairings and two Specials at 1024 × 896 per eye. The ignored Windows binary test `immersion::headset_start_and_close` requires a connected, tracked headset. It uses synthetic input and checks shutdown during compilation.

@@ -46,8 +46,8 @@ fn ocean(id:u32,row:u32)->V {
     let z=7.-k*(.72+.014*k)+.51*sin(x*.93+.4*k);
     let swell=.31*sin(3.*a+.41*k-t)+.16*sin(7.*a-.24*k+.7*t);
     let shore=smoothstep(1.,8.,abs(x));
-    let level=-2.38+shore*(1.62+.54*sin(.71*k))+swell+.53*note*s.pulse.w;
-    let crest=uv.y-.5;
+    let level=-2.38+shore*(1.62+.54*sin(.71*k))+swell+.53*note*s.pulse.w*VR_NOTES;
+    let crest=(uv.y-.5)*VR_RIBBON;
     let p=vec3f(x,level+crest*(.14+.08*lag),z+crest*.19);
     let tint=ink(.21+.22*sin(2.*a-.16*k)+.09*note);
     let foam=concertWave(s.field,p);
@@ -66,16 +66,16 @@ fn orrery(id:u32,lane:u32,u:f32,bead:bool)->V {
     let lift=vec3f(-axis.y*sin(tilt),axis.x*sin(tilt),cos(tilt));
     let orbit=axis*sin(a)+cross(lift,axis)*cos(a);
     let wave=sin(a*4.+k-.47*t);
-    let p=vec3f(0.,0.,3.-3.97*k)+orbit*(3.85+.66*cos(2.3*k)+.18*wave)+lift*.41*(note-.4)*s.pulse.w;
+    let p=vec3f(0.,0.,3.-3.97*k)+orbit*(3.85+.66*cos(2.3*k)+.18*wave)+lift*.41*(note-.4)*s.pulse.w*VR_NOTES;
     let flare=concertWave(s.field,p);
     let tint=ink(.27+.23*sin(k*4.+a));
     if bead {
         let gem=select(.038,.087,u32(u*256.)%16u==0u);
-        let radius=(gem+.12*note)*(.93+.21*flare);
+        let radius=VR_PARTICLE*(gem+.12*note)*(.93+.21*flare);
         return pearl(id,p,radius,tint+.16*note,.61+.38*note+.12*flare);
     }
     let uv=grid(id,256u,1u);
-    return ribbon(5u,p+lift*(uv.y-.5)*.086,uv,tint,.39+.34*note);
+    return ribbon(5u,p+lift*(uv.y-.5)*.086*VR_RIBBON,uv,tint,.39+.34*note);
 }
 
 fn aurora(id:u32,layer:u32)->V {
@@ -88,7 +88,7 @@ fn aurora(id:u32,layer:u32)->V {
     let fold=sin(5.*a+.51*k+.81*v+t)+.34*sin(13.*a-.83*k+t);
     let wall=radial(a+.052*v*fold);
     let radius=5.+k*1.57+1.02*fold-2.73*v;
-    let skirt=.78+.84*cos(3.*a+.61*k)+.41*fold-.87*note*s.pulse.w;
+    let skirt=.78+.84*cos(3.*a+.61*k)+.41*fold-.87*note*s.pulse.w*VR_NOTES;
     let p=wall*radius*vec3f(1.,1.,2.8)+up*(skirt+v*(5.7+.39*k)+.23*k)-vec3f(0.,0.,6.4);
     // Thin rays in the facing hue of the high notes. The glowing hem
     // hangs lower on the sides so the centre stays open.
@@ -111,7 +111,7 @@ fn vault(id:u32,column:u32)->V {
     // Paired ranks flank an open nave. Each arch has its own height.
     let side=select(-1.,1.,column>=64u);
     let z=10.-.53*f32(column%64u);
-    let base=vec3f(side*(radius-1.33),-3.9+v*(7.3+2.89*crown+1.42*note*s.pulse.w),z);
+    let base=vec3f(side*(radius-1.33),-3.9+v*(7.3+2.89*crown+1.42*note*s.pulse.w*VR_NOTES),z);
     let inlay=.116+.031*sin(3.141593*v);
     let normal=radial(a+angle);
     let p=base+normal*inlay;
@@ -133,7 +133,7 @@ fn chladni(id:u32,serial:u32)->V {
     let note=sqrt(clamp(s.bands[bin].w,0.,1.));
     let t=.34*s.pulse.x;
     let a=tau*grain.x;
-    let lift=(note*.34+.14*sin(9.*a+t))*s.pulse.w;
+    let lift=(note*.34*VR_NOTES+.14*sin(9.*a+t))*s.pulse.w;
     var p:vec3f;
     var size=.047;
     if layer==0u {
@@ -162,7 +162,7 @@ fn chladni(id:u32,serial:u32)->V {
     let wave=concertWave(s.field,p);
     let amber=mix(s.field.low.rgb,vec3f(1.,.19,.047),.48+.39*sin(9.*grain.y+2.*a+t));
     let colour=select(amber,s.field.high.rgb,blue);
-    return pearl(id,p,size*(1.+.47*wave+.31*note),colour+vec3f(.17*note),
+    return pearl(id,p,size*VR_PARTICLE*(1.+.47*wave+.31*note),colour+vec3f(.17*note),
         (.39+.28*note+.22*wave)*select(1.,1.55,blue));
 }
 

@@ -28,8 +28,8 @@ fn spectrumLip(id:u32, back:bool)->V {
     let z=select(-11.7,-2.1,back);
     let depth=z+sin(3.*a)*.16;
     let base=.83*tubeSection(a,z);
-    let width=.12+.12*note;
-    let r=base-.48*note*s.pulse.w+width*(uv.y-.24);
+    let width=VR_RIBBON*(.12+.12*note);
+    let r=base-.48*note*s.pulse.w*VR_NOTES+width*(uv.y-.24);
     var o:V;
     o.role=4u;
     o.point=vec3f(direction*r,depth);
@@ -55,7 +55,7 @@ fn tunnelVertex(id:u32)->V {
     let pan=1.+.34*direction.x*band.y;
     let energy=sqrt(clamp(mix(live,echo,.54)*pan,0.,1.));
     // Dampen bass motion as each section passes the listener.
-    let swell=(.10*s.phrase.x-.20*energy)*s.pulse.w*smoothstep(1.8,6.,abs(z+s.field.drive.w));
+    let swell=(.10*s.phrase.x*VR_BASS-.20*energy*VR_NOTES)*s.pulse.w*smoothstep(1.8,6.,abs(z+s.field.drive.w));
     let point=vec3f(direction*(tubeSection(a,z)+swell),z);
     let fibre=streak(sin(5.*a+.8*s.field.sound.w),.23);
     let wave=concertWave(s.field,point)*(.36+.64*fibre);

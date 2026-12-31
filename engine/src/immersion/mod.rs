@@ -1,6 +1,10 @@
-//! A metre-scale stage for the original animated sculptures. Both eyes see the
+//! A metre-scale stage for the full catalogue. Both eyes see the
 //! same music sample and geometry, even across a scene or instrument change.
 mod catalogue;
+mod tour;
+use crate::choreography::{special, spectroscope};
+use crate::gpu::gallery::Collection;
+use tour::Act;
 #[cfg(test)]
 mod review;
 #[cfg(all(windows, feature = "windows-app"))]
@@ -15,6 +19,7 @@ use crate::{
 use catalogue::*;
 use wgpu::{util::DeviceExt, *};
 const ROOM_SHADER: &str = concat!(
+    include_str!("response.wgsl"),
     include_str!("resonance.wgsl"),
     include_str!("garden.wgsl"),
     include_str!("tunnel.wgsl"),
@@ -129,6 +134,8 @@ struct Uniform {
     drive: [f32; 4],
     listener: [f32; 4],
     phrase: [f32; 4],
+    // Relief profile, mesh multiplicity, transition opacity and signed time.
+    route: [f32; 4],
     bands: [[f32; 4]; 128],
     history: [[f32; 4]; 16 * 32],
 }
@@ -155,8 +162,33 @@ impl Uniform {
             bass += row[..16].iter().sum::<f32>();
             body += row.iter().sum::<f32>();
         }
-        let world = WORLDS.get(seq.index);
-        let palette = world.map_or(&SAND, |w| &w.palette);
+        let world = seq.world();
+        let mut palette = world.map_or(SAND, |w| w.palette);
+        if let Some(Act::Scene(id, _)) = seq.act() {
+            if !WORLDS.iter().any(|w| w.id == id) {
+                let inks = crate::color::spectrum(m, true);
+                let accent = |i: usize| inks[i].map(|c| (1.8 * c.max(0.)).sqrt().clamp(0.035, 1.));
+                palette.low = accent(1);
+                palette.high = accent(4);
+                palette.section[2] = 3. + (id % 10) as f32;
+            }
+        }
+        if let Some(Act::Special(kind)) = seq.act() {
+            if kind != special::Special::Chladni {
+                let phase = kind as u8 as f32 * 2.4;
+                let dye = |x: f32| {
+                    [
+                        0.53 + 0.46 * x.sin(),
+                        0.53 + 0.46 * (x + 2.1).sin(),
+                        0.53 + 0.46 * (x - 2.1).sin(),
+                        0.,
+                    ]
+                };
+                palette.low = dye(phase);
+                palette.high = dye(phase + 2.6);
+                palette.section[2] = 3. + (kind as u8 % 8) as f32;
+            }
+        }
         let a = seq.arrival;
         Self {
             eye: [x, y, z, fade * a * a * (3. - 2. * a)],
@@ -195,6 +227,20 @@ impl Uniform {
                 m.voice.register,
                 m.voice.pan.clamp(-1., 1.),
             ],
+            route: [
+                seq.act().map_or(-1., Act::relief),
+                world.map_or(1., |w| gpu::gallery::instances(w.id) as f32),
+                if seq.crossed || seq.age >= seq.duration() {
+                    fade * (1. - a * a * (3. - 2. * a))
+                } else {
+                    0.
+                },
+                if seq.age >= seq.duration() {
+                    -(1.2 * a)
+                } else {
+                    seq.age
+                },
+            ],
             bands: std::array::from_fn(|i| {
                 [m.spectrum[i], m.bands[i].pan, m.bands[i].accent, m.edge[i]]
             }),
@@ -212,6 +258,7 @@ struct Stage {
     device: Device,
     queue: Queue,
     artwork: Option<Box<Artwork>>,
+    collection: Option<Box<Collection>>,
     music: Music,
     sequence: Sequence,
     arrival: f32,
@@ -222,6 +269,8 @@ struct Stage {
     sand: Buffer,
     #[cfg(test)]
     hide_spectrum: bool,
+    #[cfg(test)]
+    hide_voice: bool,
     pipeline: RenderPipeline,
     sparkle: RenderPipeline,
     uniforms: [Buffer; 2],
@@ -342,11 +391,14 @@ impl Stage {
             device: d.clone(),
             queue: queue.clone(),
             artwork: None,
+            collection: None,
             music: Music::default(),
             sequence: Sequence::default(),
             arrival: 0.,
             #[cfg(test)]
             hide_spectrum: false,
+            #[cfg(test)]
+            hide_voice: false,
             sand,
             tube: grid_buffer(d, COLUMNS, SPANS),
             structure: grid_buffer(d, 96, 6),
@@ -376,8 +428,12 @@ impl Stage {
         let mut cmds = self.device.create_command_encoder(&Default::default());
         // Only substitute the world in our private snapshot. Preserve the live
         // movement, rhythm and expression shared with the desktop and Hue.
-        let world = WORLDS.get(self.sequence.index);
+        let world = self.sequence.world();
+        let act = self.sequence.act();
         let music = &mut self.music;
+        // The desktop chooses a new transition family on its own schedule.
+        // Its direction must never flip a painting mid-flight.
+        music.journey.bridge = [0.; 2];
         if let (Some(world), Some(art)) = (world, &mut self.artwork) {
             let id = world.id;
             music.journey.current = id;
@@ -385,10 +441,18 @@ impl Stage {
             music.journey.mix = 0.;
             // A desktop handoff can change the seed mid-shot. Keep the same
             // handedness, pose and wind direction until the VR fade completes.
-            music.journey.appearance = [0; 2];
+            music.journey.appearance = [u32::from(self.sequence.variation()); 2];
             music.journey.first_shape = [0; 2];
             music.journey.special = None;
-            music.journey.instrument = Default::default();
+            music.journey.instrument = match act {
+                Some(Act::Scene(_, design)) => spectroscope::Cue {
+                    design,
+                    amount: 1.,
+                    variation: self.sequence.variation(),
+                    progress: (self.sequence.age / 32.).min(1.),
+                },
+                _ => Default::default(),
+            };
 
             let frame = Frame {
                 time,
@@ -400,10 +464,30 @@ impl Stage {
                 width: extent[0],
                 height: extent[1],
             };
-            art.upload(&self.queue, music, &frame);
+            if gpu::gallery::has_sculpture(id) {
+                art.upload(&self.queue, music, &frame);
+            }
         }
+        if let Some(kind) = self.sequence.special() {
+            music.journey.current = 0;
+            music.journey.next = 0;
+            music.journey.appearance = [0; 2];
+            music.journey.first_shape = [0; 2];
+            music.journey.mix = 0.;
+            music.journey.instrument = Default::default();
+            music.journey.special = Some(special::Cue {
+                kind,
+                age: self.sequence.age,
+                amount: 1.,
+                variation: self.sequence.variation(),
+            });
+        }
+        let mut collection = self.collection.as_deref_mut().filter(|_| act.is_some());
+        let relief = collection.as_mut().and_then(|library| {
+            library.prepare(&self.device, &self.queue, &mut cmds, music, time, motion)
+        });
         if self.sequence.design() == Design::Chladni {
-            let points = gpu::gallery::sand(music, self.sequence.age);
+            let points = relief.unwrap_or_else(|| gpu::gallery::sand(music, self.sequence.age));
             self.queue
                 .write_buffer(&self.sand, 0, bytemuck::cast_slice(&points));
         }
@@ -459,12 +543,28 @@ impl Stage {
             );
             pass.set_pipeline(&self.pipeline);
             pass.set_bind_group(0, &self.groups[i], &[]);
-            pass.draw(0..3, 0..1); // atmosphere
+            if collection.is_none() {
+                pass.draw(0..3, 0..1); // opening atmosphere
+            }
+            if let Some(library) = &collection {
+                library.surround(&mut pass, i, world.is_none(), &self.tube);
+                pass.set_pipeline(&self.pipeline);
+                pass.set_bind_group(0, &self.groups[i], &[]);
+            }
             if let Some(world) = world {
                 pass.set_index_buffer(self.structure.slice(..), IndexFormat::Uint16);
                 pass.draw_indexed(0..6 * 96 * 6, 0, 1..25); // surrounding architecture
                 if let Some(art) = &self.artwork {
                     art.draw(&mut pass, i, world.id);
+                }
+            }
+            if let (Some(library), Some(Act::Scene(_, instrument))) = (&collection, act) {
+                #[cfg(test)]
+                let visible = !self.hide_spectrum && !self.hide_voice;
+                #[cfg(not(test))]
+                let visible = true;
+                if visible {
+                    library.instrument(&mut pass, i, instrument);
                 }
             }
             pass.set_pipeline(&self.sparkle);
@@ -480,7 +580,7 @@ impl Stage {
             pass.draw_indexed(0..6 * 96, 0, CURRENTS);
             pass.draw_indexed(0..6 * 96, 0, BRAIDS);
             if show_spectrum {
-                if design != Design::Chladni {
+                if !matches!(design, Design::Chladni | Design::Solo) {
                     pass.draw_indexed(0..6 * 96, 0, 4320..4336);
                 }
                 pass.set_index_buffer(self.tube.slice(..), IndexFormat::Uint16);
@@ -498,7 +598,7 @@ impl Stage {
                         pass.set_index_buffer(self.pipe.slice(..), IndexFormat::Uint16);
                         pass.draw_indexed(0..6 * 12 * 10, 0, 4100..4228);
                     }
-                    Design::Chladni => {}
+                    Design::Chladni | Design::Solo => {}
                 }
             }
             pass.set_index_buffer(self.quad.slice(..), IndexFormat::Uint16);
@@ -517,6 +617,11 @@ impl Stage {
             pass.draw_indexed(0..6, 0, DROPLETS);
             pass.draw_indexed(0..6, 0, BEADS);
             pass.draw_indexed(0..6, 0, 28..1564); // suspended particles
+            if data.route[2] > 0. {
+                pass.draw(0..3, 9399..9400); // shared transition sky
+                pass.set_index_buffer(self.structure.slice(..), IndexFormat::Uint16);
+                pass.draw_indexed(0..6 * 96, 0, 9400..9432);
+            }
         }
         self.queue.submit([cmds.finish()]);
     }

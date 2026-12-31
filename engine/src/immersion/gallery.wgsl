@@ -2,7 +2,7 @@
 // metres before projecting it through the actual asymmetric eye frustum.
 struct GalleryEye {
     eye:vec4f, rotation:vec4f, fov:vec4f, pulse:vec4f, song:vec4f, world:vec4f,
-    field:Resonance,
+    field:Resonance,listener:vec4f,phrase:vec4f,route:vec4f,
 }
 @group(1) @binding(0) var<uniform> viewer:GalleryEye;
 
@@ -22,7 +22,7 @@ struct Actor {
 
 @vertex fn galleryPose(@location(0) point:vec4i,@location(1) n:vec4f,@location(2) codes:vec4u,
                       @builtin(instance_index) serial:u32)->Actor {
-    let flight=select(1u,3u,viewer.world.x==2.);
+    let flight=u32(viewer.route.y);
     let school=(serial%MODEL_INSTANCES)/flight;
     let x=carvedPose(point,n,codes,serial-school*flight);
     // Leave a clear path down -Z. Each encounter reveals a second

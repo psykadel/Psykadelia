@@ -1,9 +1,15 @@
-//! Reuse the desktop rigs, materials, mesh buffers and music bindings.
-//! Only the projection changes. No second animation timeline.
+#[path = "collection.rs"]
+mod collection;
+pub(crate) use collection::Collection;
+// Reuse the desktop rigs, materials, mesh buffers and music bindings.
+// Only the projection changes. No second animation timeline.
 use super::{group, models, shader_source, shaders, Frame, HistoryStamp, Music};
 use wgpu::*;
 
-#[cfg(test)]
+pub(crate) fn instances(id: u32) -> u32 {
+    models::instances(id)
+}
+
 pub(crate) fn has_sculpture(world: u32) -> bool {
     models::ART.iter().any(|&(id, _)| id == world)
 }
@@ -37,6 +43,7 @@ impl Gallery {
             return None;
         }
         let mut source = shader_source();
+        source.push_str(include_str!("response.wgsl"));
         source.push_str(include_str!("resonance.wgsl"));
         source.push_str(include_str!("gallery.wgsl"));
         let mut library = naga::front::wgsl::parse_str(&source)
@@ -140,15 +147,16 @@ impl Gallery {
     }
 
     pub(crate) fn draw(&self, pass: &mut RenderPass<'_>, index: usize, id: u32) {
-        pass.set_pipeline(&self.pipeline);
-        pass.set_bind_group(0, &self.show, &[]);
-        pass.set_bind_group(1, &self.viewer[index], &[]);
         let backdrop = super::backdrop(id as f32) as u32;
         if let Some(mesh) = self.meshes.iter().find(|m| m.backdrop == backdrop) {
+            pass.set_pipeline(&self.pipeline);
+            pass.set_bind_group(0, &self.show, &[]);
+            pass.set_bind_group(1, &self.viewer[index], &[]);
             // Stagger the existing rigs along the length of the route.
             let copies = match id {
                 230 => 7,
                 135 => 4, // each flight already contains three balloons
+                94 => 1,  // a flock already has 672 birds
                 _ => 3,
             };
             mesh.draw_copies(pass, copies);

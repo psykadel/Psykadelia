@@ -120,6 +120,22 @@ pub(super) fn decode(data: &[u8]) -> (&[u8], &[u8]) {
     (points, faces)
 }
 
+pub(super) fn instances(world: u32) -> u32 {
+    match world {
+        55 => 8,
+        71 => 12,
+        94 => 672,
+        103 => 12,
+        121 => 23,
+        128 => 2,
+        135 => 3,
+        220 => 4,
+        223 => 8,
+        226 => 3,
+        _ => 1,
+    }
+}
+
 pub(super) fn meshes(d: &Device, include: impl Fn(u32) -> bool) -> Vec<Mesh> {
     let buffer = |contents: &[u8], usage| {
         d.create_buffer_init(&util::BufferInitDescriptor {
@@ -134,19 +150,7 @@ pub(super) fn meshes(d: &Device, include: impl Fn(u32) -> bool) -> Vec<Mesh> {
             let (points, faces) = decode(data);
             Mesh {
                 backdrop: super::backdrop(world as f32) as u32,
-                instances: match world {
-                    55 => 8,
-                    71 => 12,
-                    94 => 672,
-                    103 => 12,
-                    121 => 23,
-                    128 => 2,
-                    135 => 3,
-                    220 => 4,
-                    223 => 8,
-                    226 => 3,
-                    _ => 1,
-                },
+                instances: instances(world),
                 vertices: buffer(points, BufferUsages::VERTEX),
                 indices: buffer(faces, BufferUsages::INDEX),
                 count: (faces.len() / 2) as u32,
@@ -161,8 +165,9 @@ impl Models {
         stages: &shaders::Stages,
         scene: &Buffer,
         music: &Buffer,
+        projected_meshes: bool,
     ) -> Self {
-        let meshes = meshes(d, |_| true);
+        let meshes = meshes(d, |_| projected_meshes);
         let pipeline = d.create_render_pipeline(&RenderPipelineDescriptor {
             label: Some("Carved surfaces"),
             layout: None,
@@ -257,6 +262,22 @@ impl Models {
             depth,
             multisampled,
         }
+    }
+
+    #[cfg(any(test, all(windows, feature = "windows-app")))]
+    pub(super) fn clear_projection(&self, encoder: &mut CommandEncoder) {
+        drop(encoder.begin_render_pass(&RenderPassDescriptor {
+            label: Some("Clear flat sculpture"),
+            color_attachments: &[Some(RenderPassColorAttachment {
+                view: &self.layers[0],
+                resolve_target: None,
+                ops: Operations {
+                    load: LoadOp::Clear(Color::TRANSPARENT),
+                    store: StoreOp::Store,
+                },
+            })],
+            ..Default::default()
+        }));
     }
 
     pub(super) fn paint(&self, encoder: &mut CommandEncoder, plan: [u32; 2]) {

@@ -204,7 +204,7 @@ fn due(regular: usize, specials: usize, played: usize, offset: usize) -> usize {
 }
 
 #[derive(Default)]
-pub(super) struct Player {
+pub(crate) struct Player {
     count: usize,
     order: Option<[Special; Special::ALL.len()]>,
     darkness: f32,
@@ -212,7 +212,7 @@ pub(super) struct Player {
 }
 
 impl Player {
-    pub(super) fn draw(&mut self, seed: u64, played: usize) -> Option<Cue> {
+    pub(crate) fn draw(&mut self, seed: u64, played: usize) -> Option<Cue> {
         let mut hash = DefaultHasher::new();
         ("Special", seed).hash(&mut hash);
         let offset = hash.finish() as usize;

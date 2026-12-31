@@ -13,7 +13,7 @@ const GLASS: TextureFormat = TextureFormat::Rgba8Unorm;
 const DEPTH: TextureFormat = TextureFormat::Depth24Plus;
 
 #[derive(Clone, Copy, Debug)]
-enum Layout {
+pub(super) enum Layout {
     Fold,
     // One point per cross-section of a stroked curve, including both ends.
     Light { strokes: u32, steps: u32 },
@@ -27,7 +27,7 @@ enum Layout {
 }
 
 impl Design {
-    fn layout(self) -> Layout {
+    pub(super) fn layout(self) -> Layout {
         use Layout::*;
         match self {
             Self::Tide => Fold,
@@ -238,7 +238,7 @@ struct Part {
 pub(super) struct Pipelines {
     parts: Vec<Part>,
     input: BindGroup,
-    notes: Buffer,
+    pub(super) notes: Buffer,
     faces: BindGroupLayout,
     indices: Buffer,
     project: RenderPipeline,
@@ -256,7 +256,7 @@ pub(super) struct Stage {
     plate: BindGroup,
 }
 
-fn revolutions(sides: u32, height: u32) -> Vec<u16> {
+pub(super) fn revolutions(sides: u32, height: u32) -> Vec<u16> {
     assert!(sides >= 3 && height >= 2 && sides * height <= u16::MAX as u32);
     let mut indices = Vec::with_capacity((6 * sides * (height - 1)) as usize);
     for y in 0..height - 1 {

@@ -83,7 +83,7 @@ Check the file exists, decodes with audible stereo content, has aligned tracks a
 
 ### Windows Immersion review
 
-When VR rendering changes, review binocular footage in First Light. From the repository root, use `source script/env.sh` then `STEREO_DIR="$PWD/Verification/Loom/stereo" cargo_local test --release --locked --offline --lib immersion::review::stereo -- --ignored --nocapture` with a fresh directory. The two silent 60 fps movies use the synthetic fixture and cover the first five scene and spectroscope pairings plus the Chladni Special. Copy [the stereo manifest](references/stereo.json) alongside them. Set `"stereo": true` only for two 8∶7 views side by side. Inspect each eye and the pair at the same timestamp. Label simulated head turns and forced cues. Record physical headset results separately.
+When VR rendering changes, review binocular footage in First Light. From the repository root, use `source script/env.sh` then `STEREO_DIR="$PWD/Verification/Loom/stereo" cargo_local test --release --locked --offline --lib immersion::review::stereo -- --ignored --nocapture` with a fresh directory. The two silent 60 fps movies use the synthetic fixture and sample four scene and instrument pairings and two Specials with simulated head movement. The six-second excerpts shorten the holds and preserve the full transitions. Run the ignored test `immersion::review::all_artwork` without `STEREO_DIR` to check the entire catalogue. Copy [the stereo manifest](references/stereo.json) alongside them. Set `"stereo": true` only for two 8∶7 views side by side. Inspect each eye and the pair at the same timestamp. Label simulated head turns and forced cues. Record physical headset results separately.
 
 ## Build the First Light player
 

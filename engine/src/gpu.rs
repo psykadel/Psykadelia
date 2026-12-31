@@ -950,7 +950,7 @@ pub struct SpectralTide {
     reliefs: TextureView,
     targets: Option<Targets>,
     effects_ready: bool,
-    #[cfg(test)]
+    #[cfg(any(test, all(windows, feature = "windows-app")))]
     points: Buffer,
     #[cfg(test)]
     pub counters: Option<pass_times::Counters>,
@@ -1218,6 +1218,47 @@ fn material_inputs(
     })
 }
 impl SpectralTide {
+    // Return the simulated relief so a spatial pass can reuse the same
+    // positions without a second solver run or reading back the GPU buffer.
+    fn upload_snapshot(&self, q: &Queue, m: &Music, scene: Scene, motion: f32) -> Option<Vec<u32>> {
+        let j = m.journey;
+        let mut uploaded = self.uploaded.lock().unwrap();
+        q.write_buffer(&self.scene, 0, bytemuck::bytes_of(&scene));
+        q.write_buffer(&self.music, WAVE_OFFSET, bytemuck::cast_slice(&m.waveform));
+        if j.special
+            .is_some_and(|cue| cue.kind == Special::Pascal && cue.visible(motion))
+        {
+            q.write_buffer(
+                &self.music,
+                CLOTH_OFFSET,
+                bytemuck::bytes_of(&pascal::weave(m)),
+            );
+        }
+        if j.special
+            .is_some_and(|cue| cue.kind == Special::Ricochet && cue.visible(motion))
+        {
+            q.write_buffer(
+                &self.music,
+                BOARD_OFFSET,
+                bytemuck::cast_slice(&self.throws.strike(m)),
+            );
+        }
+        let relief = j
+            .special
+            .filter(|cue| cue.visible(motion))
+            .and_then(|cue| match cue.kind {
+                Special::Cyclide => Some(cyclide::develop(m, cue.variation)),
+                Special::Klein => Some(klein::colony(m, cue.variation)),
+                Special::Chladni => Some(chladni::scatter(m, cue.age, cue.variation)),
+                _ => None,
+            });
+        if let Some(words) = &relief {
+            q.write_buffer(&self.music, RELIEF_OFFSET, bytemuck::cast_slice(words));
+        }
+        upload_history(&self.music, q, m, &mut uploaded);
+        relief
+    }
+
     pub fn new(d: &Device, queue: &Queue) -> Self {
         Self::build(d, queue, || true).unwrap()
     }
@@ -1227,6 +1268,16 @@ impl SpectralTide {
         d: &Device,
         queue: &Queue,
         ready: impl Fn() -> bool + Sync,
+    ) -> Option<Self> {
+        Self::build_layers(d, queue, ready, true)
+    }
+
+    // Immersion draws posed meshes in eye space and only needs the trace layers.
+    fn build_layers(
+        d: &Device,
+        queue: &Queue,
+        ready: impl Fn() -> bool + Sync,
+        projected_meshes: bool,
     ) -> Option<Self> {
         let hdr = if d.features().contains(Features::RG11B10UFLOAT_RENDERABLE) {
             TextureFormat::Rg11b10Ufloat
@@ -1368,7 +1419,13 @@ impl SpectralTide {
                             }
                             2 => {
                                 models.get_or_init(|| {
-                                    models::Models::new(d, &stages, &scene, &music)
+                                    models::Models::new(
+                                        d,
+                                        &stages,
+                                        &scene,
+                                        &music,
+                                        projected_meshes,
+                                    )
                                 });
                             }
                             3 => {
@@ -1525,7 +1582,7 @@ impl SpectralTide {
             reliefs,
             targets: None,
             effects_ready: false,
-            #[cfg(test)]
+            #[cfg(any(test, all(windows, feature = "windows-app")))]
             points,
             #[cfg(test)]
             counters: pass_times::Counters::new(d),
@@ -2035,7 +2092,6 @@ impl Visual for SpectralTide {
     }
 
     fn upload(&self, q: &Queue, m: &Music, f: &Frame, room: RoomLight) {
-        let j = m.journey;
         let motion = f.style.motion;
         let scene = scene_snapshot(m, f, room, self.targets.as_ref());
         #[cfg(test)]
@@ -2047,39 +2103,7 @@ impl Visual for SpectralTide {
         } else {
             scene
         };
-        let mut uploaded = self.uploaded.lock().unwrap();
-        q.write_buffer(&self.scene, 0, bytemuck::bytes_of(&scene));
-        q.write_buffer(&self.music, WAVE_OFFSET, bytemuck::cast_slice(&m.waveform));
-        if j.special
-            .is_some_and(|cue| cue.kind == Special::Pascal && cue.visible(motion))
-        {
-            q.write_buffer(
-                &self.music,
-                CLOTH_OFFSET,
-                bytemuck::bytes_of(&pascal::weave(m)),
-            );
-        }
-        if j.special
-            .is_some_and(|cue| cue.kind == Special::Ricochet && cue.visible(motion))
-        {
-            q.write_buffer(
-                &self.music,
-                BOARD_OFFSET,
-                bytemuck::cast_slice(&self.throws.strike(m)),
-            );
-        }
-        if let Some(cue) = j.special.filter(|cue| cue.visible(motion)) {
-            let relief = match cue.kind {
-                Special::Cyclide => Some(cyclide::develop(m, cue.variation)),
-                Special::Klein => Some(klein::colony(m, cue.variation)),
-                Special::Chladni => Some(chladni::scatter(m, cue.age, cue.variation)),
-                _ => None,
-            };
-            if let Some(words) = relief {
-                q.write_buffer(&self.music, RELIEF_OFFSET, bytemuck::cast_slice(&words));
-            }
-        }
-        upload_history(&self.music, q, m, &mut uploaded);
+        self.upload_snapshot(q, m, scene, motion);
     }
 
     fn encode(&mut self, d: &Device, encoder: &mut CommandEncoder, f: &Frame, plan: Self::Plan) {

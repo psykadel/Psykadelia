@@ -32,9 +32,9 @@ fn currentVertex(id:u32,serial:u32,drop:bool)->V {
     // Bass unfurls the lower curls. A snare fans the threads apart.
     // The contour stays continuous across the full span of each lane.
     let arc=.32*sin(phase)+handed*v*(.36+.49*seed);
-    let width=tip*(.098+.13*seed+.19*wave+.21*snap+.12*lead);
-    let radius=.69+.97*hash(k+13.)+.14*cos(phase)+.13*bass+.077*wave;
-    var p=axis*radius+tangent*(arc+tip*(.18*level*s.pulse.w+.14*snap));
+    let width=tip*(.098+.13*seed+VR_ATTACK*(.19*wave+.21*snap+.12*lead))*VR_RIBBON;
+    let radius=.69+.97*hash(k+13.)+.14*cos(phase)+VR_BASS*(.13*bass+.077*wave);
+    var p=axis*radius+tangent*(arc+tip*(.18*level*s.pulse.w*VR_NOTES+.14*snap*VR_ATTACK));
     p.z=z+v*(.82+.69*seed)+.27*cos(phase);
     let along=abs(p.z+drive.w);
     let envelope=(1.-smoothstep(3.,6.3,along))*tip;
@@ -43,11 +43,11 @@ fn currentVertex(id:u32,serial:u32,drop:bool)->V {
     let power=.45+.45*level+.53*lead+.74*wave+.48*bass+.39*snap;
     if drop {
         let speck=hash(f32(serial)+37.);
-        let scatter=width*(.52+1.6*speck+1.3*sparkle);
+        let scatter=min(.79,width*(.32+.71*speck+1.3*sparkle));
         p+=tangent*scatter*sin(phase+speck*31.)+axis*.14*cos(speck*43.+t);
         p=partGrains(p,tangent,v);
         let size=(.009+.022*speck*speck)*(.94+.83*level+1.7*sparkle+.94*wave);
-        let visibleSize=min(size,.056*length(p+vec3f(0.,0.,drive.w)));
+        let visibleSize=min(VR_PARTICLE*size,.062*length(p+vec3f(0.,0.,drive.w)));
         var bead=pearl(id,p,visibleSize,tint+.26+.51*sparkle,
             envelope*min(1.38,power+.85*sparkle+.41*band.z));
         bead.role=12u;
@@ -102,11 +102,11 @@ fn braidVertex(id:u32,serial:u32,bead:bool)->V {
     let band=s.bands[bin];
     let note=sqrt(clamp(max(band.x,band.w)*(1.+.51*axis.x*band.y),0.,1.));
     let wave=concertWave(s.field,hub);
-    let bloom=wave*.037+note*.039*s.pulse.w;
+    let bloom=wave*.037*VR_ATTACK+note*.039*s.pulse.w*VR_NOTES;
     let spin=hand*(depth*(3.6+.11*lobes)+.83*roll+time)+tau*f32(strand)/3.;
     let twist=axis*sin(spin)+tangent*cos(spin);
     let normal=axis*cos(spin)-tangent*sin(spin);
-    let width=select(.045,.128,strand==0u)*(.71+.57*petal)+.46*bloom;
+    let width=VR_RIBBON*(select(.045,.128,strand==0u)*(.71+.57*petal)+.46*bloom);
     let p=hub+twist*(.068+.063*petal+bloom)+normal*width*(uv.y-.5);
     let clear=partGrains(p,tangent,.32*sin(spin));
     let hue=.25+.21*sin(spin*.42+offset)+.084*note;
@@ -117,7 +117,7 @@ fn braidVertex(id:u32,serial:u32,bead:bool)->V {
         // Derive positions from the same curve on both sides of a section
         // boundary. A change of draw slot cannot change the bead's shape.
         let center=partGrains(hub+twist*(.068+.063*petal+bloom),tangent,.32*sin(spin));
-        let size=.036+.015*cos(depth*5.+k)+.015*note+.012*wave;
+        let size=min(.069*length(center+vec3f(0.,0.,drive.w)),VR_PARTICLE*(.036+.015*cos(depth*5.+k)+.015*note+.012*wave));
         var gem=pearl(id,center,size,tint,fade*(.78+.18*note+.19*wave));
         gem.role=14u;
         return gem;

@@ -10,8 +10,8 @@ fn canopy(id:u32,lane:u32)->V {
     let edge=uv.y-.5;
     let echo=voiceAt(uv.x,lane);
     let lead=s.field.sound.z*streak(k-15.*s.phrase.z,1.3)*(1.+.54*s.phrase.w*sin(a));
-    let bloom=s.phrase.x*s.pulse.w;
-    let crest=s.pulse.w*(echo*.41+lead*.62);
+    let bloom=s.phrase.x*s.pulse.w*VR_BASS;
+    let crest=s.pulse.w*VR_NOTES*(echo*.41+lead*.62);
     let ray=radial(a);
     var p:vec3f;
     var hue=.25+.18*cos(3.*a+.41*k);
@@ -193,7 +193,7 @@ fn nearNotes(id:u32,i:u32)->V {
     let note=sqrt(clamp(max(band.x,band.w)*(1.+.41*axis.x*band.y),0.,1.));
     let t=s.pulse.x*.23;
     let height=.18*sin(3.*theta+.67*n)+.048*sin(t+n)*s.pulse.w;
-    let flutter=note*.049*s.pulse.w;
+    let flutter=note*.049*s.pulse.w*VR_NOTES;
     var curve:vec2f;
     switch u32(s.listener.w) {
         // Whitecaps, inclined orbits, hanging prisms and arch tracery.
@@ -222,7 +222,7 @@ fn nearNotes(id:u32,i:u32)->V {
     let tint=ink(f32(bin)/256.)+vec3f(.13+.19*note);
     let open=1.-smoothstep(4.,9.,abs(p.z+s.field.drive.w));
     let gain=open*(.45+.53*note+.43*wave+.46*band.z)*(.42+.58*tip);
-    var bead=pearl(id,p,min(size,.066*length(p+vec3f(0.,0.,s.field.drive.w))),tint,gain);
+    var bead=pearl(id,p,min(size*VR_PARTICLE,.073*length(p+vec3f(0.,0.,s.field.drive.w))),tint,gain);
     bead.role=12u;
     return bead;
 }

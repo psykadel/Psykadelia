@@ -3,7 +3,7 @@
 struct Score {
     eye:vec4f, rotation:vec4f, fov:vec4f, pulse:vec4f, song:vec4f,
     world:vec4f, field:Resonance,
-    listener:vec4f, phrase:vec4f,
+    listener:vec4f, phrase:vec4f, route:vec4f,
     bands:array<vec4f,128>, history:array<vec4f,512>,
 }
 @group(0) @binding(0) var<uniform> s:Score;
@@ -39,9 +39,10 @@ fn ink(t:f32)->vec3f {
     var o:V;
     let time=s.pulse.x;
     let f=s.fov;
-    if instance==0u {
+    if instance==0u || instance==9399u {
+        o.role=select(0u,16u,instance==9399u);
         let q=vec2f(f32((id<<1u)&2u),f32(id&2u));
-        o.clip=vec4f(2.*q-1.,1.,1.);
+        o.clip=vec4f(2.*q-1.,select(1.,0.,instance==9399u),1.);
         o.point=rotate(s.rotation,vec3f(mix(f.xz,f.yw,q),-1.));
         return o;
     }
@@ -149,8 +150,26 @@ fn ink(t:f32)->vec3f {
             o=braidVertex(id,instance-6200u,false);
         } else if instance<7000u {
             o=braidVertex(id,instance-6400u,true);
-        } else {
+        } else if instance<9400u {
             o=currentVertex(id,instance-7000u,true);
+        } else {
+            // A single continuous passage spans the old and new coordinate
+            // systems. Cancel only the chapter offset, preserving true IPD
+            // and physical head translation on both sides of the splice.
+            let uv=grid(id,96u,1u);
+            let k=f32(instance-9400u);
+            let a=k*tau/32.;
+            let z=16.*uv.x-8.+.4*s.route.w;
+            let bend=.37*sin(2.*a+.61*z);
+            let angle=a+bend;
+            let ray=vec3f(cos(angle),sin(angle),0.);
+            let side=vec3f(-ray.y,ray.x,0.);
+            let b=s.bands[(instance-9400u)*4u];
+            let level=sqrt(clamp(max(b.x,b.w),0.,1.));
+            let hub=ray*(2.91+.56*cos(3.*a+.73*z)+.32*level*s.pulse.w);
+            let point=hub+side*(uv.y-.5)*(.34+.48*level)+vec3f(0.,0.,z-s.field.drive.w);
+            let tint=.55+.44*cos(vec3f(0.,2.09,4.19)+a*2.+s.song.x);
+            o=ribbon(15u,point,uv,tint,(.48+.71*level)*(1.-smoothstep(5.,7.8,abs(z))));
         }
         p=o.point;
     } else if instance>=1600u {
@@ -180,7 +199,9 @@ fn ink(t:f32)->vec3f {
     let v=rotate(vec4f(-q.xyz,q.w),o.point);
     let z=-v.z;
     let xy=(2.*v.xy-z*(f.yw+f.xz))/(f.yw-f.xz);
-    o.clip=vec4f(xy,concertDepth(z),z);
+    // The bridge is an additive dissolve over the entire fading stage.
+    // Keep its tracked projection but ignore occlusion by the outgoing rig.
+    o.clip=vec4f(xy,select(concertDepth(z),0.,o.role==15u),z);
     return o;
 }
 
@@ -260,6 +281,11 @@ fn sky(d:vec3f)->vec3f{
 
 @fragment fn light(o:V)->@location(0) vec4f {
     let fade=s.eye.w;
+    if o.role==16u {
+        let d=normalize(o.point);
+        let dusk=vec3f(.048,.035,.12)+vec3f(.055,.13,.19)*streak(d.y,.41);
+        return vec4f(dusk*s.route.z,1.);
+    }
     if o.role==0u {return vec4f(sky(normalize(o.point))*fade,1.);}
     let distance=length(o.point);
     // Only the fine, translucent foreground gets close. Keep solid
@@ -267,9 +293,29 @@ fn sky(d:vec3f)->vec3f{
     let close=o.role>=11u && s.pulse.w>0.;
     // Both eyes fade a given strand together, including during a lean.
     let headDistance=length(o.point+(s.eye.xyz-s.listener.xyz));
-    let gain=o.aura.w*select(smoothstep(.97,1.8,distance),smoothstep(.38,.61,headDistance),close);
+    // Give the original instrument or Special space in the new rooms.
+    var balance=1.;
+    if s.route.x>=0. {
+        if o.role==1u {balance=.54;}
+        if o.role==3u || (o.role>=11u && o.role<=14u) {
+            // Reserve the sightline for the live scene. Fade by position
+            // along the route, independent of where the wearer looks.
+            let ray=o.point+s.eye.xyz+vec3f(0.,0.,s.field.drive.w);
+            let lateral=length(ray.xy)/max(.01,length(ray));
+            balance=.19+.58*smoothstep(.2,.83,lateral);
+        }
+        if o.role>=2u && o.role<=10u && o.role!=3u {
+            balance=select(.51,.79,s.listener.w==5.);
+        }
+        if s.route.x>0. && o.role!=15u {balance*=.53;}
+    }
+    let gain=balance*o.aura.w*select(smoothstep(.97,1.8,distance),smoothstep(.38,.61,headDistance),close);
     let uv=o.uv;
     let v=abs(uv.y*2.-1.);
+    if o.role==15u {
+        let filamentLight=.17+.62*streak(v-.48,.13)+.24*streak(v,.34);
+        return vec4f(s.route.z*o.aura.rgb,gain*(1.-smoothstep(.74,1.,v))*filamentLight);
+    }
     if o.role==14u {return opalLight(o,gain);}
     if o.role==13u {return braidLight(o,gain);}
     if o.role==11u {return currentLight(o,gain);}
