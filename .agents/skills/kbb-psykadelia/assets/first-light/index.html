@@ -34,6 +34,11 @@
       </div>
       <div class="cinema">
         <div class="stage">
+          <div id="eyes" role="group" aria-label="Stereo preview" hidden>
+            <button data-eye="left" aria-pressed="false">Left eye</button>
+            <button data-eye="pair" aria-pressed="true">Side by side</button>
+            <button data-eye="right" aria-pressed="false">Right eye</button>
+          </div>
           <video id="film" controls preload="metadata" playsinline aria-describedby="guide" aria-label="Psykadelia preview">
             <track kind="chapters" label="Chapters" id="names" srclang="en" default>
             <a href="01.mp4">Open the MP4</a>

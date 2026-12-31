@@ -3,6 +3,18 @@ const pick=id=>document.getElementById(id)
 const video=pick('film')
 const reels=window.firstLight
 const review=window.review
+if(review.stereo){
+  const eyes=pick('eyes')
+  eyes.hidden=false
+  video.muted=true
+  video.dataset.eye='pair'
+  for(const button of eyes.children){
+    button.addEventListener('click',()=>{
+      video.dataset.eye=button.dataset.eye
+      for(const option of eyes.children) option.setAttribute('aria-pressed',String(option===button))
+    })
+  }
+}
 const asset=path=>location.protocol==='file:'?path:path+'?v='+review.version
 pick('rotation').hidden=!review.shuffle
 pick('rotation').href=asset('shuffle.mp4')

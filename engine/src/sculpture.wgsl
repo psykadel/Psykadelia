@@ -22,6 +22,10 @@ fn rotateJoint(j:Joint, angles:vec3f)->Joint {
 
 @vertex fn sculpt(@location(0) point:vec4i,@location(1) n:vec4f,@location(2) codes:vec4u,
                   @builtin(instance_index) serial:u32)->CarvedCorner{
+    return carvedPose(point,n,codes,serial);
+}
+
+fn carvedPose(point:vec4i,n:vec4f,codes:vec4u,serial:u32)->CarvedCorner{
     let scene=serial/MODEL_INSTANCES;
     let repeat=serial%MODEL_INSTANCES;
     var air=0.;
@@ -160,6 +164,10 @@ fn enamel(color:vec3f)->vec4f{
 // A pair of broad strips and a grazing key light travel over the actual facet
 // normals. A fine coating shifts from petrol to violet toward the silhouette.
 @fragment fn gilding(x:CarvedCorner)->@location(0) vec4f{
+    return carvedLight(x);
+}
+
+fn carvedLight(x:CarvedCorner)->vec4f{
     let n=normalize(x.normal);
     let v=normalize(vec3f(0.,0.,4.)-x.pos);
     let r=reflect(-v,n);

@@ -42,10 +42,12 @@ def stamp(seconds):
     return f"{minutes // 60:02}:{minutes % 60:02}:{sec:02}.{ms:03}"
 
 
-def still(movie, at, target):
+def still(movie, at, target, stereo=False):
+    # A single-eye poster keeps the subject intact on small chapter cards.
+    crop = "crop=iw/2:ih:0:0," if stereo else ""
     subprocess.run([
         "ffmpeg", "-nostdin", "-v", "error", "-ss", str(at), "-i", movie,
-        "-frames:v", "1", "-vf", "scale=960:600:force_original_aspect_ratio=increase:flags=lanczos,crop=960:600",
+        "-frames:v", "1", "-vf", crop + "scale=960:600:force_original_aspect_ratio=increase:flags=lanczos,crop=960:600",
         "-q:v", "2", target
     ], check=True)
     if not target.stat().st_size:
@@ -71,6 +73,9 @@ def build(config, base, out):
     for filename in ("index.html", "404.html", "mark.svg", "show.js", "theatre.css"):
         shutil.copyfile(ASSETS / filename, out / filename)
     options = {"context": config["context"], "samples": bool(config.get("samples"))}
+    stereo = config.get("stereo", False)
+    if stereo:
+        options["stereo"] = True
     for key, name in [("shuffle", "shuffle.mp4"), ("spread", "all-specials.jpg")]:
         if config.get(key):
             if key == "shuffle":
@@ -134,8 +139,8 @@ def build(config, base, out):
             if not 0 <= cover < length:
                 raise ValueError(f"Cover outside {slug}")
             alternate = (0.79 if cover < length / 2 else 0.34) * length
-            still(movie, start + cover, out / f"{slug}.jpg")
-            still(movie, start + alternate, out / f"{slug}-end.jpg")
+            still(movie, start + cover, out / f"{slug}.jpg", stereo)
+            still(movie, start + alternate, out / f"{slug}-end.jpg", stereo)
             comparisons(item.get("takes", []), pairs, out, options["samples"])
         shutil.copyfile(movie, out / f"{number}.mp4")
         reels.append(dict(id=number, title=entry["title"], song=entry["song"],

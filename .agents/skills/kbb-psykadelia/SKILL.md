@@ -81,6 +81,10 @@ echo "$preview"
 
 Check the file exists, decodes with audible stereo content, has aligned tracks and regular frame timing, and visually inspect it across the passage. For full Afterimage add `--afterimage` to the checker. Re-export any affected clips after further changes. Keep the verified local files available.
 
+### Windows Immersion review
+
+When VR rendering changes, review binocular footage in First Light. From the repository root, use `source script/env.sh` then `STEREO_DIR="$PWD/Verification/Loom/stereo" cargo_local test --release --locked --offline --lib immersion::review::stereo -- --ignored --nocapture` with a fresh directory. The three silent 60 fps movies use the synthetic fixture. Copy [the stereo manifest](references/stereo.json) alongside them. Set `"stereo": true` only for two 8∶7 views side by side. Inspect each eye and the pair at the same timestamp. Label simulated head turns and forced cues. Record physical headset results separately.
+
 ## Build the First Light player
 
 Use the bundled First Light player for the end-of-run review, even for a single reel. Keep it private. It works without an internet connection and has a searchable grid, two thumbnail poses, chapter links, listening cues, optional A/B comparisons, playback controls and MP4 downloads. Use the same format for scenes, spectroscopes, Specials and performance work.

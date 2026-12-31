@@ -1,0 +1,30 @@
+{
+  "context": "Windows Immersion · Silent simulation with forced cues and head turns. Switch eyes to inspect parallax. Actual playback follows your head and the music.",
+  "stereo": true,
+  "reels": [
+    {
+      "file": "0.mp4", "title": "Scenes in orbit", "song": "Silent stereo study",
+      "tracks": [
+        {"name": "Theia", "subject": "Planetary light", "start": 0, "cover": 0.32, "cue": "Compare the nearby spectrum with the distant planet as you switch eyes"},
+        {"name": "Karst", "subject": "A mountain lake", "start": 4, "cover": 0.32, "cue": "Follow the tree toward the rim as the simulated gaze turns"},
+        {"name": "Velodrome", "subject": "A cyclist under blue lights", "start": 8, "cover": 0.32, "cue": "Look past the cyclist for the illuminated sculpture at the side"}
+      ]
+    },
+    {
+      "file": "1.mp4", "title": "The spectrum", "song": "Silent stereo study",
+      "tracks": [
+        {"name": "Tide", "subject": "Spectral waves", "start": 0, "cover": 0.32, "cue": "Follow the low notes lifting the foreground strands"},
+        {"name": "Quicksilver", "subject": "Liquid metal", "start": 4, "cover": 0.32, "cue": "Watch the silver discs respond to each bass pulse"},
+        {"name": "Oscillon", "subject": "Electric contours", "start": 8, "cover": 0.32, "cue": "Compare the bright traces with the curved filaments below"}
+      ]
+    },
+    {
+      "file": "2.mp4", "title": "Specials", "song": "Silent stereo study",
+      "tracks": [
+        {"name": "Augury", "start": 0, "cover": 0.32},
+        {"name": "Chladni", "start": 4, "cover": 0.32},
+        {"name": "Ligature", "start": 8, "cover": 0.32}
+      ]
+    }
+  ]
+}

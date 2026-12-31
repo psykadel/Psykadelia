@@ -2,6 +2,7 @@
 
 mod audio;
 mod controls;
+mod immersion;
 mod pcm;
 
 use audio::{now, Session, Source, State, Status};
@@ -199,6 +200,7 @@ struct App {
     window: HWND,
     canvas: HWND,
     ui: Controls,
+    vr: immersion::Mode,
     last_pointer: POINT,
     input: Arc<Input>,
     session: Option<Session>,
@@ -245,12 +247,15 @@ impl App {
         } else {
             preference(w!("sourceUID"))
         };
+        let input = Input::start();
+        let vr = immersion::Mode::new(window, &input, synthetic)?;
         let mut app = Self {
             window,
             canvas,
             ui,
             last_pointer,
-            input: Input::start(),
+            input,
+            vr,
             session: None,
             hue: None,
             hue_restore_pending: !synthetic,
@@ -295,6 +300,7 @@ impl App {
         let dims = (rect.right, rect.bottom, GetDpiForWindow(self.window));
         if dims != self.layout && dims.0 > 0 && dims.1 > 0 {
             self.layout = dims;
+            self.vr.resize(dims.0, dims.1);
             let _ = SetWindowPos(
                 self.canvas,
                 HWND_BOTTOM,
@@ -555,6 +561,10 @@ impl App {
             RETRY if self.renderer.is_none() => self.graphics(),
             RETRY => self.reconnect(),
             FULL => self.fullscreen(),
+            IMMERSION if self.ui.detected => {
+                self.vr
+                    .menu(self.window, self.ui.immersion, self.source.enabled())
+            }
             CONNECT | CANCEL if self.ui.pairing_open => {
                 self.ui.show_pairing(false);
                 if id == CONNECT {
@@ -614,10 +624,47 @@ impl App {
         }
         self.update_controls(at, GetForegroundWindow() == self.window);
         self.style.motion = if self.reduced { 0. } else { 1. };
-        self.time +=
-            ((at - self.last).min(0.1) as f32) * (0.23 + 0.96 * meter.energy) * self.style.motion;
+        if self.vr.active() || self.vr.was_active {
+            self.time = self.vr.phase();
+        } else {
+            self.time += ((at - self.last).min(0.1) as f32)
+                * (0.23 + 0.96 * meter.energy)
+                * self.style.motion;
+            self.vr.set_phase(self.time);
+        }
         self.last = at;
-        if let Some(renderer) = &mut self.renderer {
+        let in_vr = self.vr.active();
+        if let Some(stats) = &mut self.stats {
+            if in_vr != self.vr.was_active {
+                self.vr.diagnostics();
+                *stats = Stats {
+                    start: at,
+                    frames: 0,
+                    age: 0.,
+                    drops: meter.dropped,
+                };
+                self.ui.report(if in_vr {
+                    "VR started"
+                } else {
+                    "Desktop resumed"
+                });
+            } else if in_vr && at - stats.start >= 2. {
+                let (submissions, percent) = self.vr.diagnostics();
+                let rate = f64::from(submissions) / (at - stats.start);
+                let drops = meter.dropped - stats.drops;
+                self.ui.report(&format!(
+                    "VR   ·   {rate:.1} pairs/s   ·   {percent}% scale   ·   {drops} dropped"
+                ));
+                stats.start = at;
+                stats.drops = meter.dropped;
+            }
+        }
+        self.vr.was_active = in_vr;
+        if let Some(renderer) = self
+            .renderer
+            .as_mut()
+            .filter(|_| !self.vr.was_active && !IsIconic(self.window).as_bool())
+        {
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 renderer.draw(&self.input, w as u32, h as u32, self.time, self.style)
             }));
@@ -657,7 +704,14 @@ impl App {
                 }
             }
         }
-        if self.renderer.is_none() {
+        if at < self.vr.failure_until {
+            self.ui.notice(
+                "VR unavailable. Check the active OpenXR runtime and headset.",
+                false,
+            );
+        } else if self.vr.starting() {
+            self.ui.notice("Preparing VR…    Esc to cancel", false);
+        } else if self.renderer.is_none() && !self.vr.was_active {
             self.ui
                 .notice("Graphics unavailable. Check the display driver.", true);
         } else if at < self.hue_notice_until {
@@ -666,7 +720,10 @@ impl App {
             }
         } else if !self.source.enabled() {
             self.ui.notice("", false);
-        } else if self.preparing {
+        } else if self.vr.mirror_unavailable() {
+            self.ui
+                .notice("Display mirror unavailable. VR is still running.", false);
+        } else if self.preparing && !self.vr.was_active {
             self.ui.notice("Preparing visuals…", false);
         } else if self.synthetic {
             self.ui
@@ -714,6 +771,7 @@ impl App {
             SLEEP | WAKE => {
                 self.suspended = msg.message == SLEEP;
                 if self.suspended {
+                    self.vr.leave();
                     if let Some(hue) = &mut self.hue {
                         hue.suspend();
                     }
@@ -748,6 +806,14 @@ impl App {
             let key = VIRTUAL_KEY(msg.wParam.0 as u16);
             let ctrl = GetKeyState(VK_CONTROL.0 as i32) < 0;
             match key {
+                VK_ESCAPE if self.vr.active() || self.vr.starting() => {
+                    self.vr.leave();
+                    return;
+                }
+                VK_R if ctrl && self.vr.active() => {
+                    self.vr.recenter();
+                    return;
+                }
                 VK_ESCAPE if self.ui.pairing_open => {
                     self.action(CANCEL);
                     return;
@@ -822,7 +888,18 @@ impl App {
                 refresh = at + 1.;
             }
             if at >= next {
-                let idle = self.suspended || IsIconic(self.window).as_bool();
+                self.vr.poll(
+                    &mut self.ui,
+                    self.layout,
+                    at,
+                    self.source.enabled() && !self.suspended,
+                    self.reduced,
+                );
+                let idle = self.suspended
+                    || (IsIconic(self.window).as_bool()
+                        && !self.vr.active()
+                        && !self.vr.starting()
+                        && !self.vr.was_active);
                 if !idle {
                     self.poll_hue();
                     self.frame(now());
@@ -847,6 +924,7 @@ impl App {
 impl Drop for App {
     fn drop(&mut self) {
         unsafe { set_cursor_hidden(self.window, false) };
+        self.vr.shutdown();
         self.hue = None;
         self.session = None;
         self.renderer = None;
@@ -994,6 +1072,19 @@ unsafe fn check_panels(ui: &mut Controls) {
         &[ui.hue, ui.source, ui.full],
         "bar",
     );
+    assert_eq!(
+        GetWindowLongPtrW(ui.immersion, GWL_STYLE) as u32 & WS_VISIBLE.0,
+        0
+    );
+    ui.detected = true;
+    ui.layout(1100, 700, scale(ui.source));
+    check_panel(
+        GetParent(ui.source).unwrap(),
+        &[ui.hue, ui.source, ui.full, ui.immersion],
+        "bar-vr",
+    );
+    ui.detected = false;
+    ui.layout(1100, 700, scale(ui.source));
     ui.hue_state(true, false);
     ui.room_mode(true);
     assert_eq!(title(ui.source), "Microphone");

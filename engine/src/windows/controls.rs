@@ -22,6 +22,7 @@ pub const RETRY: usize = 104;
 pub const HUE: usize = 105;
 pub const CONNECT: usize = 106;
 pub const CANCEL: usize = 107;
+pub const IMMERSION: usize = 108;
 const BAR: usize = 201;
 const WELCOME: usize = 202;
 const STATUS: usize = 203;
@@ -145,6 +146,10 @@ unsafe fn draw_button(info: &DRAWITEMSTRUCT) {
         };
         let muted = COLORREF(0xd6c7cc);
         match info.CtlID as usize {
+            IMMERSION => {
+                icon(96, 11, "\u{e70d}", muted);
+                caption.right -= px(s, 14);
+            }
             HUE => {
                 let lit = GetWindowLongPtrW(info.hwndItem, GWLP_USERDATA) != 0;
                 if lit {
@@ -297,6 +302,7 @@ unsafe extern "system" fn panel_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> L
                     paint_button(h, dc, HUE);
                     paint_button(h, dc, SOURCE);
                     paint_button(h, dc, FULL);
+                    paint_button(h, dc, IMMERSION);
                 }
                 STATUS => {
                     let mut text = row(0, 48);
@@ -324,6 +330,8 @@ pub struct Controls {
     stats: HWND,
     pub source: HWND,
     pub hue: HWND,
+    pub immersion: HWND,
+    pub detected: bool,
     pub connect: HWND,
     pub cancel: HWND,
     pairing: HWND,
@@ -402,6 +410,8 @@ impl Controls {
         let stats = panel(STATS)?;
         let source = button(bar, SOURCE, w!("System Audio"))?;
         let hue = button(bar, HUE, w!("Hue"))?;
+        let immersion = button(bar, IMMERSION, w!("Immersion"))?;
+        visible(immersion, false);
         if synthetic {
             let _ = EnableWindow(source, false);
             let _ = EnableWindow(hue, false);
@@ -413,6 +423,8 @@ impl Controls {
             stats,
             source,
             hue,
+            immersion,
+            detected: false,
             pairing,
             pairing_open: false,
             cancel: button(pairing, CANCEL, w!("Cancel"))?,
@@ -429,7 +441,10 @@ impl Controls {
     pub unsafe fn layout(&self, w: i32, h: i32, s: f32) {
         let p = |n| px(s, n);
         let bottom = h - p(80);
-        place(self.bar, (w - p(452)) / 2, bottom, p(452), p(52), p(26));
+        let width = p(if self.detected { 564 } else { 452 });
+        place(self.bar, (w - width) / 2, bottom, width, p(52), p(26));
+        place(self.immersion, p(446), p(6), p(110), p(40), 0);
+        visible(self.immersion, self.detected);
         place(self.hue, p(8), p(6), p(100), p(40), 0);
         place(self.source, p(122), p(6), p(155), p(40), 0);
         place(self.full, p(291), p(6), p(155), p(40), 0);
@@ -508,7 +523,12 @@ impl Controls {
     pub unsafe fn update(&mut self, now: f64, consent: bool, reduced: bool) {
         visible(self.welcome, !consent);
         let focus = GetFocus();
-        if self.pairing_open || focus == self.hue || focus == self.source || focus == self.full {
+        if self.pairing_open
+            || focus == self.hue
+            || focus == self.source
+            || focus == self.full
+            || focus == self.immersion
+        {
             self.last_use = now;
         }
         let delta = now - self.last_use - 2.7;

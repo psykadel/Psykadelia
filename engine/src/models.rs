@@ -19,7 +19,7 @@ pub(super) const CARVING: VertexBufferLayout<'static> = VertexBufferLayout {
 const WIDTH: u32 = 960;
 const HEIGHT: u32 = 768;
 const TRACES: [u32; 11] = [75, 78, 81, 91, 99, 105, 113, 115, 119, 129, 136];
-const ART: &[(u32, &[u8])] = &[
+pub(super) const ART: &[(u32, &[u8])] = &[
     (17, include_bytes!("sculptures/strix.mesh")),
     (28, include_bytes!("sculptures/draco.mesh")),
     (29, include_bytes!("sculptures/viper.mesh")),
@@ -83,6 +83,16 @@ struct Mesh {
     vertices: Buffer,
     indices: Buffer,
     count: u32,
+}
+
+impl Mesh {
+    fn draw(&self, pass: &mut RenderPass<'_>) {
+        pass.set_vertex_buffer(0, self.vertices.slice(..));
+        pass.set_index_buffer(self.indices.slice(..), IndexFormat::Uint16);
+        debug_assert!(self.instances <= super::MODEL_INSTANCES);
+        let base = self.backdrop * super::MODEL_INSTANCES;
+        pass.draw_indexed(0..self.count, 0, base..base + self.instances);
+    }
 }
 
 pub(super) struct Models {
@@ -242,6 +252,13 @@ impl Models {
         }
     }
 
+    #[cfg(any(test, all(windows, feature = "windows-app")))]
+    pub(super) fn exhibit(&self, pass: &mut RenderPass<'_>, id: u32) {
+        if let Some(mesh) = self.meshes.iter().find(|mesh| mesh.backdrop == id) {
+            mesh.draw(pass);
+        }
+    }
+
     pub(super) fn paint(&self, encoder: &mut CommandEncoder, plan: [u32; 2]) {
         for (slot, id) in plan.into_iter().enumerate() {
             if slot != 0 && id == plan[0] {
@@ -298,11 +315,7 @@ impl Models {
             });
             pass.set_pipeline(&self.pipeline);
             pass.set_bind_group(0, &self.inputs, &[]);
-            pass.set_vertex_buffer(0, mesh.vertices.slice(..));
-            pass.set_index_buffer(mesh.indices.slice(..), IndexFormat::Uint16);
-            debug_assert!(mesh.instances <= super::MODEL_INSTANCES);
-            let base = id * super::MODEL_INSTANCES;
-            pass.draw_indexed(0..mesh.count, 0, base..base + mesh.instances);
+            mesh.draw(&mut pass);
         }
     }
 }

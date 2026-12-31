@@ -11,6 +11,15 @@ $cargo = Join-Path $env:CARGO_HOME 'bin\cargo.exe'
 $rustup = Join-Path $env:CARGO_HOME 'bin\rustup.exe'
 $manifest = Join-Path $root 'engine\Cargo.toml'
 function Invoke-PsykadeliaCargo {
-    & $cargo $args
-    if ($LASTEXITCODE) { throw "Cargo failed ($LASTEXITCODE)" }
+    # The static Khronos loader target selects /MD in its CMake project.
+    # CL reads _CL_ last. Match the executable's static CRT and restore
+    # the caller's environment when the build finishes.
+    $previousFlags = $env:_CL_
+    try {
+        $env:_CL_ = "$previousFlags /MT"
+        & $cargo $args
+        if ($LASTEXITCODE) { throw "Cargo failed ($LASTEXITCODE)" }
+    } finally {
+        $env:_CL_ = $previousFlags
+    }
 }

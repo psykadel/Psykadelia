@@ -34,6 +34,12 @@ Psykadelia follows your system’s motion settings. Turn on **Reduce Motion** on
 
 Occasionally, a **Special** fills the screen between scenes. In the latest source build, watch starlings take flight from vibrating wires or see a voxel frog’s throat swell with the bass. All 80 [Specials](docs/specials.md) play before one repeats.
 
+### Immersion on Windows 11 x64
+
+The [experimental VR feature](docs/immersion.md) is in the source build. For Quest 3, set Meta Quest Link as the active OpenXR runtime and start wired Link or Air Link. Enable audio in Psykadelia, then choose **Immersion → Enter VR**. The menu appears when OpenXR detects a headset. No controller or separate Psykadelia installation is needed.
+
+Start seated. Use **Ctrl+R** to recenter and **Esc** to return to the desktop. **Automatically Enter When Connected** and **Mirror to Display** are optional. The music, visual sequence and Hue session continue through the switch. Stop if you feel uncomfortable.
+
 ### Philips Hue
 
 On the same network as your Bridge, click **Hue**, press the Bridge’s link button when prompted and choose an Entertainment area. Psykadelia remembers your settings and tries to reconnect when audio starts. Choose **Off** to stay disconnected. Quitting or 30 seconds of silence releases the lights.
@@ -44,7 +50,7 @@ On the same network as your Bridge, click **Hue**, press the Bridge’s link but
 
 Run from the project folder. Both scripts install Rust locally.
 
-- **Windows** — Install Visual Studio 2022 Build Tools with **Desktop development with C++** and a Windows SDK. Run `.\script\build_and_run.ps1` in PowerShell. Add `-BuildOnly` to build without launching.
+- **Windows** — Install Visual Studio 2022 Build Tools with **Desktop development with C++**, **C++ CMake tools for Windows** and a Windows SDK. Run `.\script\build_and_run.ps1` in PowerShell. Add `-BuildOnly` to build without launching.
 - **Mac** — On Apple silicon with Xcode installed, run `./script/build_and_run.sh`. Add `--build` to build without launching.
 
 After dependency changes, refresh the offline cache with `.\script\bootstrap.ps1` on Windows or `./script/bootstrap.sh` on Mac.

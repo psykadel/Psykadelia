@@ -208,6 +208,8 @@ pub unsafe extern "C" fn tide_push(
 pub mod fixture;
 pub mod gpu;
 pub mod hue;
+#[cfg(any(test, all(windows, feature = "windows-app")))]
+pub mod immersion;
 pub mod renderer;
 
 #[cfg(test)]

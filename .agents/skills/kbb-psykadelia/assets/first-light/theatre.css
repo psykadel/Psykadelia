@@ -231,3 +231,12 @@ footer{flex-wrap:wrap}
 
 #jump{min-height:32px;margin:0 .15em;white-space:nowrap;font-variant-numeric:tabular-nums;font-size:.94em}
 #jump:focus-visible,#jump:hover{color:var(--apricot)}
+
+/* The headless rig exports two 8:7 views. Cropping keeps the clock,
+   video controls and selected chapter intact when switching eyes. */
+#eyes:not([hidden]){display:flex;gap:5px;justify-content:center;padding:10px 2px;background:#141019}
+#eyes button{border-radius:30px;color:var(--soft);font-size:.86rem;min-height:36px;padding:0 12px}
+#eyes button[aria-pressed=true]{background:var(--mint);color:var(--pitch)}
+video[data-eye=pair]:not(:fullscreen){aspect-ratio:16/7}
+video[data-eye=left]:not(:fullscreen),video[data-eye=right]:not(:fullscreen){aspect-ratio:8/7;max-width:78.85vh;margin:auto;object-fit:cover;object-position:left}
+video[data-eye=right]:not(:fullscreen){object-position:right}

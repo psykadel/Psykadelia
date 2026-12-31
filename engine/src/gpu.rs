@@ -8,6 +8,9 @@ mod chladni;
 mod currents;
 #[path = "specials/cyclide.rs"]
 mod cyclide;
+#[cfg(any(test, all(windows, feature = "windows-app")))]
+#[path = "immersion/gallery.rs"]
+pub(crate) mod gallery;
 #[path = "geodesics.rs"]
 mod geodesics;
 #[path = "instruments.rs"]
@@ -947,6 +950,7 @@ pub struct SpectralTide {
     reliefs: TextureView,
     targets: Option<Targets>,
     effects_ready: bool,
+    pub(crate) immersive: bool,
     #[cfg(test)]
     points: Buffer,
     #[cfg(test)]
@@ -1521,6 +1525,7 @@ impl SpectralTide {
             reliefs,
             targets: None,
             effects_ready: false,
+            immersive: false,
             #[cfg(test)]
             points,
             #[cfg(test)]
@@ -1999,6 +2004,15 @@ impl Visual for SpectralTide {
             ],
         };
         let mut uploaded = self.uploaded.lock().unwrap();
+        // The installation stays fixed in LOCAL space. Keep desktop fly-throughs,
+        // camera kicks and bass lens distortion out of its pigment pass.
+        let mut scene = scene;
+        if self.immersive {
+            scene.camera = [0.; 4];
+            scene.flight = [0.; 4];
+            scene.descent = [0.; 4];
+            scene.pressure = [[0.; 4]; 3];
+        }
         q.write_buffer(&self.scene, 0, bytemuck::bytes_of(&scene));
         q.write_buffer(&self.music, WAVE_OFFSET, bytemuck::cast_slice(&m.waveform));
         if j.special
