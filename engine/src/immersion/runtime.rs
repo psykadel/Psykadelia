@@ -31,8 +31,6 @@ struct State {
     active: AtomicBool,
     recenter: AtomicBool,
     mirror: AtomicBool,
-    next_scene: AtomicBool,
-    drift: AtomicBool,
     mirror_aspect: AtomicU32,
     reduced: AtomicBool,
     failure: AtomicBool,
@@ -171,11 +169,7 @@ impl Headset {
     pub fn mirror_aspect(&self) -> f32 {
         f32::from_bits(self.state.mirror_aspect.load(SeqCst))
     }
-    pub fn next_scene(&self) {
-        self.state.next_scene.store(true, SeqCst);
-    }
-    pub fn settings(&self, mirror: bool, reduced: bool, drift: bool) {
-        self.state.drift.store(drift, SeqCst);
+    pub fn settings(&self, mirror: bool, reduced: bool) {
         if self.requested() && !self.active() {
             self.state.check_startup(Instant::now());
         }
@@ -860,12 +854,7 @@ fn run(
         stage
             .music
             .update_live_from(&input.shared.music.lock().unwrap());
-        stage.advance(
-            dt,
-            motion > 0.,
-            s.drift.load(SeqCst),
-            s.next_scene.swap(false, SeqCst),
-        );
+        stage.advance(dt, motion > 0.);
         stage.stereo(eyes.map(|e| origin.relative(e)), time, motion, fade, extent);
         let a = left.acquire(s)?;
         let b = right.acquire(s)?;

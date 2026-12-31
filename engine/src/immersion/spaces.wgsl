@@ -20,11 +20,16 @@ fn ribbon(role:u32,p:vec3f,uv:vec2f,tint:vec3f,gain:f32)->V {
 
 // A shared physical tangent frame keeps each luminous bead in the same
 // location for both eyes. The highlight can move independently of the core.
+fn billboard(p:vec3f,r:f32,uv:vec2f)->vec3f {
+    let d=p+vec3f(0.,0.,s.field.drive.w);
+    let tangent=normalize(vec3f(d.z+.00001,0.,-d.x));
+    let vertical=normalize(cross(d,tangent));
+    return p+r*(uv.x*tangent+uv.y*vertical);
+}
+
 fn pearl(id:u32,p:vec3f,r:f32,tint:vec3f,gain:f32)->V {
     let uv=2.*grid(id,1u,1u)-1.;
-    let tangent=normalize(vec3f(p.z+.00001,0.,-p.x));
-    let vertical=normalize(cross(p,tangent));
-    let center=p+r*(uv.x*tangent+uv.y*vertical);
+    let center=billboard(p,r,uv);
     return ribbon(6u,center,uv,tint,gain);
 }
 
@@ -35,15 +40,15 @@ fn ocean(id:u32,row:u32)->V {
     let lag=k/31.;
     let note=voiceAt(uv.x,row/2u);
     let t=s.pulse.x*.39;
-    // The bright leading contour is low in front. Successive echoes
-    // extend toward the horizon on all sides of the listener.
-    let swell=.18*sin(3.*a+.41*k-t)+.12*sin(7.*a-.24*k+.7*t);
-    // The innermost rings curve down into a basin below the listener.
-    let shore=smoothstep(0.,10.,k);
-    let radius=.13+k*(.209+.0067*k)+shore*.17*cos(a*5.+k*.18);
-    let level=-2.82+1.02*shore-.014*k+shore*swell+(.12+.49*shore)*note*s.pulse.w;
+    // Cross the crests in sequence. A deep trough runs along the route,
+    // flanked by banks of luminous surf curling up the sides.
+    let x=16.*(uv.x*2.-1.);
+    let z=7.-k*(.72+.014*k)+.51*sin(x*.93+.4*k);
+    let swell=.31*sin(3.*a+.41*k-t)+.16*sin(7.*a-.24*k+.7*t);
+    let shore=smoothstep(1.,8.,abs(x));
+    let level=-2.38+shore*(1.62+.54*sin(.71*k))+swell+.53*note*s.pulse.w;
     let crest=uv.y-.5;
-    let p=radial(a)*(radius-crest*mix(.143,.056,shore))+up*(level+crest*(.08+.11*lag));
+    let p=vec3f(x,level+crest*(.14+.08*lag),z+crest*.19);
     let tint=ink(.21+.22*sin(2.*a-.16*k)+.09*note);
     let foam=concertWave(s.field,p);
     return ribbon(5u,p,uv,tint+vec3f(.24*note+.13*foam),
@@ -55,13 +60,13 @@ fn orrery(id:u32,lane:u32,u:f32,bead:bool)->V {
     let k=f32(lane);
     let t=s.pulse.x;
     let note=voiceAt(u,lane*2u);
-    let tilt=.28+.113*k;
-    let axis=radial(k*1.31+.38);
-    let slope=cross(axis,up)*cos(tilt)+up*sin(tilt);
-    let orbit=axis*sin(a)+slope*cos(a);
-    let lift=normalize(cross(axis,slope));
+    // Inclined hoops cross the route at seven distinct depths.
+    let tilt=.73*cos(k*2.67);
+    let axis=vec3f(cos(k*1.31),sin(k*1.31),0.);
+    let lift=vec3f(-axis.y*sin(tilt),axis.x*sin(tilt),cos(tilt));
+    let orbit=axis*sin(a)+cross(lift,axis)*cos(a);
     let wave=sin(a*4.+k-.47*t);
-    let p=orbit*(3.36+.71*k+.18*wave)+lift*((k-3.)*.47+.41*(note-.4)*s.pulse.w);
+    let p=vec3f(0.,0.,3.-3.97*k)+orbit*(3.85+.66*cos(2.3*k)+.18*wave)+lift*.41*(note-.4)*s.pulse.w;
     let flare=concertWave(s.field,p);
     let tint=ink(.27+.23*sin(k*4.+a));
     if bead {
@@ -84,7 +89,7 @@ fn aurora(id:u32,layer:u32)->V {
     let wall=radial(a+.052*v*fold);
     let radius=5.+k*1.57+1.02*fold-2.73*v;
     let skirt=.78+.84*cos(3.*a+.61*k)+.41*fold-.87*note*s.pulse.w;
-    let p=wall*radius+up*(skirt+v*(5.7+.39*k)+.23*k);
+    let p=wall*radius*vec3f(1.,1.,2.8)+up*(skirt+v*(5.7+.39*k)+.23*k)-vec3f(0.,0.,6.4);
     // Thin rays in the facing hue of the high notes. The glowing hem
     // hangs lower on the sides so the centre stays open.
     let base=ink(.21+.18*cos(a*3.+k-.93*v)+.13*v);
@@ -103,12 +108,14 @@ fn vault(id:u32,column:u32)->V {
     let note=voiceAt(u,0u);
     let radius=6.4+.87*cos(a*8.)-3.45*v*v*v;
     let angle=fract(uv.x)*tau;
-    let axis=radial(a);
-    let base=axis*radius+up*(-3.9+v*(7.3+2.89*crown+1.42*note*s.pulse.w));
+    // Paired ranks flank an open nave. Each arch has its own height.
+    let side=select(-1.,1.,column>=64u);
+    let z=10.-.53*f32(column%64u);
+    let base=vec3f(side*(radius-1.33),-3.9+v*(7.3+2.89*crown+1.42*note*s.pulse.w),z);
     let inlay=.116+.031*sin(3.141593*v);
     let normal=radial(a+angle);
     let p=base+normal*inlay;
-    let key=max(0.,dot(normal,-axis));
+    let key=max(0.,-side*normal.x);
     let tint=mix(ink(.05+.43*crown),vec3f(1.,.78,.31),v*v);
     return ribbon(8u,p,uv,tint+vec3f(.19*key,.14*key,.07*key),
         (.37+.31*note+.14*concertWave(s.field,p))*(.23+.77*key));
@@ -133,9 +140,13 @@ fn chladni(id:u32,serial:u32)->V {
         let lat=asin(1.96*grain.y-.98);
         let petal=cos(6.*a+.84*sin(t))*cos(lat);
         let radius=1.13+.24*petal+.18*cos(6.*lat)+lift;
-        let sphere=radial(a)*cos(lat)+up*sin(lat);
-        p=vec3f(0.,.12,-4.2)+sphere*radius;
-        size=.027;
+        let height=sin(lat);
+        // Open the flower along the path. The lobes sweep past the
+        // listener while the next folds remain visible through the centre.
+        let around=vec3f(cos(a),sin(a),0.);
+        let throat=1.72+.54*petal+.25*cos(6.*lat)+lift;
+        p=around*throat+vec3f(0.,0.,-4.4+5.9*height+radius*cos(3.*a));
+        size=.044;
     } else {
         let k=f32(layer);
         // Equal-area latitude avoids bright poles. Tilt each shell on a
@@ -145,7 +156,7 @@ fn chladni(id:u32,serial:u32)->V {
         let tilt=select(-.64,.79,layer==1u);
         let basis=vec3f(shell.x*cos(tilt)-shell.y*sin(tilt),
                         shell.x*sin(tilt)+shell.y*cos(tilt),shell.z);
-        p=basis*(3.8+k*2.17+lift+.53*cos(4.*a)*cos(lat*6.));
+        p=basis*vec3f(1.,1.,1.94)*(3.8+k*2.17+lift+.53*cos(4.*a)*cos(lat*6.))-vec3f(0.,0.,4.4);
         size=.056+.014*k;
     }
     let wave=concertWave(s.field,p);
@@ -163,8 +174,8 @@ fn spaceVertex(id:u32,instance:u32)->V {
         return orrery(id,i/256u,f32(i%256u)/256.,true);
     }
     if instance<4100u { return aurora(id,instance-4000u); }
-    if instance<5000u { return vault(id,instance-4100u); }
-    return chladni(id,instance-5000u);
+    if instance<10000u { return vault(id,instance-4100u); }
+    return chladni(id,instance-10000u);
 }
 
 fn spaceLight(o:V,gain:f32)->vec4f {
@@ -176,7 +187,7 @@ fn spaceLight(o:V,gain:f32)->vec4f {
         let sheen=.11*filament(uv.x*128.,.18);
         return vec4f((c+.23*core)*fade,gain*(.69*core+.25*streak(uv.y-.5,.36)+sheen));
     }
-    if o.role==6u {
+    if o.role==6u || o.role==12u {
         let r=length(uv);
         let pearlCore=1.-smoothstep(.17,.38,r);
         let glint=streak(length(uv-vec2f(-.1,.1)),.12);

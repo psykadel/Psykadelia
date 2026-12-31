@@ -1,4 +1,4 @@
-// A secondary instrument plane, well beyond the 4.2 m focal subject.
+// Distant planes above and below the route.
 // All coordinates are in metres. The same design follows its spectroscope
 // when a new scene supplies the palette, lighting and surrounding sculpture.
 fn canopy(id:u32,lane:u32)->V {
@@ -11,7 +11,7 @@ fn canopy(id:u32,lane:u32)->V {
     let echo=voiceAt(uv.x,lane);
     let lead=s.field.sound.z*streak(k-15.*s.phrase.z,1.3)*(1.+.54*s.phrase.w*sin(a));
     let bloom=s.phrase.x*s.pulse.w;
-    let crest=s.pulse.w*(echo*.29+lead*.38);
+    let crest=s.pulse.w*(echo*.41+lead*.62);
     let ray=radial(a);
     var p:vec3f;
     var hue=.25+.18*cos(3.*a+.41*k);
@@ -61,8 +61,7 @@ fn canopy(id:u32,lane:u32)->V {
             power=.69;
         }
         case 4u: {
-            // Tunnel. Carry both ends beyond the near lattice, all the
-            // way to the vanishing points. Only the inlaid lights travel.
+            // Tunnel. Extend both ends past the near lattice.
             let z=side*(19.+n*(3.1+.69*n));
             let r=tubeSection(a,z)+edge*.52+crest*.27;
             p=vec3f(vec2f(sin(a),-cos(a))*r,z);
@@ -79,8 +78,9 @@ fn canopy(id:u32,lane:u32)->V {
             power=.29;
         }
     }
+    p.z-=6.4;
     let tint=ink(hue)+vec3f(.09*echo+.23*lead);
-    let gain=power*(.47+.58*echo+.24*s.phrase.y+.59*lead);
+    let gain=power*(.47+.8*echo+.32*s.phrase.y+.86*lead);
     return ribbon(9u,p,uv,tint,gain);
 }
 
@@ -103,19 +103,80 @@ fn canopyLight(o:V,gain:f32)->vec4f {
     return vec4f(s.eye.w*(o.aura.rgb+.19*vein),gain*trim*envelope);
 }
 
+// Broken contours cross the gap between the bead sprays and the distant
+// instrument. Place them in pairs at different depths, with open sightlines.
+fn fringe(id:u32,lane:u32)->V {
+    let uv=grid(id,96u,1u);
+    let k=f32(lane/2u);
+    let side=select(-1.,1.,lane%2u==0u);
+    let u=uv.x;
+    let tip=sin(3.14159265*u);
+    let edge=(uv.y-.5)*tip;
+    let note=voiceAt(.5+.47*side*u,lane/2u);
+    let t=.19*s.pulse.x;
+    let z=4.-3.14*k+.68*side;
+    var p:vec3f;
+    switch u32(s.listener.w) {
+        case 0u: {
+            // Kelp blades curl up from the waves, presenting the broad
+            // side of each frond before the tip disappears overhead.
+            let sway=sin(6.*u+k+t);
+            p=vec3f(side*(2.72+.53*sway+.64*edge),-2.5+5.4*u,z+1.9*u+.38*edge);
+        }
+        case 1u: {
+            let a=2.4*k+side*1.57+(u-.5)*2.1;
+            p=vec3f(vec2f(sin(a),cos(a))*(2.47+.32*edge),z+1.19*sin(a+k));
+        }
+        case 2u: {
+            let fold=sin(8.*u+.93*k+t);
+            p=vec3f(side*(4.-4.87*u),.37+2.79*u+.41*fold+.97*edge,z+1.35*fold);
+        }
+        case 3u: {
+            let a=1.59*u;
+            p=vec3f(side*2.7*cos(a),-1.9+4.9*sin(a),z-.68*side+.48*edge);
+            p*=vec3f(vec2f(1.+.069*edge),1.);
+        }
+        default: {
+            let a=side*1.57+.6*(u-.5)+.72*cos(k*3.);
+            p=vec3f(vec2f(sin(a),cos(a))*(2.24+.27*edge),z+2.3*u);
+        }
+    }
+    // The middle distance buckles in alternating directions as the
+    // foreground twists. Keep the endpoints of each arch in place.
+    let bend=tip*(.14*sin(.24*s.pulse.x+k*2.7)+.17*side*sin(4.*u+k));
+    p=vec3f(p.x*cos(bend)-p.y*sin(bend),p.y*cos(bend)+p.x*sin(bend),p.z);
+    let wave=concertWave(s.field,p);
+    let tint=ink(.25+.22*sin(k*2.+u*3.+side))+.23*note;
+    let gain=tip*(.43+.66*note+.78*wave)*(1.-smoothstep(5.,12.,abs(p.z+s.field.drive.w)));
+    return ribbon(10u,p,uv,tint,gain);
+}
+
+fn fringeLight(o:V,gain:f32)->vec4f {
+    let u=o.uv.x;
+    let v=o.uv.y-.5;
+    let spine=streak(v-.18*sin(12.*u),.058);
+    let ribs=filament(u*24.+v*v*1.9,.08);
+    let edge=streak(abs(v)-.41,.049);
+    let glow=.34*edge+.48*spine+.19*ribs+.11*streak(v,.28);
+    return vec4f(s.eye.w*(o.aura.rgb+.23*spine),gain*glow);
+}
+
 // Only nearby motes yield. A lean parts each spray along its tangent,
 // with a soft return to its rest pose as the listener moves away.
 // Never consult an individual eye or the direction the listener faces.
 fn partGrains(p:vec3f,tangent:vec3f,fan:f32)->vec3f {
     let delta=p-s.listener.xyz;
-    let proximity=1.-smoothstep(1.45,2.68,length(delta));
-    let reach=clamp(dot(s.listener.xyz,normalize(p))*2.5,0.,1.);
+    let proximity=1.-smoothstep(1.55,3.35,length(delta));
+    // Remove the route offset so only a physical lean parts the notes.
+    let along=vec3f(0.,0.,s.field.drive.w);
+    let direction=normalize(p+along);
+    let reach=clamp(dot(s.listener.xyz+along,direction)*2.5,0.,1.);
     let force=proximity*reach*s.pulse.w;
-    return p+force*(.26*fan*tangent+.16*normalize(p));
+    return p+force*(.26*fan*tangent+.16*direction);
 }
 
-// Sixteen sprays at about two metres. Float the notes on a
-// curved stave, deliberately leaving open space around the main subject.
+// Stagger the sprays along the route. At first they read as foreshortened
+// lines. They open into separate notes as they pass above and beside us.
 fn nearNotes(id:u32,i:u32)->V {
     let lane=i/24u;
     let j=i%24u;
@@ -123,14 +184,15 @@ fn nearNotes(id:u32,i:u32)->V {
     let u=f32(j)/23.;
     let v=2.*u-1.;
     let side=select(-1.,1.,lane%2u==0u);
-    let theta=tau*(floor(n*.5)+.5)/8.+.14*side;
-    let axis=radial(theta);
-    let right=cross(axis,up);
+    let rank=floor(.5*n);
+    let theta=rank*2.4+side*1.57+.32*sin(n*3.1);
+    let axis=vec3f(sin(theta),cos(theta),0.);
+    let right=vec3f(axis.y,-axis.x,0.);
     let bin=(lane*8u+j/3u)%128u;
     let band=s.bands[bin];
     let note=sqrt(clamp(max(band.x,band.w)*(1.+.41*axis.x*band.y),0.,1.));
     let t=s.pulse.x*.23;
-    let height=.51+.21*sin(3.*theta+.67*n)+.048*sin(t+n)*s.pulse.w;
+    let height=.18*sin(3.*theta+.67*n)+.048*sin(t+n)*s.pulse.w;
     let flutter=note*.049*s.pulse.w;
     var curve:vec2f;
     switch u32(s.listener.w) {
@@ -143,9 +205,9 @@ fn nearNotes(id:u32,i:u32)->V {
         case 4u: { curve=vec2f(.064*sin(v*3.+n),.082*v+flutter); }
         default: { curve=vec2f(.22*v,.17*sin(5.*v+n)); }
     }
-    let direction=normalize(axis+up*side*(height+curve.y)+right*curve.x);
-    let radius=2.07+.24*hash(n+47.)+.057*note*s.pulse.w;
-    var p=direction*radius;
+    let radius=1.12+.43*hash(n+47.)+.12*note*s.pulse.w;
+    let z=2.6-1.48*rank+.32*side+.56*v;
+    var p=axis*(radius+height+curve.y)+right*curve.x*1.83+vec3f(0.,0.,z);
     if u32(s.listener.w)==4u {
         p+=vec3f(0.,0.,v*.78);
     } else if u32(s.listener.w)==5u {
@@ -156,9 +218,11 @@ fn nearNotes(id:u32,i:u32)->V {
     p=partGrains(p,right,v);
     let tip=1.-v*v;
     let wave=concertWave(s.field,p);
-    let size=(.016+.019*tip+.014*note+.006*wave)*(.68+.49*hash(f32(i)));
+    let size=(.023+.027*tip+.033*note+.024*wave)*(.68+.49*hash(f32(i)));
     let tint=ink(f32(bin)/256.)+vec3f(.13+.19*note);
-    let open=smoothstep(.26,.56,length(normalize(p).xy));
-    let gain=open*(.24+.39*note+.14*wave+.22*band.z)*(.42+.58*tip);
-    return pearl(id,p,size,tint,gain);
+    let open=1.-smoothstep(4.,9.,abs(p.z+s.field.drive.w));
+    let gain=open*(.45+.53*note+.43*wave+.46*band.z)*(.42+.58*tip);
+    var bead=pearl(id,p,min(size,.066*length(p+vec3f(0.,0.,s.field.drive.w))),tint,gain);
+    bead.role=12u;
+    return bead;
 }

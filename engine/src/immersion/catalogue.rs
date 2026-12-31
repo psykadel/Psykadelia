@@ -99,10 +99,9 @@ pub(super) const SAND: Palette = Palette {
 pub(super) struct Sequence {
     pub index: usize,
     pub arrival: f32,
-    pub drift: f32,
     pub age: f32,
     offset: usize,
-    leaving: bool,
+    repeat_opening: bool,
 }
 
 impl Sequence {
@@ -113,29 +112,37 @@ impl Sequence {
             ROTATION[(self.index + self.offset) % ROTATION.len()]
         }
     }
-    pub fn tick(&mut self, dt: f32, ready: bool, animate: bool, drift: bool, skip: bool) {
+    // Metres along the recentered -Z axis. Both eyes use the same
+    // chapter clock, independent of head orientation and musical tempo.
+    pub fn distance(&self) -> f32 {
+        self.age * 0.4
+    }
+
+    pub fn tick(&mut self, dt: f32, ready: bool, animate: bool) {
         let dt = dt.clamp(0., 0.1);
-        if animate && drift {
-            self.drift += dt;
-        }
-        if ready && animate {
+        if animate {
             self.age += dt;
         }
+        // Move through the ocean during shader compilation. If more than
+        // half the opening would be missing, give Sepia another full pass.
+        self.repeat_opening |= !ready && self.age >= 16.;
         let duration = if self.design() == Design::Chladni {
             22.
         } else {
             32.
         };
-        self.leaving |= skip || self.age >= duration;
-        if self.leaving {
+        if self.age >= duration {
             self.arrival = (self.arrival - dt / 1.2).max(0.);
             if self.arrival == 0. {
-                self.index = (self.index + 1) % CHAPTERS;
-                if self.index == 0 {
-                    self.offset = (self.offset + 2) % ROTATION.len();
+                if self.repeat_opening {
+                    self.repeat_opening = false;
+                } else {
+                    self.index = (self.index + 1) % CHAPTERS;
+                    if self.index == 0 {
+                        self.offset = (self.offset + 2) % ROTATION.len();
+                    }
                 }
                 self.age = 0.;
-                self.leaving = false;
             }
         } else {
             self.arrival = (self.arrival + dt / 1.5).min(1.);

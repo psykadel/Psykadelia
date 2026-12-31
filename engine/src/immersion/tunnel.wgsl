@@ -25,7 +25,7 @@ fn spectrumLip(id:u32, back:bool)->V {
     let pan=1.+.34*direction.x*band.y;
     let note=sqrt(clamp(max(band.x,band.w)*pan,0.,1.));
     let edge=clamp(band.z,0.,1.);
-    let z=select(-4.2,4.2,back);
+    let z=select(-11.7,-2.1,back);
     let depth=z+sin(3.*a)*.16;
     let base=.83*tubeSection(a,z);
     let width=.12+.12*note;
@@ -43,23 +43,22 @@ fn tunnelVertex(id:u32)->V {
     let column=id%257u;
     let ring=id/257u;
     let u=f32(column)/256.;
-    let z=(f32(ring)-32.)*.75;
+    let z=(f32(ring)-32.)*.75-6.4;
     let a=tau*fract(u);
     let direction=vec2f(sin(a),-cos(a));
     let bin=tunnelBin(column);
     let band=s.bands[bin];
-    let delay=min(15.,abs(z+4.2)*.85);
+    let delay=min(15.,abs(z+s.field.drive.w)*.85);
     let first=u32(delay);
     let echo=mix(echoBand(first,bin),echoBand(min(first+1u,15u),bin),fract(delay));
     let live=max(band.x,band.w);
     let pan=1.+.34*direction.x*band.y;
     let energy=sqrt(clamp(mix(live,echo,.54)*pan,0.,1.));
-    // Keep the section around the listener steady. Only distant panels
-    // breathe with sustained bass. Short attacks travel on isolated fibres.
-    let swell=(.10*s.phrase.x-.20*energy)*s.pulse.w*smoothstep(1.8,6.,abs(z));
+    // Dampen bass motion as each section passes the listener.
+    let swell=(.10*s.phrase.x-.20*energy)*s.pulse.w*smoothstep(1.8,6.,abs(z+s.field.drive.w));
     let point=vec3f(direction*(tubeSection(a,z)+swell),z);
     let fibre=streak(sin(5.*a+.8*s.field.sound.w),.23);
-    let wave=concertWave(s.field,point)*fibre;
+    let wave=concertWave(s.field,point)*(.36+.64*fibre);
     let hue=.29+.21*cos(a)+.08*sin(z*.71+2.*a)+.06*s.field.sound.w;
     let pigment=concertColour(s.field,hue);
     var o:V;
@@ -97,8 +96,8 @@ fn tunnelLight(o:V, gain:f32)->vec4f {
     let lace=filament(strands+ring*.5,.031)*filament(strands-ring*.5,.14);
     // The lattice stays put. Small pools of light travel along individual
     // threads, with separate depths for the near and distant currents.
-    let flow=cos(7.*angle+ring*.53-s.world.w*.36);
-    let flashes=.5+.5*cos(angle*13.-ring*1.13+s.world.w*.57);
+    let flow=cos(7.*angle+ring*.53-s.pulse.x*.36);
+    let flashes=.5+.5*cos(angle*13.-ring*1.13+s.pulse.x*.57);
     let knots=streak(flow-.97,.085)*(.32+.68*flashes);
     let vapor=.024+.031*warp*warp;
     let tracery=.34*rim+.13*glow+.15*filamentB+.21*lace;

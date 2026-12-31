@@ -38,7 +38,7 @@ Occasionally, a **Special** fills the screen between scenes. In the latest sourc
 
 The [experimental VR feature](docs/immersion.md) is in the source build. For Quest 3, set Meta Quest Link as the active OpenXR runtime and start wired Link or Air Link. With audio enabled, check **Immersion → Look for Headset**. Psykadelia waits quietly until the headset is ready. The checkbox resets when you quit.
 
-The three-minute VR demo pairs five scenes with five spectroscopes and closes with the Chladni Special. The pairings change on every pass. Lean toward the nearby notes to part them, or look up and down for distant patterns that follow the music. Start seated with **Gentle Drift** off. Use **N** for the next VR scene, **Ctrl+R** to recenter and **Mirror to Display** to show the left eye. Uncheck **Look for Headset** or press **Esc** in VR to return to the desktop and stop scanning. The music, desktop sequence and Hue session continue through the switch. Stop if you feel uncomfortable.
+The three-minute VR demo takes you slowly through five scenes and the Chladni Special. Spectroscopes change partners on each pass. Start seated and stop if uncomfortable. Turn off Windows **Animation effects** to pause travel. **Ctrl+R** recenters the view. **Mirror to Display** shows the left eye. Uncheck **Look for Headset** or press **Esc** in VR to return to the desktop and stop scanning. Music and Hue continue through the switch.
 
 ### Philips Hue
 

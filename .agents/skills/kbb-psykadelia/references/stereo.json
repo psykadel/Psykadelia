@@ -1,9 +1,9 @@
 {
-  "context": "Windows Immersion · First pass through the VR demo. Silent six-second excerpts with simulated head turns and seated leans. Synthetic audio drives the visuals. In the headset, each scene lasts about half a minute and the spectroscopes change partners on each pass.",
+  "context": "Windows Immersion · First pass through the VR demo. Each silent six-second excerpt starts looking straight ahead, followed by a simulated head turn and seated lean. Synthetic audio drives the visuals. In the headset, each scene lasts about half a minute and the spectroscopes change partners on each pass.",
   "stereo": true,
   "reels": [
     {
-      "file": "0.mp4", "title": "Sea, orbits and sky", "song": "Gentle Drift off",
+      "file": "0.mp4", "title": "Sea, orbits and sky", "song": "Ocean · Orrery · Aurora",
       "tracks": [
         {"name":"Sepia","subject":"Ocean · 32 spectral wave fronts","start":0,"cue":"Follow the wave crests past the cuttlefish to the distant breakers"},
         {"name":"Ophanim","subject":"Orrery · Seven planes of luminous beads","start":6,"cue":"Watch the dots swell along separate tilted orbits around the gilded wheels"},
@@ -11,10 +11,10 @@
       ]
     },
     {
-      "file": "1.mp4", "title": "Architecture and sand", "song": "Gentle Drift on",
+      "file": "1.mp4", "title": "Architecture and sand", "song": "Vault · Tunnel · Chladni",
       "tracks": [
         {"name":"Khepri","subject":"Vault · A hall of spectral pipes","start":0,"cue":"Trace the rising columns toward their gilded tips as the scarab opens its wings"},
-        {"name":"Velodrome","subject":"Tunnel · A 360° spectrum","start":6,"cue":"Watch light travel along individual fibres while the tunnel stays steady around you"},
+        {"name":"Velodrome","subject":"Tunnel · A 360° spectrum","start":6,"cue":"Follow the passing riders and look along the lattice as it slips past your shoulder"},
         {"name":"Chladni","subject":"Special · Resonating sand in space","start":12,"cue":"Look for clusters of sand separating in the foreground as the viewer leans toward them"}
       ]
     }

@@ -15,7 +15,7 @@ fn headset_checkbox_is_available_without_a_runtime_and_off_does_no_work() {
             // No setting writes or actual headset access during this test.
             app.vr.look_for_headset = checked;
             let menu = app.vr.popup().unwrap();
-            assert_eq!(GetMenuItemCount(menu), 5);
+            assert_eq!(GetMenuItemCount(menu), 3);
             let mut text = [0u16; 64];
             let n = GetMenuStringW(menu, 0, Some(&mut text), MF_BYPOSITION);
             assert_eq!(
@@ -172,7 +172,6 @@ pub(super) struct Mode {
     display: HWND,
     look_for_headset: bool,
     mirror: bool,
-    drift: bool,
     entry: AutoEntry,
     aspect: f32,
     pub was_active: bool,
@@ -203,7 +202,6 @@ impl Mode {
             shade,
             display,
             look_for_headset: false,
-            drift: preference(w!("driftVR")).as_deref() == Some("1"),
             mirror: preference(w!("mirrorVR")).as_deref() == Some("1"),
             entry: AutoEntry::Ready,
             aspect: 1.,
@@ -245,11 +243,6 @@ impl Mode {
     pub fn set_phase(&self, time: f32) {
         if let Some(h) = &self.headset {
             h.set_phase(time);
-        }
-    }
-    pub fn next_scene(&self) {
-        if let Some(h) = &self.headset {
-            h.next_scene();
         }
     }
     pub fn recenter(&self) {
@@ -315,7 +308,6 @@ impl Mode {
         headset.settings(
             self.mirror && !IsIconic(GetParent(self.shade).unwrap_or_default()).as_bool(),
             reduced,
-            self.drift,
         );
         if self.entry.poll(
             at,
@@ -343,8 +335,6 @@ impl Mode {
         item(1, "Look for Headset", self.look_for_headset, true);
         item(2, "Mirror to Display", self.mirror, true);
         item(3, "Recenter View\tCtrl+R", false, self.active());
-        item(4, "Next VR Scene\tN", false, self.active());
-        item(5, "Gentle Drift", self.drift, true);
         Ok(popup)
     }
     pub unsafe fn menu(&mut self, parent: HWND, button: HWND) {
@@ -369,11 +359,6 @@ impl Mode {
                 save(w!("mirrorVR"), if self.mirror { "1" } else { "0" });
             }
             3 => self.recenter(),
-            4 => self.next_scene(),
-            5 => {
-                self.drift = !self.drift;
-                save(w!("driftVR"), if self.drift { "1" } else { "0" });
-            }
             _ => (),
         }
     }

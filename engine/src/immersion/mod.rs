@@ -19,13 +19,32 @@ const ROOM_SHADER: &str = concat!(
     include_str!("garden.wgsl"),
     include_str!("tunnel.wgsl"),
     include_str!("spaces.wgsl"),
-    include_str!("depth.wgsl")
+    include_str!("depth.wgsl"),
+    include_str!("currents.wgsl")
 );
 
 // Two mirrored 128-band semicircles. Duplicate the last column so the
 // geometry closes exactly while the woven surface's UVs stay continuous.
 const COLUMNS: u16 = 256;
 const SPANS: u16 = 64;
+
+// Non-overlapping instance ranges for the shared foreground. The sand
+// buffer belongs only to Chladni and must be the last, open-ended range.
+const NOTES: std::ops::Range<u32> = 4400..4400 + 32 * 24;
+const CURRENTS: std::ops::Range<u32> = 6000..6072;
+// Eight paths, each with three interwoven strands in four depth sections.
+const BRAIDS: std::ops::Range<u32> = 6200..6200 + 8 * 3 * 4;
+// Four beads per three-metre section, on the central strand.
+const BEADS: std::ops::Range<u32> = 6400..6400 + 8 * 4 * 4;
+const DROPLETS: std::ops::Range<u32> = 7000..7000 + (CURRENTS.end - CURRENTS.start) * 32;
+const SAND_START: u32 = 10000;
+const _: () = assert!(
+    NOTES.end <= CURRENTS.start
+        && CURRENTS.end <= BRAIDS.start
+        && BRAIDS.end <= BEADS.start
+        && BEADS.end <= DROPLETS.start
+        && DROPLETS.end <= SAND_START
+);
 // One static grid per stride. Reuse its first rows for thinner ribbons.
 // Adjacent cells now share the expensive band and world-space calculations.
 fn grid_indices(columns: u16, rows: u16) -> Vec<u16> {
@@ -107,6 +126,7 @@ struct Uniform {
     ages: [f32; 4],
     weights: [f32; 4],
     sound: [f32; 4],
+    drive: [f32; 4],
     listener: [f32; 4],
     phrase: [f32; 4],
     bands: [[f32; 4]; 128],
@@ -148,7 +168,7 @@ impl Uniform {
                 seq.index as f32,
                 world.map_or(0., |w| w.scale),
                 world.map_or(0., |w| w.height),
-                seq.drift,
+                m.rhythm.glint.clamp(0., 1.),
             ],
             section: palette.section,
             low: palette.low,
@@ -162,6 +182,12 @@ impl Uniform {
                 m.harmony.tint[0],
             ]
             .map(|x| x.clamp(0., 1.)),
+            // The existing analyser supplies independent, decaying attacks.
+            // Apply motion preferences only to this private stereo snapshot.
+            drive: {
+                let [kick, snare, treble] = m.rhythm.percussion.map(|x| x.clamp(0., 1.) * motion);
+                [kick, snare, treble, seq.distance()]
+            },
             listener: [hx, hy, hz, seq.design() as u8 as f32],
             phrase: [
                 (bass / (24. * 16.)).sqrt(),
@@ -339,9 +365,8 @@ impl Stage {
         }
     }
 
-    fn advance(&mut self, dt: f32, animate: bool, drift: bool, skip: bool) {
-        self.sequence
-            .tick(dt, self.artwork.is_some(), animate, drift, skip);
+    fn advance(&mut self, dt: f32, animate: bool) {
+        self.sequence.tick(dt, self.artwork.is_some(), animate);
         if self.artwork.is_some() {
             self.arrival = (self.arrival + dt.min(0.1) * 0.7).min(1.);
         }
@@ -382,6 +407,12 @@ impl Stage {
             self.queue
                 .write_buffer(&self.sand, 0, bytemuck::cast_slice(&points));
         }
+        // Move the whole stereo rig along the recentered path. Keep the
+        // OpenXR poses used for submission and the tracked IPD untouched.
+        let eyes = eyes.map(|mut eye| {
+            eye.position[2] -= self.sequence.distance();
+            eye
+        });
         let mut data = Uniform::new(
             music,
             &self.sequence,
@@ -443,7 +474,15 @@ impl Stage {
             #[cfg(not(test))]
             let show_spectrum = true;
             let design = self.sequence.design();
+            // Foreground is independent of the featured instrument. Keep
+            // it in the reference render when testing instrument coverage.
+            pass.set_index_buffer(self.structure.slice(..), IndexFormat::Uint16);
+            pass.draw_indexed(0..6 * 96, 0, CURRENTS);
+            pass.draw_indexed(0..6 * 96, 0, BRAIDS);
             if show_spectrum {
+                if design != Design::Chladni {
+                    pass.draw_indexed(0..6 * 96, 0, 4320..4336);
+                }
                 pass.set_index_buffer(self.tube.slice(..), IndexFormat::Uint16);
                 // Distant extensions use the same closed 256-column grid.
                 pass.draw_indexed(0..6 * 256, 0, 4300..4316);
@@ -466,13 +505,17 @@ impl Stage {
             if show_spectrum {
                 match design {
                     Design::Orrery => pass.draw_indexed(0..6, 0, 1800..1800 + 7 * 256),
-                    Design::Chladni => {
-                        pass.draw_indexed(0..6, 0, 5000..5000 + 3 * gpu::gallery::GRAINS)
-                    }
+                    Design::Chladni => pass.draw_indexed(
+                        0..6,
+                        0,
+                        SAND_START..SAND_START + 3 * gpu::gallery::GRAINS,
+                    ),
                     _ => {}
                 }
-                pass.draw_indexed(0..6, 0, 4400..4400 + 16 * 24);
+                pass.draw_indexed(0..6, 0, NOTES);
             }
+            pass.draw_indexed(0..6, 0, DROPLETS);
+            pass.draw_indexed(0..6, 0, BEADS);
             pass.draw_indexed(0..6, 0, 28..1564); // suspended particles
         }
         self.queue.submit([cmds.finish()]);

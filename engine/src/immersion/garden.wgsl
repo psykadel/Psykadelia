@@ -48,8 +48,8 @@ fn ink(t:f32)->vec3f {
     let world=u32(s.world.x);
     var p:vec3f;
     if instance<=24u {
-        // Structural layers are anchored in the room. Only their surface
-        // patterns, narrow fringes and reflected notes move with the music.
+        // Build in path coordinates. The stereo rig travels from z=0
+        // to about -13 m. The sky above has no translation.
         o.role=1u;
         let uv=grid(id,96u,6u);
         let k=f32(instance-1u);
@@ -70,7 +70,8 @@ fn ink(t:f32)->vec3f {
                 let w=sin(3.*a+i*.61+.18*time)+.38*sin(8.*a+i*.77-.29*time);
                 let r=4.8+.86*i+.51*w+v*.29;
                 let y=side*(2.84+.22*i+.37*w+.24*cos(5.*a)+.075*level);
-                p=arc*r+up*(y+.047*v);
+                p=arc*r*vec3f(1.,1.,1.65)+up*(y+.047*v);
+                p.z-=6.4;
                 tint=.38+.33*cos(2.*a+i*.31);
                 gain=.8;
             }
@@ -84,6 +85,7 @@ fn ink(t:f32)->vec3f {
                 let width=select(.064,.25,instance%3u==0u);
                 p=ring*(6.+.137*k+.05*cos(theta*12.))+cross(axis,pole)*v*width;
                 p+=up*(.68*sin(k*3.7))+cross(axis,pole)*1.8;
+                p.z=p.z*1.9-6.4;
                 tint=.09+.041*sin(theta*9.)+.47*floor(fract(k*.5)*2.);
                 gain=.65;
             }
@@ -92,6 +94,7 @@ fn ink(t:f32)->vec3f {
                 let w=sin(3.*a+k*.38)+.48*cos(7.*a+.27*k)+.15*sin(11.*a-k);
                 let r=4.+k*.67+v*.42;
                 p=arc*r+up*(-2.4+.082*k+.72*w+.11*v+.07*sin(a*16.+.37*time));
+                p.z=p.z*2.2-6.4;
                 tint=.061*k;
                 gain=.51;
             }
@@ -100,65 +103,74 @@ fn ink(t:f32)->vec3f {
                 // over the viewer. The longitudinal rib remains still.
                 let b=k*tau/24.;
                 let wing=vec3f(cos(b),sin(b),0.);
-                let radius=1.55+5.7*sin(u*3.141593);
+                let radius=4.7+1.47*sin(u*15.71)+.44*cos(b*6.);
                 let barb=sin(3.141593*u)*(.49+.26*cos(b*6.));
                 p=wing*radius+cross(wing,vec3f(0.,0.,1.))*v*barb;
-                p.z=-7.+14.*u+.13*v*v;
+                p.z=-27.+41.*u+.13*v*v;
                 tint=.33+.18*cos(6.*b)+.12*sin(15.*u);
             }
             default: {
                 // Banked oval rails below, repeated stadium ribs above.
                 if instance<=14u {
                     let lane=(k-5.+v*.5)*.237;
-                    p=arc*(4.18+lane)*vec3f(1.6,1.,1.)+up*(-1.015+.075*lane*lane+.04*lane);
+                    p=arc*(4.18+lane)*vec3f(1.6,1.,4.8)+up*(-1.55+.075*lane*lane+.04*lane);
+                    p.z-=6.4;
                     gain=1.34;
                 } else {
                     let angle=(u-.5)*3.94;
-                    p=vec3f(6.5*sin(angle),5.*cos(angle),1.9*(k-18.5)+v*.098);
+                    p=vec3f(6.5*sin(angle),5.*cos(angle),3.4*(k-18.5)-6.4+v*.098);
                 }
                 tint=.47+.44*cos(k*.76);
             }
         }
         o.uv=uv;
+        // Let the same crest catch the ribs and fronds as it passes
+        // the foreground. Pitch lights a narrow group of nearby layers.
         let light=concertLight(s.field,p);
-        o.aura=vec4f(ink(tint)+light*.53,gain*(.62+.48*level));
+        let lead=s.field.sound.z*streak(k-23.*s.phrase.z,1.65);
+        let voice=lead*(1.+.63*s.phrase.w*clamp(.28*p.x,-1.,1.));
+        o.aura=vec4f(ink(tint+.08*voice)+light*.71,gain*(.62+.69*level+.48*voice));
     } else if instance==25u {
         o=tunnelVertex(id);
         p=o.point;
     } else if instance<=27u {
         o=spectrumLip(id,instance==27u);
         p=o.point;
-    } else if instance>=4300u && instance<5000u {
-        if instance<4400u {
+    } else if instance>=4300u && instance<10000u {
+        if instance<4320u {
             o=canopy(id,instance-4300u);
-        } else {
+        } else if instance<4400u {
+            o=fringe(id,instance-4320u);
+        } else if instance<6000u {
             o=nearNotes(id,instance-4400u);
+        } else if instance<6200u {
+            o=currentVertex(id,instance-6000u,false);
+        } else if instance<6400u {
+            o=braidVertex(id,instance-6200u,false);
+        } else if instance<7000u {
+            o=braidVertex(id,instance-6400u,true);
+        } else {
+            o=currentVertex(id,instance-7000u,true);
         }
         p=o.point;
     } else if instance>=1600u {
         o=spaceVertex(id,instance);
         p=o.point;
     } else {
-        // Optional slow local flow. Wrap in the dark, leave the middle
-        // clear and never move the frame of reference with the particles.
+        // Fixed points in a long volume, fading at the near and far
+        // limits. No respawn plane and no particle motion tied to gaze.
         o.role=3u;
         let uv=2.*grid(id,1u,1u)-1.;
         let k=f32(instance);
         let l=hash(k+19.);
-        let travel=s.world.w*(.065+.082*l);
-        let x=(hash(k+7.)-.5)*18.;
-        let y=fract(hash(k+41.)+travel*.049)*12.-6.;
-        let z=fract(hash(k+83.)+travel*.054)*18.-9.;
-        let center=vec3f(x,y,z);
-        let radius=length(center);
-        let window=smoothstep(1.65,3.4,radius)*(1.-smoothstep(5.9,9.,radius))*(1.-smoothstep(5.,6.,abs(y)));
+        let center=vec3f((hash(k+7.)-.5)*15.,hash(k+41.)*12.-6.,hash(k+83.)*38.-25.);
+        let delta=center+vec3f(0.,0.,s.field.drive.w);
+        let radius=length(delta);
+        let window=smoothstep(1.32,1.98,radius)*(1.-smoothstep(7.,11.,radius));
         let level=s.bands[instance%128u].x;
         let wave=concertWave(s.field,center);
         let size=(.025+.062*l*l)*(.91+.35*level+.49*wave);
-        // Orient each sprite to the centre of the room, identical for both eyes.
-        let axis=normalize(vec3f(z+.00001,0.,-x));
-        let vertical=normalize(cross(center,axis));
-        p=center+size*(uv.x*axis+uv.y*vertical);
+        p=billboard(center,size,uv);
         o.aura=vec4f(ink(l)+.13+.58*concertLight(s.field,center),
             window*(.36+.38*l+.38*level+.42*wave));
         o.uv=uv;
@@ -250,9 +262,18 @@ fn sky(d:vec3f)->vec3f{
     let fade=s.eye.w;
     if o.role==0u {return vec4f(sky(normalize(o.point))*fade,1.);}
     let distance=length(o.point);
-    let gain=o.aura.w*smoothstep(.97,1.8,distance);
+    // Only the fine, translucent foreground gets close. Keep solid
+    // geometry and bright architectural surfaces at their usual clearance.
+    let close=o.role>=11u && s.pulse.w>0.;
+    // Both eyes fade a given strand together, including during a lean.
+    let headDistance=length(o.point+(s.eye.xyz-s.listener.xyz));
+    let gain=o.aura.w*select(smoothstep(.97,1.8,distance),smoothstep(.38,.61,headDistance),close);
     let uv=o.uv;
     let v=abs(uv.y*2.-1.);
+    if o.role==14u {return opalLight(o,gain);}
+    if o.role==13u {return braidLight(o,gain);}
+    if o.role==11u {return currentLight(o,gain);}
+    if o.role==10u {return fringeLight(o,gain);}
     if o.role==9u {return canopyLight(o,gain);}
     if o.role>=5u {return spaceLight(o,gain);}
     if o.role==1u {

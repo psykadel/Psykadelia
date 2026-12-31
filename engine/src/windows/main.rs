@@ -797,12 +797,6 @@ impl App {
                     self.vr.set_look_for_headset(false);
                     return;
                 }
-                VK_N if !ctrl && self.vr.active() => {
-                    if msg.lParam.0 & (1 << 30) == 0 {
-                        self.vr.next_scene();
-                    }
-                    return;
-                }
                 VK_R if ctrl && self.vr.active() => {
                     self.vr.recenter();
                     return;
@@ -821,11 +815,6 @@ impl App {
                 }
                 VK_RETURN if GetFocus() != self.window => {
                     SendMessageW(GetFocus(), BM_CLICK, WPARAM(0), LPARAM(0));
-                    return;
-                }
-                VK_K if ctrl && !self.synthetic => {
-                    self.show_controls_for_navigation();
-                    let _ = SetFocus(self.ui.source);
                     return;
                 }
                 VK_TAB => {

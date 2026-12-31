@@ -26,7 +26,7 @@ fn dx12_first_frame() {
         None,
     ))
     .unwrap();
-    let extent = [384, 336];
+    let extent = [1024, 896];
     let mut stage = Stage::opening(&device, &queue, TextureFormat::Rgba8Unorm, extent);
     assert!(stage.artwork.is_none());
     stage.sequence.arrival = 1.;
@@ -51,6 +51,7 @@ fn dx12_first_frame() {
             }
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
                 assert!(start.elapsed().as_secs() < 240);
+                stage.advance(0.1, true);
                 stage.stereo(
                     pair(0.).map(|e| origin.relative(e)),
                     frames as f32 * 0.1,
@@ -68,8 +69,33 @@ fn dx12_first_frame() {
         start.elapsed()
     );
     stage.arrival = 1.;
+    // Compilation may finish exactly at the opening fade.
+    stage.sequence.arrival = 1.;
     stage.stereo(pair(0.).map(|e| origin.relative(e)), 1., 1., 1., extent);
     assert!(stage.readback(&stage.eyes[0]) != stage.readback(&stage.eyes[1]));
+
+    // Measure complete stereo pairs, excluding readback and OpenXR.
+    let eyes = pair(0.).map(|e| origin.relative(e));
+    let mut analyzer = crate::Analyzer::new(48000.);
+    let signal: Vec<_> = (0..48000).map(crate::fixture::signal).collect();
+    analyzer.push(&signal, 1.);
+    for chapter in 0..CHAPTERS {
+        stage.music.update_from(&analyzer.music);
+        stage.sequence.index = chapter;
+        stage.sequence.age = 12.;
+        stage.stereo(eyes, 9., 1., 1., extent);
+        device.poll(Maintain::Wait);
+        let start = std::time::Instant::now();
+        for frame in 0..48 {
+            stage.advance(1. / 90., true);
+            stage.stereo(eyes, 9. + frame as f32 / 90., 1., 1., extent);
+        }
+        device.poll(Maintain::Wait);
+        eprintln!(
+            "DX12 {extent:?} chapter {chapter}: {:.2} ms/pair",
+            start.elapsed().as_secs_f64() * 1000. / 48.
+        );
+    }
 }
 
 fn pair(yaw: f32) -> [Eye; 2] {
@@ -129,6 +155,87 @@ fn directions(origin: Origin) -> [[Eye; 2]; 6] {
         }
         eyes
     })
+}
+
+// Hold the pose, level, spectrum and time fixed so each difference
+// comes from a single percussion envelope in the common foreground.
+#[test]
+#[ignore = "Requires a graphics adapter"]
+fn foreground_percussion() {
+    let extent = [384, 336];
+    let (device, queue) = Renderer::offscreen_device();
+    let mut stage = Stage::opening(&device, &queue, gpu::FORMAT, extent);
+    stage.sequence.arrival = 1.;
+    stage.music.rhythm.glint = 0.91;
+    stage.hide_spectrum = true;
+    let origin = Origin::centered(pair(0.));
+    let eyes = pair(0.).map(|eye| origin.relative(eye));
+    let render = |stage: &mut Stage, drums, motion| {
+        stage.music.rhythm.percussion = drums;
+        stage.stereo(eyes, 8., motion, 1., extent);
+        stage.readback(&stage.eyes[0])
+    };
+    for chapter in 0..CHAPTERS {
+        stage.sequence.index = chapter;
+        stage.sequence.age = 13.;
+        let base = render(&mut stage, [0.; 3], 1.);
+        let mut hits = Vec::new();
+        for lane in 0..3 {
+            let mut drums = [0.; 3];
+            drums[lane] = 1.;
+            let hit = render(&mut stage, drums, 1.);
+            for previous in std::iter::once(&base).chain(&hits) {
+                let count = hit
+                    .chunks_exact(4)
+                    .zip(previous.chunks_exact(4))
+                    .filter(|(a, b)| (0..3).any(|i| a[i].abs_diff(b[i]) > 8))
+                    .count();
+                assert!(count > 100, "indistinct drum {chapter} {lane}: {count}");
+            }
+            hits.push(hit);
+        }
+        let still = render(&mut stage, [0.; 3], 0.);
+        assert!(still == render(&mut stage, [1.; 3], 0.));
+    }
+
+    // Sand storage survives a scene change. A previous Special must never
+    // leak grains into the last rows of an ordinary instrument.
+    stage.sequence.index = 0;
+    stage.hide_spectrum = false;
+    let normal = render(&mut stage, [0.; 3], 1.);
+    queue.write_buffer(&stage.sand, 0, &vec![0xff; stage.sand.size() as usize]);
+    assert!(normal == render(&mut stage, [0.; 3], 1.));
+}
+
+// Hold the music and pose fixed while the rolling window of strands
+// advances one section. No visible curve or bead should jump slots.
+#[test]
+#[ignore = "Requires a graphics adapter"]
+fn continuous_braids() {
+    let extent = [384, 336];
+    let (device, queue) = Renderer::offscreen_device();
+    let mut stage = Stage::opening(&device, &queue, gpu::FORMAT, extent);
+    stage.sequence.arrival = 1.;
+    stage.hide_spectrum = true;
+    for chapter in 0..CHAPTERS {
+        stage.sequence.index = chapter;
+        for eyes in directions(Origin::centered(pair(0.))) {
+            let [before, after] = [7.49999, 7.50001].map(|age| {
+                stage.sequence.age = age;
+                stage.stereo(eyes, 8., 1., 1., extent);
+                stage.readback(&stage.eyes[0])
+            });
+            let changed = before
+                .iter()
+                .zip(&after)
+                .filter(|(a, b)| a.abs_diff(**b) > 12)
+                .count();
+            assert!(
+                changed < 300,
+                "visible seam in chapter {chapter}: {changed}"
+            );
+        }
+    }
 }
 
 // Headless binocular inspection. No capture, live clock or output devices.
@@ -200,7 +307,15 @@ fn stereo() {
         });
         for shot in if reel == 0 { 0..3 } else { 3..CHAPTERS } {
             stage.sequence.index = shot;
-            stage.sequence.age = 0.;
+            // Sample the middle of each route, with the first half of
+            // each excerpt facing straight ahead to isolate forward travel.
+            stage.sequence.age = if frames == 1 {
+                0.
+            } else if shot == WORLDS.len() {
+                8.
+            } else {
+                11.
+            };
             for frame in 0..frames {
                 let wave: [_; 800] = std::array::from_fn(|_| {
                     sample += 1;
@@ -209,7 +324,7 @@ fn stereo() {
                 analyzer.push(&wave, sample as f64 / 48000.);
                 let time = frame as f32 / 60.;
                 stage.music.update_from(&analyzer.music);
-                let pan = 0.5 * (1. - (time * std::f32::consts::TAU / 6.).cos());
+                let pan = 0.5 * (1. - ((time - 3.).max(0.) * std::f32::consts::PI / 3.).cos());
                 let angle = pan * [0.45, -0.61, 0.58, -0.49, 0.68, -0.56][shot];
                 let pitch = pan * [-0.35, 0.24, 0.61, 0.69, 0.16, -0.23][shot];
                 let gaze = pair(angle).map(|e| {
@@ -222,7 +337,7 @@ fn stereo() {
                     eye.orientation = [w * a, y * b, -y * a, w * b];
                     eye
                 });
-                stage.advance(1. / 60., true, reel == 1, false);
+                stage.advance(1. / 60., true);
                 stage.stereo(gaze, time + 8., 1., 1., extent);
                 let [l, r] = stage.eyes.each_ref().map(|t| stage.readback(t));
                 if frame == 0 {
@@ -270,6 +385,9 @@ fn stereo() {
                             );
                             stage.arrival = 1.;
                         }
+                        // Freeze every musical and tracking input. Travel alone
+                        // must change the view in front, beside and behind us.
+                        let start = stage.sequence.age;
                         for (view, mut eyes) in directions(origin).into_iter().enumerate() {
                             stage.stereo(eyes, 8., 1., 1., extent);
                             let pixels = stage.readback(&stage.eyes[0]);
@@ -283,6 +401,32 @@ fn stereo() {
                                     &pixels,
                                 )
                                 .unwrap();
+                            }
+                            if view < 4 {
+                                for second in [4, 9, 14, 19, 24, 30] {
+                                    if shot == WORLDS.len() && second > 21 {
+                                        break;
+                                    }
+                                    stage.sequence.age = second as f32;
+                                    stage.stereo(eyes, 8., 1., 1., extent);
+                                    let moved = stage.readback(&stage.eyes[0]);
+                                    let changed = pixels
+                                        .chunks_exact(4)
+                                        .zip(moved.chunks_exact(4))
+                                        .filter(|(a, b)| (0..3).any(|i| a[i].abs_diff(b[i]) > 8))
+                                        .count();
+                                    assert!(changed > 1500, "no travel {shot} {view} {second}");
+                                    if let Some(path) = std::env::var_os("STEREO_STILLS") {
+                                        std::fs::write(
+                                            std::path::PathBuf::from(path).join(format!(
+                                                "path-{view}-{shot}-{second:02}.bgra"
+                                            )),
+                                            moved,
+                                        )
+                                        .unwrap();
+                                    }
+                                }
+                                stage.sequence.age = start;
                             }
                             // Require the instrument in all six directions,
                             // independent of the sky and scene artwork.
@@ -364,9 +508,16 @@ fn stereo() {
         // Every pairing must render distinct eyes and a visible spectroscope.
         let gaze = pair(0.).map(|e| origin.relative(e));
         for chapter in 0..4 * CHAPTERS {
-            stage.advance(0.1, true, false, true);
+            let previous = stage.sequence.index;
+            for _ in 0..350 {
+                stage.advance(0.1, true);
+                if stage.sequence.index != previous {
+                    break;
+                }
+            }
+            assert_ne!(stage.sequence.index, previous);
             for _ in 0..30 {
-                stage.advance(0.1, true, false, false);
+                stage.advance(0.1, true);
             }
             if stage.sequence.design() == Design::Chladni {
                 continue;
@@ -423,26 +574,37 @@ fn quality_responds_to_misses_at_both_refresh_rates() {
 }
 
 #[test]
-fn comfort_controls_and_transition() {
-    let mut seq = Sequence::default();
-    for _ in 0..600 {
-        seq.tick(0.1, true, false, true, false);
-    }
-    assert_eq!((seq.index, seq.drift), (0, 0.));
-    for _ in 0..600 {
-        seq.tick(0.1, true, true, false, false);
-    }
-    assert_eq!((seq.index, seq.drift), (1, 0.));
-    seq.tick(0.1, true, true, true, true);
-    assert!(seq.drift > 0.);
-    for _ in 0..20 {
-        seq.tick(0.1, true, false, false, false);
-        if seq.index == 2 {
-            assert_eq!(seq.arrival, 0.);
-            return;
+fn travel_starts_before_artwork_and_respects_reduced_motion() {
+    for hz in [60, 72, 90] {
+        let mut seq = Sequence::default();
+        let dt = 1. / hz as f32;
+        for _ in 0..hz * 4 {
+            seq.tick(dt, false, true);
         }
+        assert!((seq.distance() - 1.6).abs() < 0.001);
+        for _ in 0..hz * 6 {
+            seq.tick(dt, true, true);
+        }
+        let distance = seq.distance();
+        assert!((distance - 4.).abs() < 0.001);
+        for _ in 0..hz * 60 {
+            seq.tick(dt, true, false);
+        }
+        assert_eq!((seq.index, seq.distance()), (0, distance));
     }
-    panic!("manual advance failed");
+}
+
+#[test]
+fn late_artwork_keeps_the_first_pairing_until_seen() {
+    let mut seq = Sequence::default();
+    for step in 0..500 {
+        seq.tick(0.1, step >= 240, true);
+        assert_eq!((seq.index, seq.design()), (0, Design::Ocean));
+    }
+    for _ in 0..180 {
+        seq.tick(0.1, true, true);
+    }
+    assert_eq!((seq.index, seq.design()), (1, Design::Orrery));
 }
 
 #[test]
@@ -489,17 +651,17 @@ fn rotations_change_pairings_only_in_black() {
             } else {
                 assert_eq!(design, Design::Chladni);
             }
-            for _ in 0..20 {
-                seq.tick(0.1, true, true, false, false);
-            }
-            for step in 0..20 {
-                seq.tick(0.1, true, true, false, step == 0);
+            for _ in 0..350 {
+                let previous = seq.distance();
+                seq.tick(0.1, true, true);
                 if seq.index != chapter {
-                    assert_eq!(seq.arrival, 0.);
+                    assert_eq!((seq.arrival, seq.distance()), (0., 0.));
                     break;
                 }
+                assert!(seq.distance() > previous);
                 assert_eq!(seq.design(), design);
             }
+            assert_ne!(seq.index, chapter);
         }
     }
 }

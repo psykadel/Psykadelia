@@ -145,11 +145,11 @@ impl Gallery {
         pass.set_bind_group(1, &self.viewer[index], &[]);
         let backdrop = super::backdrop(id as f32) as u32;
         if let Some(mesh) = self.meshes.iter().find(|m| m.backdrop == backdrop) {
-            // A school of cuttlefish or several flights of three balloons.
+            // Stagger the existing rigs along the length of the route.
             let copies = match id {
                 230 => 7,
-                135 => 4,
-                _ => 1,
+                135 => 4, // each flight already contains three balloons
+                _ => 3,
             };
             mesh.draw_copies(pass, copies);
         }

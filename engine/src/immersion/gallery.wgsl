@@ -25,15 +25,37 @@ struct Actor {
     let flight=select(1u,3u,viewer.world.x==2.);
     let school=(serial%MODEL_INSTANCES)/flight;
     let x=carvedPose(point,n,codes,serial-school*flight);
-    var center=vec3f(0.,viewer.world.z,-4.2);
+    // Leave a clear path down -Z. Each encounter reveals a second
+    // landmark ahead, with the previous one still visible behind.
+    let k=f32(school);
+    let side=select(1.,-1.,school%2u==0u);
+    var center=vec3f(0.,viewer.world.z,0.);
     var scale=viewer.world.y;
     var a=0.;
-    if school>0u {
-        let k=f32(school);
-        a=k*6.2831853/select(7.,4.,flight==3u)+.18*sin(7.*k);
-        let radius=8.7+2.1*cos(k*4.3);
-        center=vec3f(-sin(a)*radius,1.1+2.5*sin(4.2*k),-cos(a)*radius);
-        scale*=.68+.22*sin(k*2.2);
+    switch u32(viewer.world.x) {
+        case 0u: {
+            center+=vec3f(side*(2.04+.33*cos(k*2.7)),.75*sin(2.41*k),-.35-3.57*k);
+            scale*=.86+.14*sin(3.8*k);
+            a=-side*.79;
+        }
+        case 1u: {
+            center+=vec3f(side*(2.43+.19*k),.65*cos(k*3.),-5.4-7.8*k);
+            a=-side*.74;
+            scale*=1.14+.16*k;
+        }
+        case 2u: {
+            center+=vec3f(side*2.47,1.07+.79*sin(3.9*k),-3.4-5.8*k);
+            a=-side*.62;
+        }
+        case 3u: {
+            center+=vec3f(2.17*side,.97+.48*cos(k*3.),-5.1-7.2*k);
+            a=-side*.75;
+            scale*=1.19;
+        }
+        default: {
+            center+=vec3f(side*1.87,-.39,-4.9-6.7*k);
+            a=-side*1.04;
+        }
     }
     let u=vec3f(cos(a),0.,-sin(a));
     let w=vec3f(sin(a),0.,cos(a));
@@ -50,15 +72,19 @@ struct Actor {
 @fragment fn galleryLight(a:Actor)->@location(0) vec4f {
     let x=CarvedCorner(a.clip,a.normal,a.pos,a.local,a.finish,a.aura,a.air,a.scene);
     let separation=length(a.observer.xyz-x.pos)*a.observer.w;
-    let alpha=smoothstep(.95,1.75,separation)*smoothstep(0.,1.,viewer.song.w);
+    // Fade an approaching surface before it can fill either eye.
+    // Invisible fragments must not occlude the light trails behind them.
+    let clearance=select(smoothstep(.95,1.75,separation),smoothstep(.48,.88,separation),viewer.pulse.w>0.);
+    let alpha=clearance*smoothstep(0.,1.,viewer.song.w);
+    if alpha<.002 { discard; }
     let colour=carvedLightFrom(x,a.observer.xyz).rgb;
-    let mist=1.-.64*smoothstep(5.5,11.,separation);
+    let mist=1.-.49*smoothstep(6.,18.,separation);
     // Reflected spectrum on the outer silhouette and the underside.
     let normal=normalize(a.facing);
     let incident=normalize(a.room-viewer.eye.xyz);
     let rim=1.-abs(dot(normal,incident));
     let reflected=concertLight(viewer.field,a.room+reflect(incident,normal)*.84);
-    let bounce=reflected*(.23*rim*rim+.16*max(0.,-normal.y)+.045);
+    let bounce=reflected*(.59*rim*rim+.26*max(0.,-normal.y)+.065);
     let lit=colour*1.65/(.88+colour*colour);
     return vec4f(mist*viewer.eye.w*(lit+bounce*(1.-lit)),alpha);
 }
