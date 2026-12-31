@@ -123,13 +123,29 @@ impl Uniform {
     }
 }
 
-struct Stage {
+struct Artwork {
     renderer: Renderer,
+    gallery: gpu::gallery::Gallery,
+}
+
+impl Artwork {
+    fn new(mut renderer: Renderer, uniforms: &[Buffer; 2], format: TextureFormat) -> Self {
+        renderer.visual.immersive = true;
+        let gallery =
+            gpu::gallery::Gallery::new(&renderer.device, &renderer.visual, uniforms, format);
+        Self { renderer, gallery }
+    }
+}
+
+struct Stage {
+    device: Device,
+    queue: Queue,
+    artwork: Option<Box<Artwork>>,
+    opening: Music,
     pigment: TextureView,
     size: [u32; 2],
     pipeline: RenderPipeline,
     sparkle: RenderPipeline,
-    gallery: gpu::gallery::Gallery,
     uniforms: [Buffer; 2],
     groups: [BindGroup; 2],
     sparks: [BindGroup; 2],
@@ -138,17 +154,22 @@ struct Stage {
 }
 
 impl Stage {
-    fn new(
-        mut renderer: Renderer,
+    #[cfg(test)]
+    fn new(renderer: Renderer, format: TextureFormat, extent: [u32; 2], size: [u32; 2]) -> Self {
+        let mut stage = Self::opening(&renderer.device, &renderer.queue, format, extent, size);
+        stage.artwork = Some(Box::new(Artwork::new(renderer, &stage.uniforms, format)));
+        stage
+    }
+
+    fn opening(
+        d: &Device,
+        queue: &Queue,
         format: TextureFormat,
         [w, h]: [u32; 2],
         size: [u32; 2],
     ) -> Self {
-        renderer.visual.immersive = true;
-        let d = &renderer.device;
-        let pigment = renderer
-            .offscreen(size[0], size[1])
-            .create_view(&Default::default());
+        let pigment =
+            gpu::texture(d, size[0], size[1], gpu::FORMAT).create_view(&Default::default());
         let eyes = std::array::from_fn(|_| gpu::texture(d, w, h, format));
         let depth = d
             .create_texture(&TextureDescriptor {
@@ -254,16 +275,17 @@ impl Stage {
                 })
             })
         };
-        let gallery = gpu::gallery::Gallery::new(d, &renderer.visual, &uniforms, format);
         let groups = bind(&pipeline);
         let sparks = bind(&sparkle);
         Self {
-            renderer,
+            device: d.clone(),
+            queue: queue.clone(),
+            artwork: None,
+            opening: Music::default(),
             pigment,
             size,
             pipeline,
             sparkle,
-            gallery,
             uniforms,
             groups,
             sparks,
@@ -273,8 +295,9 @@ impl Stage {
     }
 
     fn paint(&mut self, time: f32, style: Style, snapshot: impl FnOnce(&mut Renderer, Frame)) {
+        let Some(art) = &mut self.artwork else { return };
         snapshot(
-            &mut self.renderer,
+            &mut art.renderer,
             Frame {
                 time,
                 style,
@@ -286,14 +309,17 @@ impl Stage {
     }
 
     fn stereo(&self, eyes: [Eye; 2], time: f32, motion: f32, fade: f32, extent: [u32; 2]) {
-        let mut cmds = self
-            .renderer
-            .device
-            .create_command_encoder(&Default::default());
+        let mut cmds = self.device.create_command_encoder(&Default::default());
+        let music = self
+            .artwork
+            .as_ref()
+            .map_or(&self.opening, |a| &a.renderer.latest);
         for (i, eye) in eyes.into_iter().enumerate() {
-            let data = Uniform::new(&self.renderer.latest, time, motion, eye, fade);
-            self.renderer
-                .queue
+            let mut data = Uniform::new(music, time, motion, eye, fade);
+            if self.artwork.is_none() {
+                data.song[3] = 0.; // Keep the rear lantern until the gallery is ready.
+            }
+            self.queue
                 .write_buffer(&self.uniforms[i], 0, bytemuck::bytes_of(&data));
             let target = self.eyes[i].create_view(&Default::default());
             let mut pass = cmds.begin_render_pass(&RenderPassDescriptor {
@@ -329,18 +355,24 @@ impl Stage {
             pass.set_bind_group(0, &self.groups[i], &[]);
             pass.draw(0..3, 0..1); // firmament
             pass.draw(0..6 * 72 * 40, 2194..2201); // orbital sculptures
-            pass.draw(0..6 * 144 * 88, 1..2); // luminous relief
+            if self.artwork.is_some() {
+                pass.draw(0..6 * 144 * 88, 1..2); // luminous relief
+            }
             pass.draw(0..6 * 28 * 6, 2..130); // one resonator per FFT band
             pass.draw(0..6 * 80 * 6, 130..146); // instrument
 
             // Cull the rear exhibition when facing forward. Use the same
             // eye for both decisions to avoid a one-eye pop at the edge.
             let [x, y, _, _] = eyes[0].orientation;
-            if x * x + y * y > 0.025 && data.song[3] > 0. {
-                let j = self.renderer.latest.journey;
-                self.gallery.draw(
+            if let Some(art) = self
+                .artwork
+                .as_ref()
+                .filter(|_| x * x + y * y > 0.025 && data.song[3] > 0.)
+            {
+                let j = music.journey;
+                art.gallery.draw(
                     &mut pass,
-                    &self.renderer.visual,
+                    &art.renderer.visual,
                     i,
                     if j.mix < 0.5 { j.current } else { j.next },
                 );
@@ -349,7 +381,7 @@ impl Stage {
             pass.set_bind_group(0, &self.sparks[i], &[]);
             pass.draw(0..6, 146..2194); // sparks
         }
-        self.renderer.queue.submit([cmds.finish()]);
+        self.queue.submit([cmds.finish()]);
     }
 }
 

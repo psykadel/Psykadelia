@@ -134,15 +134,21 @@ impl Target {
 
 impl Renderer {
     #[cfg(all(windows, feature = "windows-app"))]
-    pub(crate) fn from_device(device: Device, queue: Queue) -> Self {
-        let visual = SpectralTide::new(&device, &queue);
-        Target {
-            surface: None,
-            config: None,
-            device,
-            queue,
-        }
-        .attach(visual)
+    pub(crate) fn from_device(
+        device: Device,
+        queue: Queue,
+        ready: impl Fn() -> bool + Sync,
+    ) -> Option<Self> {
+        let visual = SpectralTide::build(&device, &queue, ready)?;
+        Some(
+            Target {
+                surface: None,
+                config: None,
+                device,
+                queue,
+            }
+            .attach(visual),
+        )
     }
     #[cfg(test)]
     pub unsafe fn new(layer: *mut c_void) -> Result<Self, String> {
@@ -280,17 +286,20 @@ impl Renderer {
         gpu::texture(&self.device, w, h, FORMAT)
     }
     pub fn readback(&self, texture: &Texture) -> Vec<u8> {
+        Self::readback_on(&self.device, &self.queue, texture)
+    }
+    pub(crate) fn readback_on(device: &Device, queue: &Queue, texture: &Texture) -> Vec<u8> {
         let size = texture.size();
         // Verification reads both the 8-bit output and half-float light.
         let row = size.width * texture.format().block_copy_size(None).unwrap();
         let stride = row.next_multiple_of(256);
-        let buf = self.device.create_buffer(&BufferDescriptor {
+        let buf = device.create_buffer(&BufferDescriptor {
             label: None,
             size: (stride * size.height) as u64,
             usage: BufferUsages::COPY_DST | BufferUsages::MAP_READ,
             mapped_at_creation: false,
         });
-        let mut copy = self.device.create_command_encoder(&Default::default());
+        let mut copy = device.create_command_encoder(&Default::default());
         copy.copy_texture_to_buffer(
             texture.as_image_copy(),
             TexelCopyBufferInfo {
@@ -303,9 +312,9 @@ impl Renderer {
             },
             size,
         );
-        self.queue.submit([copy.finish()]);
+        queue.submit([copy.finish()]);
         buf.slice(..).map_async(MapMode::Read, |r| r.unwrap());
-        self.device.poll(Maintain::Wait);
+        device.poll(Maintain::Wait);
         let mut result = Vec::with_capacity((row * size.height) as usize);
         for line in buf
             .slice(..)

@@ -96,11 +96,8 @@ fn zigguratBell(age:vec4f,level:vec4f,lag:f32)->f32 {
     let tri=v%6u;
     let local=vec2f(select(-1.,1.,tri==1u || tri>=4u),select(-1.,1.,tri==2u || tri==3u || tri==5u));
     let signFace=select(-1.,1.,eye[ax]>p[ax]);
-    var normal=vec3f(0.);
-    normal[ax]=signFace;
-    var corner=normal;
-    corner[(ax+1u)%3u]=local.x;
-    corner[(ax+2u)%3u]=local.y;
+    let normal=faceAxis(vec3f(signFace,0.,0.),ax);
+    let corner=faceAxis(vec3f(signFace,local),ax);
     p+=radius*corner;
     let camera=turn(p.xz,yaw);
     let vertical=turn(vec2f(p.y,camera.y),elevation);

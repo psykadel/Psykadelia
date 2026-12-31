@@ -9,6 +9,80 @@ use std::{
     process::{Command, Stdio},
 };
 
+impl Stage {
+    fn readback(&self, eye: &Texture) -> Vec<u8> {
+        Renderer::readback_on(&self.device, &self.queue, eye)
+    }
+}
+
+#[cfg(all(windows, feature = "windows-app"))]
+#[test]
+#[ignore = "Requires Direct3D 12. No headset, desktop renderer or audio capture."]
+fn dx12_first_frame() {
+    let start = std::time::Instant::now();
+    let instance = runtime::dx12();
+    let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
+    let (device, queue) = pollster::block_on(adapter.request_device(
+        &DeviceDescriptor {
+            required_features: adapter.features() & Features::RG11B10UFLOAT_RENDERABLE,
+            ..Default::default()
+        },
+        None,
+    ))
+    .unwrap();
+    let extent = [384, 336];
+    let mut stage = Stage::opening(
+        &device,
+        &queue,
+        TextureFormat::Rgba8Unorm,
+        extent,
+        [960, 600],
+    );
+    assert!(stage.artwork.is_none());
+    let origin = Origin::centered(pair(0.));
+    stage.stereo(pair(0.).map(|e| origin.relative(e)), 1., 1., 1., extent);
+    let [left, right] = stage.eyes.each_ref().map(|t| stage.readback(t));
+    eprintln!("First stereo frame in {:?}", start.elapsed());
+    assert!(left != right);
+    for eye in [left, right] {
+        assert!(eye.chunks_exact(4).any(|px| px[1] > 65));
+    }
+    let pending = runtime::compile_artwork(&stage).unwrap();
+    let mut frames = 0;
+    loop {
+        match pending
+            .receiver
+            .recv_timeout(std::time::Duration::from_millis(100))
+        {
+            Ok(art) => {
+                stage.artwork = Some(art);
+                break;
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                assert!(start.elapsed().as_secs() < 240);
+                stage.stereo(
+                    pair(0.).map(|e| origin.relative(e)),
+                    frames as f32 * 0.1,
+                    1.,
+                    1.,
+                    extent,
+                );
+                frames += 1;
+            }
+            Err(err) => panic!("VR compilation failed: {err}"),
+        }
+    }
+    eprintln!(
+        "{frames} opening frames while loading artwork in {:?}",
+        start.elapsed()
+    );
+    stage.paint(1., Style::default(), |r, f| {
+        r.draw(f, |_| {});
+    });
+    stage.stereo(pair(0.).map(|e| origin.relative(e)), 1., 1., 1., extent);
+    assert!(stage.readback(&stage.eyes[0]) != stage.readback(&stage.eyes[1]));
+}
+
 fn pair(yaw: f32) -> [Eye; 2] {
     let (s, c) = yaw.sin_cos();
     std::array::from_fn(|i| {
@@ -151,7 +225,7 @@ fn stereo() {
                     1.,
                     extent,
                 );
-                let [l, r] = stage.eyes.each_ref().map(|t| stage.renderer.readback(t));
+                let [l, r] = stage.eyes.each_ref().map(|t| stage.readback(t));
                 if frame == 0 {
                     assert!(l != r, "identical eye buffers");
                     assert!(l.chunks_exact(4).any(|c| c[1] > 65));
@@ -162,7 +236,7 @@ fn stereo() {
                     // mesh from two positions while freezing its performance.
                     let back = pair(std::f32::consts::PI).map(|e| origin.relative(e));
                     stage.stereo(back, time + 8., 1., 1., extent);
-                    let rear = stage.renderer.readback(&stage.eyes[0]);
+                    let rear = stage.readback(&stage.eyes[0]);
                     assert!(rear != l);
                     let suit = rear
                         .chunks_exact(384 * 4)
@@ -180,7 +254,7 @@ fn stereo() {
                         e
                     });
                     stage.stereo(offset, time + 8., 1., 1., extent);
-                    let leaned = stage.renderer.readback(&stage.eyes[0]);
+                    let leaned = stage.readback(&stage.eyes[0]);
                     let changed = rear
                         .iter()
                         .zip(&leaned)
@@ -294,10 +368,7 @@ fn all_designs() {
             });
         });
         stage.stereo(pair(0.).map(|e| origin.relative(e)), t, 1., 1., extent);
-        let [l, r] = stage
-            .eyes
-            .each_ref()
-            .map(|eye| stage.renderer.readback(eye));
+        let [l, r] = stage.eyes.each_ref().map(|eye| stage.readback(eye));
         assert!(
             l != r && l.chunks_exact(4).any(|c| c[0].max(c[1]).max(c[2]) > 60),
             "design {i}"
@@ -308,7 +379,7 @@ fn all_designs() {
     }
     for angle in [1.57, 3.14, -1.57] {
         stage.stereo(pair(angle).map(|e| origin.relative(e)), 16., 1., 1., extent);
-        let pixels = stage.renderer.readback(&stage.eyes[0]);
+        let pixels = stage.readback(&stage.eyes[0]);
         assert!(
             pixels
                 .chunks_exact(4)

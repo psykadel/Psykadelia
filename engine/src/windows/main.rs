@@ -248,7 +248,7 @@ impl App {
             preference(w!("sourceUID"))
         };
         let input = Input::start();
-        let vr = immersion::Mode::new(window, &input, synthetic)?;
+        let vr = immersion::Mode::new(window)?;
         let mut app = Self {
             window,
             canvas,
@@ -561,10 +561,7 @@ impl App {
             RETRY if self.renderer.is_none() => self.graphics(),
             RETRY => self.reconnect(),
             FULL => self.fullscreen(),
-            IMMERSION if self.ui.detected => {
-                self.vr
-                    .menu(self.window, self.ui.immersion, self.source.enabled())
-            }
+            IMMERSION if self.ui.show_immersion => self.vr.menu(self.window, self.ui.immersion),
             CONNECT | CANCEL if self.ui.pairing_open => {
                 self.ui.show_pairing(false);
                 if id == CONNECT {
@@ -704,14 +701,7 @@ impl App {
                 }
             }
         }
-        if at < self.vr.failure_until {
-            self.ui.notice(
-                "VR unavailable. Check the active OpenXR runtime and headset.",
-                false,
-            );
-        } else if self.vr.starting() {
-            self.ui.notice("Preparing VR…    Esc to cancel", false);
-        } else if self.renderer.is_none() && !self.vr.was_active {
+        if self.renderer.is_none() && !self.vr.was_active {
             self.ui
                 .notice("Graphics unavailable. Check the display driver.", true);
         } else if at < self.hue_notice_until {
@@ -720,9 +710,6 @@ impl App {
             }
         } else if !self.source.enabled() {
             self.ui.notice("", false);
-        } else if self.vr.mirror_unavailable() {
-            self.ui
-                .notice("Display mirror unavailable. VR is still running.", false);
         } else if self.preparing && !self.vr.was_active {
             self.ui.notice("Preparing visuals…", false);
         } else if self.synthetic {
@@ -771,7 +758,7 @@ impl App {
             SLEEP | WAKE => {
                 self.suspended = msg.message == SLEEP;
                 if self.suspended {
-                    self.vr.leave();
+                    self.vr.suspend();
                     if let Some(hue) = &mut self.hue {
                         hue.suspend();
                     }
@@ -806,8 +793,8 @@ impl App {
             let key = VIRTUAL_KEY(msg.wParam.0 as u16);
             let ctrl = GetKeyState(VK_CONTROL.0 as i32) < 0;
             match key {
-                VK_ESCAPE if self.vr.active() || self.vr.starting() => {
-                    self.vr.leave();
+                VK_ESCAPE if self.vr.active() => {
+                    self.vr.set_look_for_headset(false);
                     return;
                 }
                 VK_R if ctrl && self.vr.active() => {
@@ -889,16 +876,15 @@ impl App {
             }
             if at >= next {
                 self.vr.poll(
-                    &mut self.ui,
+                    &self.input,
                     self.layout,
                     at,
-                    self.source.enabled() && !self.suspended,
+                    !self.synthetic && self.source.enabled() && !self.suspended,
                     self.reduced,
                 );
                 let idle = self.suspended
                     || (IsIconic(self.window).as_bool()
                         && !self.vr.active()
-                        && !self.vr.starting()
                         && !self.vr.was_active);
                 if !idle {
                     self.poll_hue();
@@ -924,12 +910,14 @@ impl App {
 impl Drop for App {
     fn drop(&mut self) {
         unsafe { set_cursor_hidden(self.window, false) };
-        self.vr.shutdown();
+        let can_destroy = self.vr.shutdown();
         self.hue = None;
         self.session = None;
         self.renderer = None;
-        unsafe {
-            let _ = DestroyWindow(self.window);
+        if can_destroy {
+            unsafe {
+                let _ = DestroyWindow(self.window);
+            }
         }
     }
 }
@@ -1076,14 +1064,14 @@ unsafe fn check_panels(ui: &mut Controls) {
         GetWindowLongPtrW(ui.immersion, GWL_STYLE) as u32 & WS_VISIBLE.0,
         0
     );
-    ui.detected = true;
+    ui.show_immersion = true;
     ui.layout(1100, 700, scale(ui.source));
     check_panel(
         GetParent(ui.source).unwrap(),
         &[ui.hue, ui.source, ui.full, ui.immersion],
         "bar-vr",
     );
-    ui.detected = false;
+    ui.show_immersion = false;
     ui.layout(1100, 700, scale(ui.source));
     ui.hue_state(true, false);
     ui.room_mode(true);

@@ -36,9 +36,9 @@ Occasionally, a **Special** fills the screen between scenes. In the latest sourc
 
 ### Immersion on Windows 11 x64
 
-The [experimental VR feature](docs/immersion.md) is in the source build. For Quest 3, set Meta Quest Link as the active OpenXR runtime and start wired Link or Air Link. Enable audio in Psykadelia, then choose **Immersion → Enter VR**. The menu appears when OpenXR detects a headset. No controller or separate Psykadelia installation is needed.
+The [experimental VR feature](docs/immersion.md) is in the source build. For Quest 3, set Meta Quest Link as the active OpenXR runtime and start wired Link or Air Link. With audio enabled, check **Immersion → Look for Headset**. Psykadelia waits quietly until the headset is ready. The checkbox resets when you quit.
 
-Start seated. Use **Ctrl+R** to recenter and **Esc** to return to the desktop. **Automatically Enter When Connected** and **Mirror to Display** are optional. The music, visual sequence and Hue session continue through the switch. Stop if you feel uncomfortable.
+Start seated. Use **Ctrl+R** to recenter and **Mirror to Display** to show the left eye. Uncheck **Look for Headset** or press **Esc** in VR to return to the desktop and stop scanning. The music, visual sequence and Hue session continue through the switch. Stop if you feel uncomfortable.
 
 ### Philips Hue
 

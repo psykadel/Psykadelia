@@ -1,3 +1,9 @@
+// Rotate an X face onto the selected axis. FXC cannot assign through
+// a dynamic vector index, but it can select the equivalent swizzle.
+fn faceAxis(v:vec3f,axis:u32)->vec3f {
+    return select(select(v,v.zxy,axis==1u),v.yzx,axis==2u);
+}
+
 // Draw the sky last. Early depth testing masks the part behind the subject.
 @vertex fn specialSky(@builtin(vertex_index) i:u32)->Pixel {
     let uv=vec2f(f32((i<<1u)&2u),f32(i&2u));

@@ -217,11 +217,8 @@ struct RicochetGem {
     let side=select(-1.,1.,face%2u==0u);
     let u=array<u32,6>(0u,1u,2u,2u,1u,3u)[v%6u];
     let uv=vec2f(f32(u%2u),f32(u/2u))*2.-1.;
-    var q=vec3f(0.);
-    q[n]=side;
-    let normal=q;
-    q[(n+1u)%3u]=uv.x;
-    q[(n+2u)%3u]=uv.y;
+    let normal=faceAxis(vec3f(side,0.,0.),n);
+    let q=faceAxis(vec3f(side,uv),n);
     let rail=select(-1.,1.,i<18u);
     let x=f32(i%18u)-8.5;
     let band=(x+9.)/18.;

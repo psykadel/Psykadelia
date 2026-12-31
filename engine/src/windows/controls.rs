@@ -331,7 +331,7 @@ pub struct Controls {
     pub source: HWND,
     pub hue: HWND,
     pub immersion: HWND,
-    pub detected: bool,
+    pub show_immersion: bool,
     pub connect: HWND,
     pub cancel: HWND,
     pairing: HWND,
@@ -424,7 +424,7 @@ impl Controls {
             source,
             hue,
             immersion,
-            detected: false,
+            show_immersion: !synthetic,
             pairing,
             pairing_open: false,
             cancel: button(pairing, CANCEL, w!("Cancel"))?,
@@ -441,10 +441,10 @@ impl Controls {
     pub unsafe fn layout(&self, w: i32, h: i32, s: f32) {
         let p = |n| px(s, n);
         let bottom = h - p(80);
-        let width = p(if self.detected { 564 } else { 452 });
+        let width = p(if self.show_immersion { 564 } else { 452 });
         place(self.bar, (w - width) / 2, bottom, width, p(52), p(26));
         place(self.immersion, p(446), p(6), p(110), p(40), 0);
-        visible(self.immersion, self.detected);
+        visible(self.immersion, self.show_immersion);
         place(self.hue, p(8), p(6), p(100), p(40), 0);
         place(self.source, p(122), p(6), p(155), p(40), 0);
         place(self.full, p(291), p(6), p(155), p(40), 0);

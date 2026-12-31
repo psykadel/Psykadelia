@@ -1220,12 +1220,21 @@ fn material_inputs(
 }
 impl SpectralTide {
     pub fn new(d: &Device, queue: &Queue) -> Self {
+        Self::build(d, queue, || true).unwrap()
+    }
+
+    // VR can put the compiler workers to sleep between jobs without
+    // interrupting an in-flight driver call. Desktop builds always proceed.
+    pub(crate) fn build(d: &Device, queue: &Queue, ready: impl Fn() -> bool + Sync) -> Option<Self> {
         let hdr = if d.features().contains(Features::RG11B10UFLOAT_RENDERABLE) {
             TextureFormat::Rg11b10Ufloat
         } else {
             TextureFormat::Rgba16Float
         };
         let stages = shaders::compile(d, &shader_source());
+        if !ready() {
+            return None;
+        }
         let film = pipeline(d, &stages, "membrane", "thinfilm", hdr, true, None);
         let trace = pipeline(d, &stages, "trace", "filament", FORMAT, true, None);
         let wires = pipeline(d, &stages, "strand", "filament", FORMAT, true, None);
@@ -1360,6 +1369,9 @@ impl SpectralTide {
             std::thread::scope(|scope| {
                 for _ in 0..threads {
                     scope.spawn(|| loop {
+                        if !ready() {
+                            break;
+                        }
                         match next.fetch_add(1, Ordering::Relaxed) {
                             0 => {
                                 specials.get_or_init(|| {
@@ -1393,6 +1405,9 @@ impl SpectralTide {
                     });
                 }
             });
+            if !ready() {
+                return None;
+            }
             (
                 specials.into_inner().unwrap(),
                 weave.into_inner().unwrap(),
@@ -1490,7 +1505,7 @@ impl SpectralTide {
                 (6, points.as_entire_binding()),
             ],
         );
-        Self {
+        Some(Self {
             hdr,
             worlds,
             materials,
@@ -1534,7 +1549,7 @@ impl SpectralTide {
             suppress_wave_overlay: false,
             #[cfg(test)]
             isolate_instrument: false,
-        }
+        })
     }
     // Pack the live edge and each historical row in the same format as
     // AtlasRow. A single mapped transfer covers any contiguous range.
